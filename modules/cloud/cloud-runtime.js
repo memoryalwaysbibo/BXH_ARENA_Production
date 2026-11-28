@@ -3551,8 +3551,8 @@
     },
 
     async commitRegistrationLifecycle(kind,payload){
-      if(!['draw','start'].includes(kind)||!window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(payload?.code))throw Error('registration-queue-disabled');
-      return callEngagementFunction(kind==='draw'?'registrationDrawV2':'registrationStartV2',payload,30000);
+      if(!['draw','start','cancel'].includes(kind)||!window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(payload?.code))throw Error('registration-queue-disabled');
+      return callEngagementFunction(kind==='start'?'registrationStartV2':'registrationDrawV2',payload,30000);
     },
 
     async readBracketFromServer(code){

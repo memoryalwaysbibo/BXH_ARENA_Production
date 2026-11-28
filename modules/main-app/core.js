@@ -11437,7 +11437,7 @@ function bracketCommitController(){
     adminOperationalFailure=null;
     if(state.startedAt){publicTournamentsCache=null;myRegistrationsCache=null;resetAdminRegistrationsCache();}
     activeTab=state.startedAt?'referee':'people';render();
-    showToast(kind==='start'?'賽事正式開始｜參賽名單與報名功能已鎖定':'上傳成功');
+    showToast(kind==='start'?'賽事正式開始｜參賽名單與報名功能已鎖定':kind==='cancel'?'取消抽籤已確認，可調整名單':'上傳成功');
    }
   });
   bracketCommitContext={key,controller};return controller;
@@ -27126,7 +27126,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="reset-bracket"){
-    if(window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(state.cloudCode)){showToast("請使用重新抽籤更新對戰表。",true);return;}
+    if(window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(state.cloudCode)&&!window.BXH_REGISTRATION_LIFECYCLE_V2_CANCEL_ROOMS?.includes(state.cloudCode)){showToast("請使用重新抽籤更新對戰表。",true);return;}
     if(state.startedAt){ showToast("賽事開始後無法重設對戰表", true); return; }
     if(!state.bracketSize && !(state.matches&&state.matches.length)){ showToast("目前尚未產生對戰表"); return; }
     const controller=bracketCommitController(),roomId=state.id,code=state.cloudCode,drawId=state.bracketDraw?.id;

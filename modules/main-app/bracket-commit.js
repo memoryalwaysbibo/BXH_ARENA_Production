@@ -403,7 +403,7 @@ function createServer(ctx){
  let pending=null,busy=false,error='',result='',phase='',action='draw',difference=null;
  try{
   const saved=JSON.parse(ctx.storage?.getItem(key)||'null');
-  if(['draw','start'].includes(saved?.action)&&saved.data?.operationId&&saved.data.code===ctx.code&&saved.data.roomId===ctx.roomId){
+  if(['draw','start','cancel'].includes(saved?.action)&&saved.data?.operationId&&saved.data.code===ctx.code&&saved.data.roomId===ctx.roomId){
    pending=saved;action=saved.action;error='confirmation-timeout';
   }
  }catch{}
@@ -424,7 +424,8 @@ function createServer(ctx){
    try{
     const latest=await readPair();
     if(latest.data.bracketDraw?.id===receipt.drawId&&
-       (kind!=='start'||latest.data.startedAt===receipt.startedAt&&latest.publicData.startedAt===receipt.startedAt)){
+       (kind!=='start'||latest.data.startedAt===receipt.startedAt&&latest.publicData.startedAt===receipt.startedAt)&&
+       (kind!=='cancel'||latest.data.bracketDraw?.cancelled===true&&!latest.data.bracketSize&&!latest.publicData.bracketSize)){
      return latest;
     }
     if(Number(latest.data.bracketDraw?.revision||0)>Number(receipt.revision||0)&&kind!=='start'){
@@ -454,7 +455,7 @@ function createServer(ctx){
     }
    }
    if(!ctx.current())return false;
-   if(!receipt?.ok||!receipt.drawId||(kind==='start'&&!receipt.startedAt))throw Error('confirmation-timeout');
+   if(!receipt?.ok||!receipt.drawId||(kind==='start'&&!receipt.startedAt)||(kind==='cancel'&&receipt.cancelled!==true))throw Error('confirmation-timeout');
    phase='confirming';ctx.changed();
    const latest=await confirm(receipt,kind);
    if(!latest)return false;
@@ -463,7 +464,7 @@ function createServer(ctx){
    if(!ctx.current())return false;
    if(['functions/failed-precondition','functions/invalid-argument','functions/not-found'].includes(e.code))clear();
    error=pending?'confirmation-timeout':e.details?.reason||e.message;result='failed';
-   if(!pending&&kind==='draw'){
+   if(!pending&&['draw','cancel'].includes(kind)){
     try{const latest=await readPair();if(ctx.current()&&!latest.data.startedAt){
      difference=rosterDifference(ctx.state(),latest.data);
      if(difference)ctx.apply(latest.data);
@@ -477,7 +478,7 @@ function createServer(ctx){
   if(pending)return pending.action===kind?retry():false;
   const snapshot=ctx.state();action=kind;
   const data={code:ctx.code,roomId:ctx.roomId,rosterRevision:options.rosterRevision??snapshot.registrationRosterRevision??0,
-   operationId:ctx.operationId(),...(kind==='draw'?{baseDrawId:options.baseDrawId===undefined?(snapshot.bracketDraw?.id??null):options.baseDrawId}:
+   operationId:ctx.operationId(),...(kind==='cancel'?{baseDrawId:snapshot.bracketDraw?.id,cancel:true,baseCourtSignature:courtForecastSignature(snapshot)}:kind==='draw'?{baseDrawId:options.baseDrawId===undefined?(snapshot.bracketDraw?.id??null):options.baseDrawId}:
     {drawId:snapshot.bracketDraw?.id,confirmEarlyStart:options.confirmEarlyStart===true})};
   try{
    if(!ctx.storage)throw Error('pending-storage-unavailable');
@@ -485,7 +486,7 @@ function createServer(ctx){
   }catch(e){error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry();
  }
- return {server:true,begin:options=>submit('draw',options),start:confirmEarlyStart=>submit('start',{confirmEarlyStart}),
+ return {server:true,begin:options=>submit(options?.cancelBracket?'cancel':'draw',options),start:confirmEarlyStart=>submit('start',{confirmEarlyStart}),
   retry,submit:()=>pending?retry():submit('draw'),blocked:()=>busy||!!pending,
   status:()=>({action,busy,pending:!!pending,error,result,phase,difference}),async verify(snapshot){
    if(busy||pending)return false;
