@@ -11521,7 +11521,8 @@ function bracketCommitStatusHtml(inRosterOverview=false){
   if(diff.revisions?.length)diffLines.push('<li>名單或報到版本已更新：'+diff.revisions.map(x=>esc(x.field)+' '+esc(x.local)+' → '+esc(x.cloud)).join('、')+'</li>');
   if(diff.pairingChanged)diffLines.push('<li>雲端對戰表與本次配對不同。</li>');
  }
- const diffDetail=diffLines.length?'<div class="banner warn" role="alert"><b>雲端資料差異</b><p>本頁 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人；請核對後以雲端名單重新抽籤。原配對不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul></div>':'';
+ const detailed=diff?.details&&!s.busy&&!uploaded&&canOperateCurrentTournament()?'<details><summary>逐筆名單、配對、派場及比分差異</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(JSON.stringify(diff.details,null,2))+'</pre></details>':'';
+ const diffDetail=(diffLines.length||detailed)?'<div class="banner warn" role="alert"><b>雲端資料差異</b><p>本頁 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人；請核對差異。原配對不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul>'+detailed+'</div>':'';
  const detail=c.server?(uploaded?(s.action==='start'?'已讀回正式開賽狀態。':'已核對公私對戰表。'):s.pending?'重試會沿用同一筆操作，並重新核對雲端結果。':'請依下列原因核對名單或對戰表，再重新操作。'):message;
  return rosterUpdate+'<section class="panel" role="status" aria-live="polite" aria-busy="'+s.busy+'"><b>'+title+'</b>'+(s.busy?'<p><progress aria-label="資料上傳中" style="width:100%;max-width:320px"></progress></p>':'')+'<p>'+detail+'</p>'+
  failureDetail+diffDetail+

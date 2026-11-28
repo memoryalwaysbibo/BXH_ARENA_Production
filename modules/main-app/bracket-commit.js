@@ -5,6 +5,17 @@ function signature(s={}){
  return JSON.stringify([s.drawnAt||null,s.bracketSize||0,s.meta?.formatType||'single',s.meta?.battleMode||'individual',
   (s.matches||[]).map(m=>[m.id,m.bracket,m.round,m.indexInRound,m.a?.playerId||null,m.b?.playerId||null,m.teamIds||null]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]);
 }
+// Read-only diagnostics from already-loaded private snapshots. Identity is
+// always the canonical player ID, not a name or inferred roster position.
+function detailedRoomDifference(local={},cloud={}){
+ const index=(rows,key,project)=>{const by=new Map(),duplicates=[];for(const row of rows){if(!row||row[key]==null)continue;const id=String(row[key]);if(by.has(id)){duplicates.push(id);continue;}by.set(id,project(row));}return {by,duplicates};};
+ const people=s=>index([...(s.players||[]).map(p=>({...p,rosterStatus:'confirmed'})),...(s.waitlistPlayers||[]).map(p=>({...p,rosterStatus:'waitlist'}))],'id',p=>({id:String(p.id),name:p.name??null,playerNo:p.playerNo??null,gameId:p.gameId??null,rosterStatus:p.rosterStatus,checkedIn:p.checkedIn===true}));
+ const matches=s=>index(s.matches||[],'id',m=>m);
+ const diff=(a,b,project=x=>x)=>{const changes=[];for(const id of new Set([...a.by.keys(),...b.by.keys()])){const before=a.by.has(id)?project(a.by.get(id)):null,after=b.by.has(id)?project(b.by.get(id)):null;if(JSON.stringify(before)!==JSON.stringify(after))changes.push({id,local:before,cloud:after});}return changes;};
+ const a=people(local),b=people(cloud),m=matches(local),n=matches(cloud);
+ const courts=s=>index(Object.entries(s.courtAssignments||{}).map(([id,c])=>({...c,id})),'id',c=>({currentMatchId:c.currentMatchId??null,nextMatchId:c.nextMatchId??null,status:c.status??null}));
+ return {players:diff(a,b),pairings:diff(m,n,x=>({round:x.round??null,bracket:x.bracket??null,a:x.a?.playerId??null,b:x.b?.playerId??null,teamIds:x.teamIds??null})),dispatch:diff(m,n,x=>({station:x.station??null,revision:x.dispatchRevision??0,status:x.status??null})),courts:diff(courts(local),courts(cloud)),results:diff(m,n,x=>({scoreA:x.scoreA??null,scoreB:x.scoreB??null,completed:!!x.completed,winnerId:x.winnerId??null,loserId:x.loserId??null,confirmedAt:x.confirmedAt??null})),duplicatePlayerIds:{local:a.duplicates,cloud:b.duplicates},duplicateMatchIds:{local:m.duplicates,cloud:n.duplicates},updatedAt:{local:local.updatedAt??null,cloud:cloud.updatedAt??null},drawId:{local:local.bracketDraw?.id??null,cloud:cloud.bracketDraw?.id??null}};
+}
 // Compare the pending client roster with a fresh private server read. Never
 // decide that a rejected draw can commit merely because its counts match.
 function rosterDifference(local={},remote={}){
@@ -13,11 +24,13 @@ function rosterDifference(local={},remote={}){
  const onlyCloud=[...b].filter(([id])=>!a.has(id)).map(([,p])=>p);
  const onlyLocal=[...a].filter(([id])=>!b.has(id)).map(([,p])=>p);
  const checkin=[...b].filter(([id,p])=>a.has(id)&&Boolean(a.get(id).checkedIn)!==Boolean(p.checkedIn)).map(([,p])=>p);
- const fields=['registrationRosterRevision','qrCheckinRevision','onsiteWaitlistRuntimeRevision','entrySelectionRevision'];
+ const fields=['registrationRosterRevision','qrCheckinRevision','onsiteWaitlistRuntimeRevision','entrySelectionRevision','callRevision','teamResultRevision'];
  const revisions=fields.filter(k=>Number(local[k]||0)!==Number(remote[k]||0)).map(k=>({field:k,local:Number(local[k]||0),cloud:Number(remote[k]||0)}));
  const pairingChanged=!!(local.bracketDraw?.id&&remote.bracketDraw?.id&&signature(local)!==signature(remote));
- if(!onlyCloud.length&&!onlyLocal.length&&!checkin.length&&!revisions.length&&!pairingChanged)return null;
- return {localCount:a.size,cloudCount:b.size,onlyCloud:{count:onlyCloud.length,names:names(onlyCloud)},onlyLocal:{count:onlyLocal.length,names:names(onlyLocal)},checkin:{count:checkin.length,names:names(checkin)},revisions,pairingChanged};
+ const details=detailedRoomDifference(local,remote);
+ const changed=['players','pairings','dispatch','courts','results'].some(k=>details[k].length)||[details.duplicatePlayerIds,details.duplicateMatchIds].some(x=>x.local.length||x.cloud.length)||details.drawId.local!==details.drawId.cloud;
+ if(!onlyCloud.length&&!onlyLocal.length&&!checkin.length&&!revisions.length&&!pairingChanged&&!changed)return null;
+ return {localCount:a.size,cloudCount:b.size,onlyCloud:{count:onlyCloud.length,names:names(onlyCloud)},onlyLocal:{count:onlyLocal.length,names:names(onlyLocal)},checkin:{count:checkin.length,names:names(checkin)},revisions,pairingChanged,details};
 }
 // The pre-start individual single-elimination draw is defined by its round-zero
 // placements, not by later propagated entrants or count alone.
@@ -461,7 +474,7 @@ function createServer(ctx){
    catch{return false;}
   }};
 }
-const api={signature,cancelSnapshot,rosterDifference,prestartRosterMatches,courtForecastSignature,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,cancelSnapshot,detailedRoomDifference,rosterDifference,prestartRosterMatches,courtForecastSignature,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 
