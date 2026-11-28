@@ -37,7 +37,7 @@ async function finishWithTrustedScoring({code,tr,pr,admin,courts,size,started}){
  assert.equal(pointsBefore,0,'full-flow fixture must not have existing point transactions');
  async function command(matchId,action,extra={}){
   const m=current.matches.find(m=>m.id===matchId),station=m.station;
-  const req={auth:{uid:uids[station-1]},data:{code,action,operationId:'p0-full-score-'+(++commands),station,matchId,expectedCourtRevision:1,expectedScoreRevision:m.refereeSeatScoreRevision||0,expectedDispatchRevision:m.dispatchRevision||0,playerAId:m.a.playerId,playerBId:m.b.playerId,...extra}};
+  const req={auth:{uid:uids[station-1]},data:{code,action,operationId:'p0-full-score-op-'+(++commands),station,matchId,expectedCourtRevision:1,expectedScoreRevision:m.refereeSeatScoreRevision||0,expectedDispatchRevision:m.dispatchRevision||0,playerAId:m.a.playerId,playerBId:m.b.playerId,...extra}};
   const result=await scoring(req);assert(result.ok);current=result.state;
   if(commands===1){const replay=await scoring(req);assert.equal(replay.scoreRevision,result.scoreRevision);current=replay.state;replays++;}
  }

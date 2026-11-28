@@ -11110,25 +11110,6 @@ function canOfferAdminOperationalOverride(){
   !window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(state.cloudCode)&&
   state.meta?.battleMode!=='team'&&!state.startedAt&&state.archiveStatus!=='completed';
 }
-function canOfferSuperAdminRecovery(){
- if(!currentAuthUid()||!state.cloudCode||state.startedAt||state.archiveStatus!=='ongoing'||state.meta?.formatType!=='single'||state.meta?.battleMode!=='individual'||!window.BXHExternalBracketImport)return false;
- try{window.BXHExternalBracketImport.requireAdministrator(userProfile);return !!bracketCommitController()?.inspectPrestart;}catch{return false;}
-}
-async function openSuperAdminRecovery(){
- if(!canOfferSuperAdminRecovery())return;
- const controller=bracketCommitController(),room=state.id,code=state.cloudCode,actor=currentAuthUid();
- const current=()=>state.id===room&&state.cloudCode===code&&currentAuthUid()===actor&&canOfferSuperAdminRecovery()&&controller===bracketCommitController();
- const preview=await controller.inspectPrestart();if(!current())return;
- if(!preview?.ok){showToast('無法確認公私快照一致；尚未復原或寫入',true);return;}
- const changes=preview.changes;
- const lines=changes?['本機 '+changes.localCount+' 人／雲端 '+changes.cloudCount+' 人','雲端新增 '+changes.onlyCloud.count+' 人／移除 '+changes.onlyLocal.count+' 人／報到異動 '+changes.checkin.count+' 人']:['本機與雲端名單沒有已知差異'];
- openModal({type:'generic',title:'最高管理員｜開賽前緊急復原預覽',message:[...lines,'雲端可出賽 '+preview.eligible+' 人／已配對 '+preview.paired+' 人',preview.rosterCurrent?'配對名單吻合':'對戰表需重新核對／抽籤','名單版本 '+preview.rosterRevision+'／報到版本 '+preview.qrRevision,'場地 '+preview.courtCount+' 台／計畫 '+preview.courtPlan+'／鎖定台 '+preview.lockedCourts,'確認只載入已核對的雲端快照，不會寫入雲端、重抽、開賽、變更歷史賽果或積分。'].join('\n'),confirmLabel:'載入雲端快照',onConfirm:async()=>{
-  if(!current())return;
-  const applied=await controller.refreshPrestart(preview.token);if(!current())return;
-  if(applied?.ok){render();showToast('已載入核對後的資料，請另行確認是否需要重抽');}
-  else showToast('預覽已過期或公私快照異動，請重新預覽',true);
- }});
-}
 function adminOverrideButtonsHtml(){
  if(!canOfferAdminOperationalOverride())return '';
  const failure=currentAdminOperationalFailure();if(!failure)return '';
@@ -11548,6 +11529,25 @@ function bracketCommitStatusHtml(inRosterOverview=false){
  (s.pending?'<button class="btn btn-primary" data-action="bracket-commit-submit" '+(s.busy?'disabled':'')+'>'+((s.dispatchConflict||s.rosterConflict)?'載入雲端資料':s.action==='start'?(s.busy?'確認開賽中…':'重試確認開賽'):(s.busy?(cloud?'上傳中…':'儲存中…'):(cloud?'重試上傳':'重試儲存')))+'</button>':'')+
  (cloud&&s.canDiscard?'<button class="btn btn-ghost" data-action="bracket-commit-discard">'+(diffLines.length?'載入雲端名單並解除等待':'取消上傳')+'</button>':'')+
  (s.pending&&!s.busy&&!s.dispatchConflict&&!s.rosterConflict&&s.result==='failed'&&canOfferAdminOperationalOverride()&&!adminOperationalOverrideBusy?'<button class="btn btn-danger" data-action="admin-force-reconfirm">管理員強制提交原配對</button>':'')+'</section>';
+}
+function canOfferSuperAdminRecovery(){
+ if(!window.BXHExternalBracketImport||!currentAuthUid()||!state.cloudCode||state.startedAt||state.archiveStatus!=='ongoing'||state.meta?.formatType!=='single'||state.meta?.battleMode!=='individual')return false;
+ try{window.BXHExternalBracketImport.requireAdministrator(userProfile);return !!bracketCommitController()?.inspectPrestart;}catch{return false;}
+}
+async function openSuperAdminRecovery(){
+ if(!canOfferSuperAdminRecovery())return;
+ const controller=bracketCommitController(),room=state.id,code=state.cloudCode,actor=currentAuthUid();
+ const current=()=>state.id===room&&state.cloudCode===code&&currentAuthUid()===actor&&canOfferSuperAdminRecovery()&&controller===bracketCommitController();
+ const preview=await controller.inspectPrestart();if(!current())return;
+ if(!preview?.ok){showToast('無法確認公私快照一致；尚未復原或寫入',true);return;}
+ const changes=preview.changes;
+ const lines=changes?['本機 '+changes.localCount+' 人／雲端 '+changes.cloudCount+' 人','雲端新增 '+changes.onlyCloud.count+' 人／移除 '+changes.onlyLocal.count+' 人／報到異動 '+changes.checkin.count+' 人']:['本機與雲端名單沒有已知差異'];
+ openModal({type:'generic',title:'最高管理員｜開賽前緊急復原預覽',message:[...lines,'雲端可出賽 '+preview.eligible+' 人／已配對 '+preview.paired+' 人',preview.rosterCurrent?'配對名單吻合':'對戰表需重新核對／抽籤','名單版本 '+preview.rosterRevision+'／報到版本 '+preview.qrRevision,'場地 '+preview.courtCount+' 台／計畫 '+preview.courtPlan+'／鎖定台 '+preview.lockedCourts,'確認只載入已核對的雲端快照，不會寫入雲端、重抽、開賽、變更歷史賽果或積分。'].join('\n'),confirmLabel:'載入雲端快照',onConfirm:async()=>{
+  if(!current())return;
+  const applied=await controller.refreshPrestart(preview.token);if(!current())return;
+  if(applied?.ok){render();showToast('已載入核對後的資料，請另行確認是否需要重抽');}
+  else showToast('預覽已過期或公私快照異動，請重新預覽',true);
+ }});
 }
 function bracketDrawButtonHtml(){
  if(bracketCommitController()?.status().pending)return '';
