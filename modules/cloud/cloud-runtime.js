@@ -4221,6 +4221,11 @@ if(testerSession){
       }catch(e){return {ok:false,reason:e.message||String(e)};}
     },
 
+    async importHistoricalRefereeResults(data){
+      if(!cloudEnabled||!fnx||!functionsHandle)return {ok:false,reason:'cloud-unavailable'};
+      try{const response=await fnx.httpsCallable(functionsHandle,'importHistoricalRefereeResults',{timeout:65000})(data);return response.data;}
+      catch(error){return {ok:false,reason:error?.message||'cloud-unavailable'};}
+    },
     async commitRefereeCommand(data){
       if(fourCourtLifecycle?.isBucket(data.code))return fourCourtLifecycle.command(data,"commitRefereeCommand");
       if(!cloudEnabled||!fnx||!functionsHandle)return {ok:false,reason:"cloud-unavailable"};

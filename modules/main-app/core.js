@@ -22230,6 +22230,27 @@ function bindDynamicInputs(){
               catch(e){showToast('匯入未提交：'+(e.code||e.message),true);}
             }});return;
           }
+          if(data.type==='bxh-historical-results-v1'){
+            if(userProfile?.role!=='super_admin'||!currentAuthUid()||data.code!==state.cloudCode||data.roomId!==state.id||!window.cloudSync?.importHistoricalRefereeResults)throw Error('historical-import-admin-required');
+            const code=state.cloudCode,roomId=state.id,actorUid=currentAuthUid();
+            const sameRoom=()=>state.cloudCode===code&&state.id===roomId&&currentAuthUid()===actorUid&&userProfile?.role==='super_admin';
+            showToast('正在核對歷史賽果，尚未寫入');
+            const preview=await window.cloudSync.importHistoricalRefereeResults({action:'preview',plan:data});
+            if(!preview?.ok)throw Error(preview?.reason||'historical-preview-failed');
+            if(!sameRoom())return;
+            if(preview.alreadyApplied){showToast('此歷史賽果已匯入');return;}
+            openModal({type:'generic',title:'確認行政歷史賽果補登',message:`共 ${preview.count} 場，統一 4：2 旋轉勝利；冠軍 ${preview.champion}、亞軍 ${preview.runnerUp}。補登不計入真實回合能力，季軍賽保留未完成，不結算積分。`,danger:true,confirmLabel:'提交歷史賽果',onConfirm:async()=>{
+              if(!sameRoom())return;
+              showToast('正在提交歷史賽果，請勿重複操作');
+              const result=await window.cloudSync.importHistoricalRefereeResults({action:'apply',plan:data,previewToken:preview.previewToken});
+              if(!sameRoom())return;
+              if(!result?.ok){showToast('歷史賽果未確認：'+(result?.reason||'unknown'),true);return;}
+              const fresh=await window.cloudSync.joinRoom?.(code);
+              if(!sameRoom())return;
+              if(fresh?.ok&&fresh.data){applyRemoteState(fresh.data,true);showToast('歷史賽果已確認：'+result.count+' 場，未結算');}
+              else showToast('歷史賽果已提交；請重新讀取雲端核對',true);
+            }});return;
+          }
           if(data.type==='bxh-score-backfill-plan-v1'){
             if(userProfile?.role!=='super_admin'||!currentAuthUid()||!state.cloudCode||!window.cloudSync?.confirmMatchTransaction)throw Error('backfill-admin-required');
             await import('/modules/main-app/score-backfill.js?v=20261031.1');
