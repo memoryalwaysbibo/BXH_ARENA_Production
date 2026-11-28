@@ -8485,7 +8485,7 @@ function tournamentEligiblePlayers(players,meta,matches){
 function eligiblePlayers(){
   // Before start, zero checked-in players means an empty entry list. The
   // historical bracket fallback is only valid after the tournament is locked.
-  if(!state.startedAt&&state.meta?.checkinRequired)return (typeof window!=='undefined'&&window.BXHRosterView?.attendanceRows(state.players,true))||(state.players||[]).filter(p=>p&&p.checkedIn===true);
+  if(!state.startedAt&&state.meta?.checkinRequired)return (state.players||[]).filter(p=>p&&p.checkedIn===true);
   return tournamentEligiblePlayers(state.players,state.meta,state.matches);
 }
 
@@ -14182,7 +14182,7 @@ function renderPeopleManagement(){
 
   const confirmed=state.players||[];
   const pending=needsCheckin?confirmed.filter(p=>p&&p.checkedIn!==true):[];
-  const checked=window.BXHRosterView?.attendanceRows(confirmed,needsCheckin)||confirmed.filter(p=>p&&(!needsCheckin||p.checkedIn===true));
+  const checked=needsCheckin&&!state.startedAt?eligiblePlayers():(window.BXHRosterView?.attendanceRows(confirmed,needsCheckin)||confirmed.filter(p=>p&&(!needsCheckin||p.checkedIn===true)));
   const onlineWait=peopleOnlineWaitlistRows();
   const onlineIds=new Set(onlineWait.map(peopleRegistrationIdOf).filter(Boolean));
   const localWait=peopleLocalWaitlist().filter(p=>{
@@ -22882,7 +22882,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   }
   if(action==="attendance-export"){
     if(peopleRosterSection!=="checked"||!canManageRegistrationRoster())return;
-    const kind=target.getAttribute("data-kind");window.BXHRosterView?.downloadAttendance(state.players,!!state.meta.checkinRequired,kind,"BXH-"+String(state.cloudCode||state.id||"roster").replace(/[^A-Za-z0-9_-]/g,"")+"-attendance");return;
+    const kind=target.getAttribute("data-kind");window.BXHRosterView?.downloadAttendance(state.meta.checkinRequired&&!state.startedAt?eligiblePlayers():state.players,!!state.meta.checkinRequired,kind,"BXH-"+String(state.cloudCode||state.id||"roster").replace(/[^A-Za-z0-9_-]/g,"")+"-attendance");return;
   }
   if(action==="people-exchange"){openPeopleExchange(target.getAttribute("data-registration-id"));return;}
   if(action==="people-promote-waitlist"){

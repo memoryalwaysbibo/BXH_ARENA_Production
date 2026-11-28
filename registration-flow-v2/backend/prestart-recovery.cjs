@@ -10,7 +10,7 @@ const validId=x=>typeof x==='string'&&x.length>0&&x.length<=128&&!x.includes('/'
 const rows=s=>JSON.stringify(s.players.map(p=>[p.id,p.checkedIn===true]).sort((a,b)=>a[0].localeCompare(b[0])));
 function checkSnapshot(s){
  if(!Array.isArray(s.players)||!Array.isArray(s.matches)||s.players.some(p=>!validId(p.id))||new Set(s.players.map(p=>p.id)).size!==s.players.length||s.matches.some(m=>!validId(m.id))||new Set(s.matches.map(m=>m.id)).size!==s.matches.length)fail('corrupt-state');
- if(s.startedAt||s.ladderPointsAwarded||s.ladderAwardedAt||s.completedAt||s.championId||s.runnerUpId||s.thirdId||s.fourthId||s.settlementPhase&&s.settlementPhase!=='idle'||s.matches.some(m=>m.scoreA||m.scoreB||m.log?.length||m.faultActions?.length||m.confirmedAt||m.confirmedBy||m.refereeSeatScoreRevision||(!m.isBye&&(m.completed||m.startedAt||m.winnerId||m.loserId))||['in_progress','paused'].includes(m.status)))fail('bracket-started');
+ if(s.startedAt||s.ladderPointsAwarded||s.ladderAwardedAt||s.completedAt||s.championId||s.runnerUpId||s.thirdId||s.fourthId||s.settlementPhase&&s.settlementPhase!=='idle'||s.matches.some(m=>m.scoreA||m.scoreB||m.log?.length||m.faultActions?.length||m.confirmedAt||m.confirmedBy||m.refereeSeatScoreRevision||(!m.isBye&&(m.completed||m.startedAt||m.completedAt||m.winnerId||m.loserId))||['in_progress','paused'].includes(m.status)))fail('bracket-started');
 }
 function createPrestartRecovery({db,enabled=async()=>false,clock=Date.now}){
  return async request=>{
@@ -46,7 +46,7 @@ function createPrestartRecovery({db,enabled=async()=>false,clock=Date.now}){
    // Reject any indicators of a live or locked court in either snapshot.
    const next=cancelSnapshot(s);
    if(p.bracketSize||p.matches.length)cancelSnapshot({...p,archiveStatus:'ongoing'});
-   else if(Object.values(p.courtAssignments||{}).some(c=>c.lockedAt||c.lockedBy||!['idle','pending','ready'].includes(c.status||'idle')))fail('court-dispatch-stale');
+   else if(Object.keys(p.forcedCourtExits||{}).length||p.courtRetirementPlan&&p.courtRetirementPlan.status!=='completed'||Object.values(p.courtAssignments||{}).some(c=>c.lockedAt||c.lockedBy||!['idle','pending','ready'].includes(c.status||'idle')))fail('court-dispatch-stale');
    const token=digest(JSON.stringify([room.data,pub.bracketView,room.updatedAt??null,pub.updatedAt??null,room.confirmedCount,room.qrCheckinRevision??null,regs.docs.map(r=>r.id).sort()]));
    if(!apply)return {ok:true,token,eligible:s.players.filter(p=>!s.meta.checkinRequired||p.checkedIn===true).length,details:detailedRoomDifference(s,p),action:'cancelUnusedDraw'};
    if(token!==d.token)fail('recovery-preview-stale');
