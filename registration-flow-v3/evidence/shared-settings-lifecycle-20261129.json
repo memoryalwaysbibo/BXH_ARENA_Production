@@ -1,0 +1,80 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "caseName": "legacy-default",
+      "ok": true,
+      "checks": [
+        "create",
+        "publish",
+        "permission",
+        "capacity",
+        "pagination",
+        "restart-replay",
+        "approve",
+        "reject",
+        "release",
+        "summary",
+        "cancel"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    },
+    {
+      "caseName": "general-double-game-id",
+      "ok": true,
+      "checks": [
+        "create",
+        "publish",
+        "permission",
+        "capacity",
+        "pagination",
+        "restart-replay",
+        "approve",
+        "reject",
+        "release",
+        "summary",
+        "cancel"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    },
+    {
+      "caseName": "ranked-single",
+      "ok": true,
+      "checks": [
+        "create",
+        "publish",
+        "permission",
+        "capacity",
+        "pagination",
+        "restart-replay",
+        "approve",
+        "reject",
+        "release",
+        "summary",
+        "cancel"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    },
+    {
+      "caseName": "ranked-roundrobin",
+      "ok": true,
+      "checks": [
+        "create",
+        "publish",
+        "permission",
+        "capacity",
+        "pagination",
+        "restart-replay",
+        "approve",
+        "reject",
+        "release",
+        "summary",
+        "cancel"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    }
+  ],
+  "testedCommit": "2e9c43907d80e6a1f428682ae4db5c9bd763d6f0",
+  "emulatorVersion": "1.19.8",
+  "commandExitCode": 0
+}
