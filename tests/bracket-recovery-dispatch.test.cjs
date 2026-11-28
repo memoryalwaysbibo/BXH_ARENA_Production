@@ -13,7 +13,7 @@ function fixture(){
  return {ctx,make:()=>api.create(ctx),get local(){return local;},get remote(){return remote;},set remote(v){remote=v;},set pub(v){pub=v;},get count(){return count;},get success(){return success;},get applied(){return applied;},writes,storage,leave:()=>active=false};
 }
 
-for(const code of ['court-dispatch-stale','court-lifecycle-stale','court-exit-stale']){
+for(const code of ['court-dispatch-stale','court-lifecycle-stale','court-exit-stale','bracket-roster-changed']){
  test(code+' cannot replay a definitively rejected draw, including after reload',async()=>{
   const h=fixture();let calls=0;
   h.ctx.write=async()=>{calls++;return false;};h.ctx.writeFailureCode=()=>code;
@@ -48,3 +48,13 @@ for(const n of [155,160,192]){
   h.remote={...clone(state),bracketDraw:{id:"other"}};assert.equal(await c.verify(state),false);
  });
 }
+test('prestart recovery reads current authoritative roster and court forecasts only; public mismatch blocks',async()=>{
+ const h=fixture(),c=h.make();
+ h.remote={...h.remote,players:[...h.remote.players,{id:'late'}],courtAssignments:{court1:{currentMatchId:null,status:'idle'}}};
+ const stale=clone(h.remote);stale.courtAssignments.court1.currentMatchId='stale';h.pub=stale;
+ assert.equal(await c.refreshPrestart(),false);assert.equal(h.applied,0);
+ h.pub=clone(h.remote);const result=await c.refreshPrestart();assert(result.ok);assert.equal(result.changes.onlyCloud.count,1);
+ assert.equal(h.local.players.length,3);assert.equal(h.writes.length,0);
+ h.remote={...h.remote,startedAt:123};h.pub=clone(h.remote);assert.equal(await c.refreshPrestart(),false);
+ assert.equal(h.applied,1);
+});

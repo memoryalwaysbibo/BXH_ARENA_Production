@@ -29,7 +29,7 @@ function courtFixture(){
  state.matches=[{id:'old-match',isBye:false,scoreA:0,scoreB:0,status:'ready'}];
  state.courtAssignments={court1:{currentMatchId:'old-match',status:'ready',lockedAt:null}};
  const after=JSON.parse(JSON.stringify(state));
- after.matches=plan.matches.map((m,i)=>({...m,id:'new-'+i}));
+ after.matches=plan.matches.map((m,i)=>({...m,id:'new-'+i,station:i%6+1}));
  for(const m of after.matches)if(m.round>0){
   const refs=[0,1].map(side=>after.matches.find(x=>x.round===m.round-1&&x.indexInRound===m.indexInRound*2+side)?.winnerId||null);
   [m.a,m.b]=refs.map(id=>id?{type:'player',playerId:id}:null);

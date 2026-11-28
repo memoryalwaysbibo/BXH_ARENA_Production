@@ -31,6 +31,19 @@ function prestartRosterMatches(roster,draw){
  return eligible.length>=2&&valid(eligible)&&valid(paired)&&eligible.length===paired.length&&
     JSON.stringify(eligible.slice().sort())===JSON.stringify(paired.slice().sort());
 }
+// A redraw may replace only the exact unplayed forecast reviewed when the
+// operation was generated. This fingerprint is distinct from the draw itself.
+function courtForecastSignature(state={}){
+ const fields=['id','station','dispatchRevision','dispatchPriorityAt','retirementMoves','forceDetached','offlinePendingSync','callPass','skippedAt','skipManualOnly','skipWaitFor','resumeQueuedAt','passReturn','refereeSeatScoreRevision','status','startedAt','completedAt','confirmedAt','confirmedBy','scoreA','scoreB','log','faultActions'];
+ const rows=(state.matches||[]).map(m=>fields.map(k=>m[k]??null)).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+ return JSON.stringify([state.meta?.stations,state.courtRetirementPlan||null,state.forcedCourtExits||{},state.courtAssignments||{},rows]);
+}
+function publicForecastSignature(s={}){
+ const matches=(s.matches||[]).map(m=>[m.id,m.station??null,m.status||'pending']).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+ const courts=Object.entries(s.courtAssignments||{}).map(([key,c])=>[key,c?.currentMatchId||null,c?.nextMatchId||null,c?.status||'idle']).sort((a,b)=>a[0].localeCompare(b[0]));
+ const roster=(s.players||[]).map(p=>[p.id,p.checkedIn===true]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+ return JSON.stringify([matches,courts,roster,Number(s.meta?.stations||1),s.startedAt||null]);
+}
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;
  if(options.bracketCommit){
@@ -38,6 +51,7 @@ function assertWrite(remote,incoming,options={}){
   if(remote.startedAt||remote.archiveStatus==='completed')throw Error('bracket-started');
   if(signature(remote)!==options.bracketCommit.baseSignature)throw Error('bracket-version-conflict');
   if(!incoming.bracketDraw?.id||incoming.startedAt)throw Error('invalid-bracket-commit');
+  if(!options.adminOperationalOverride&&!prestartRosterMatches(remote,incoming))throw Error('bracket-roster-changed');
  }else if(remote.bracketDraw?.id&&!same)throw Error('bracket-version-conflict');
  if(remote.startedAt&&!incoming.startedAt)throw Error('bracket-started');
  if(!remote.startedAt&&incoming.startedAt&&options.bracketStartSignature!==signature(remote))throw Error('bracket-version-conflict');
@@ -56,7 +70,7 @@ function create(ctx){
   if(ctx.current())ctx.changed();
  }
  const key='bxh-bracket-pending-v1:'+ctx.key;
- try{const saved=JSON.parse(ctx.storage?.getItem(key)||'null');if(saved?.snapshot?.bracketDraw?.id&&saved.baseSignature){pending=saved;result='failed';error=saved.dispatchConflict||'pending-upload-unconfirmed';}}catch{}
+ try{const saved=JSON.parse(ctx.storage?.getItem(key)||'null');if(saved?.snapshot?.bracketDraw?.id&&saved.baseSignature){pending=saved;result='failed';error=saved.dispatchConflict||saved.rosterConflict||'pending-upload-unconfirmed';}}catch{}
  function keep(){if(pending){if(!ctx.storage)throw Error('pending-storage-unavailable');ctx.storage.setItem(key,JSON.stringify(pending));}else ctx.storage?.removeItem(key);}
  const deadline=(p,budget=Infinity)=>Promise.race([p,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('confirmation-timeout')),Math.min(ctx.timeoutMs||20000,budget));p.finally(()=>clearTimeout(timer)).catch(()=>{});})]);
  function matches(result,snapshot){return (!pending?.adminOperationalOverride||result?.data?.adminOperationOverrides?.some(r=>r.id===pending.adminOperationalOverride.id))&&result?.ok===true&&signature(result.data)===signature(snapshot)&&signature(result.publicData)===signature(snapshot)&&result.data.bracketDraw?.id===snapshot.bracketDraw?.id;}
@@ -77,7 +91,7 @@ function create(ctx){
   if(busy||!pending||!ctx.current())return false;
   // A definitive dispatch/lifecycle rejection cannot be fixed by resending
   // the saved pairing. Reconcile read-only, even after a page reload.
-  if(pending.dispatchConflict){await discard();return false;}
+  if(pending.dispatchConflict||pending.rosterConflict){await discard();return false;}
   busy=true;error='';result='';difference=null;phaseAt=0;timings=[];
   let lateWrite=null,cancelled=false,confirmedByTransaction=false;
   let stopWaiting;
@@ -141,7 +155,7 @@ function create(ctx){
       if(pending.adminOperationalOverride&&!ctx.authorizeOverride?.(pending.adminOperationalOverride))throw Error('admin-override-not-authorized');
       progress('writing');
       acknowledged=await run(()=>{
-       const promise=Promise.resolve(ctx.write(clone(pending.snapshot),{bracketCommit:{baseSignature:pending.baseSignature},...(pending.externalBracketImport?{externalBracketImport:true}:{}),...(pending.adminOperationalOverride?{adminOperationalOverride:pending.adminOperationalOverride}:{})}));
+       const promise=Promise.resolve(ctx.write(clone(pending.snapshot),{bracketCommit:{baseSignature:pending.baseSignature,...(pending.baseCourtSignature?{baseCourtSignature:pending.baseCourtSignature}:{})},...(pending.externalBracketImport?{externalBracketImport:true}:{}),...(pending.adminOperationalOverride?{adminOperationalOverride:pending.adminOperationalOverride}:{})}));
        inFlightWrite=promise;
        promise.finally(()=>{if(inFlightWrite===promise)inFlightWrite=null;}).catch(()=>{});
        lateWrite=promise;return promise;
@@ -162,12 +176,13 @@ function create(ctx){
      }
      const failureCode=ctx.writeFailureCode?.()||writeError?.code||writeError?.message||'';
      if(acknowledged===false&&!writeError&&['court-dispatch-stale','court-lifecycle-stale','court-exit-stale'].includes(failureCode)){pending.dispatchConflict=failureCode;}
+     if(acknowledged===false&&!writeError&&failureCode==='bracket-roster-changed')pending.rosterConflict=failureCode;
      keep();if(cancelled||!ctx.current())return false;
      // Never flash failure while a committed private/public readback is settling.
      progress('confirming');latest=await readUntil(value=>matches(value,pending.snapshot));
      if(matches(latest,pending.snapshot))break;
      if(competing(latest)){ctx.apply(latest.data);pending=null;keep();throw Error('bracket-version-conflict');}
-     if(pending.dispatchConflict)throw Error(pending.dispatchConflict);
+     if(pending.dispatchConflict||pending.rosterConflict)throw Error(pending.dispatchConflict||pending.rosterConflict);
      const canRebase=pending.adminOperationalOverride&&ctx.authorizeOverride?.(pending.adminOperationalOverride)&&
       ctx.rebaseOverride&&['registration-roster-stale','qr-checkin-state-stale','call-state-stale'].includes(failureCode)&&
       acknowledged===false&&!writeError&&latest?.ok&&signature(latest.data)===pending.baseSignature&&!latest.data.startedAt;
@@ -178,9 +193,9 @@ function create(ctx){
      if(canRefreshNormal){
       const refreshed=ctx.rebaseRosterFence(latest.data,pending.snapshot);
       if(refreshed){pending.snapshot=clone(refreshed);keep();}
-      else throw Error('bracket-roster-changed');
+      else {pending.rosterConflict='bracket-roster-changed';keep();throw Error('bracket-roster-changed');}
      }
-     const permanent=!canRebase&&!canRefreshNormal&&/permission-denied|unauthenticated|stale|managed|bracket-version-conflict|bracket-started/.test(failureCode);
+     const permanent=!canRebase&&!canRefreshNormal&&/permission-denied|unauthenticated|stale|managed|bracket-version-conflict|bracket-started|bracket-roster-changed/.test(failureCode);
      // Only retry a rejected write after an authoritative unchanged-base read.
      // A timeout/unknown acknowledgement or a committed draw is read-only recovery.
      if(attempt>=(pending.adminOperationalOverride?2:1)||acknowledged!==false||writeError||permanent||!latest?.ok||
@@ -230,7 +245,7 @@ function create(ctx){
   snapshot.updatedAt=Math.max(at,Number(base.updatedAt||0)+1);
   snapshot.bracketDraw={id,revision:Number(base.bracketDraw?.revision||0)+1,at,actorUid:ctx.actorUid};
   snapshot.bracketDrawHistory=[...(base.bracketDrawHistory||[]),snapshot.bracketDraw].slice(-20);
-  pending={baseSignature:signature(base),snapshot:clone(snapshot),...(options.externalBracketPlan?{externalBracketImport:true}:{}),...(override?{adminOperationalOverride:clone(override)}:{})};
+  pending={baseSignature:signature(base),baseCourtSignature:courtForecastSignature(base),snapshot:clone(snapshot),...(options.externalBracketPlan?{externalBracketImport:true}:{}),...(override?{adminOperationalOverride:clone(override)}:{})};
   try{keep();}catch{error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry(!override);
  }
@@ -239,7 +254,8 @@ function create(ctx){
   if(busy){cancelRetry?.();return;}
   busy=true;ctx.changed();
   try{
-   if(ctx.cloud()){const latest=await deadline(ctx.read());if(!latest?.ok||!latest.publicData||signature(latest.data)!==signature(latest.publicData)||
+   if(ctx.cloud()){const latest=await deadline(ctx.read());if(!latest?.ok||latest.data?.id!==pending.snapshot.id||!latest.publicData||signature(latest.data)!==signature(latest.publicData)||
+    ((pending.dispatchConflict||pending.rosterConflict)&&publicForecastSignature(latest.data)!==publicForecastSignature(latest.publicData))||
     // The production public whitelist intentionally omits bracketDraw (it
     // contains the actor UID). Compare public pairing structure; only check
     // the operation ID when a projection explicitly includes it.
@@ -260,7 +276,7 @@ function create(ctx){
   return ids.map(id=>({id,name:(pending.snapshot.players||[]).find(p=>String(p.id)===id)?.name||id}));
  }
  async function forceSubmit(approval){
-  if(busy||!pending||pending.dispatchConflict||!ctx.current()||!ctx.authorizeOverride?.(approval)||approval.operation!=='draw-bracket')return false;
+  if(busy||!pending||pending.dispatchConflict||pending.rosterConflict||!ctx.current()||!ctx.authorizeOverride?.(approval)||approval.operation!=='draw-bracket')return false;
   const ids=selection().map(p=>p.id).sort(),approved=[...(approval.participantIds||[])].sort();
   if(JSON.stringify(ids)!==JSON.stringify(approved)||ids.length<2)return false;
   if(pending.adminOperationalOverride&&pending.adminOperationalOverride.id!==approval.id)return false;
@@ -291,9 +307,22 @@ function create(ctx){
   finally{busy=false;if(ctx.current())ctx.changed();}
   return resume?retry():false;
  }
- return {begin,retry,discard,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:!!pending&&(!busy||!!cancelRetry),error,result,phase,difference,dispatchConflict:pending?.dispatchConflict||null,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
+ async function refreshPrestart(){
+  if(busy||pending||!ctx.current()||!ctx.cloud())return false;
+  const previous=ctx.state();if(previous.startedAt)return false;
+  busy=true;ctx.changed();
+  try{
+   const latest=await deadline(ctx.read());
+   if(!ctx.current()||latest?.ok!==true||latest.data?.id!==previous.id||latest.data.startedAt||latest.data.archiveStatus!=='ongoing'||
+      !latest.publicData||signature(latest.data)!==signature(latest.publicData)||publicForecastSignature(latest.data)!==publicForecastSignature(latest.publicData)||
+      (latest.publicData.bracketDraw?.id!=null&&latest.publicData.bracketDraw.id!==latest.data.bracketDraw?.id))return false;
+   const changes=rosterDifference(previous,latest.data);ctx.apply(latest.data);error='';result='';difference=null;
+   return {ok:true,changes};
+  }catch{return false;}finally{busy=false;if(ctx.current())ctx.changed();}
+ }
+ return {begin,retry,discard,refreshPrestart,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:!!pending&&(!busy||!!cancelRetry),error,result,phase,difference,dispatchConflict:pending?.dispatchConflict||null,rosterConflict:pending?.rosterConflict||null,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
   if(busy||pending)return false;if(!ctx.cloud())return true;
-  try{const latest=await deadline(ctx.read());return ctx.current()&&!busy&&!pending&&signature(ctx.state())===signature(snapshot)&&latest?.ok===true&&!latest.data.startedAt&&latest.data.bracketDraw?.id===snapshot.bracketDraw?.id&&prestartRosterMatches(latest.data,snapshot)&&signature(latest.data)===signature(snapshot)&&signature(latest.publicData)===signature(snapshot);}catch{return false;}
+  try{const latest=await deadline(ctx.read());return ctx.current()&&!busy&&!pending&&signature(ctx.state())===signature(snapshot)&&ctx.state().bracketDraw?.id===snapshot.bracketDraw?.id&&latest?.ok===true&&latest.data.id===snapshot.id&&!latest.data.startedAt&&latest.data.bracketDraw?.id===snapshot.bracketDraw?.id&&prestartRosterMatches(latest.data,snapshot)&&signature(latest.data)===signature(snapshot)&&signature(latest.publicData)===signature(snapshot)&&publicForecastSignature(latest.data)===publicForecastSignature(snapshot)&&publicForecastSignature(latest.data)===publicForecastSignature(latest.publicData);}catch{return false;}
  }};
 }
 function createServer(ctx){
@@ -391,7 +420,7 @@ function createServer(ctx){
    catch{return false;}
   }};
 }
-const api={signature,rosterDifference,prestartRosterMatches,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,rosterDifference,prestartRosterMatches,courtForecastSignature,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 
