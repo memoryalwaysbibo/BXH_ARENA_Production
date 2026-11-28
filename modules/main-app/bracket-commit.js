@@ -19,6 +19,18 @@ function rosterDifference(local={},remote={}){
  if(!onlyCloud.length&&!onlyLocal.length&&!checkin.length&&!revisions.length&&!pairingChanged)return null;
  return {localCount:a.size,cloudCount:b.size,onlyCloud:{count:onlyCloud.length,names:names(onlyCloud)},onlyLocal:{count:onlyLocal.length,names:names(onlyLocal)},checkin:{count:checkin.length,names:names(checkin)},revisions,pairingChanged};
 }
+// The pre-start individual single-elimination draw is defined by its round-zero
+// placements, not by later propagated entrants or count alone.
+function prestartRosterMatches(roster,draw){
+ if(draw.meta?.formatType!=='single'||draw.meta?.battleMode!=='individual')return true;
+ if(roster.meta?.formatType!==draw.meta.formatType||roster.meta?.battleMode!==draw.meta.battleMode||
+    Boolean(roster.meta.checkinRequired)!==Boolean(draw.meta.checkinRequired))return false;
+ const eligible=(roster.players||[]).filter(p=>p&&(!roster.meta.checkinRequired||p.checkedIn===true)).map(p=>p.id);
+ const paired=(draw.matches||[]).filter(m=>m.bracket==='SE'&&m.round===0).flatMap(m=>[m.a?.playerId,m.b?.playerId]).filter(id=>id!=null);
+ const valid=ids=>ids.every(id=>typeof id==='string'&&id.length>0)&&new Set(ids).size===ids.length;
+ return eligible.length>=2&&valid(eligible)&&valid(paired)&&eligible.length===paired.length&&
+    JSON.stringify(eligible.slice().sort())===JSON.stringify(paired.slice().sort());
+}
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;
  if(options.bracketCommit){
@@ -29,6 +41,8 @@ function assertWrite(remote,incoming,options={}){
  }else if(remote.bracketDraw?.id&&!same)throw Error('bracket-version-conflict');
  if(remote.startedAt&&!incoming.startedAt)throw Error('bracket-started');
  if(!remote.startedAt&&incoming.startedAt&&options.bracketStartSignature!==signature(remote))throw Error('bracket-version-conflict');
+ if(!remote.startedAt&&incoming.startedAt&&!options.adminOperationalOverride&&
+    !prestartRosterMatches(remote,incoming))throw Error('bracket-roster-changed');
  return 'write';
 }
 function create(ctx){
@@ -277,9 +291,9 @@ function create(ctx){
   finally{busy=false;if(ctx.current())ctx.changed();}
   return resume?retry():false;
  }
- return {begin,retry,discard,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:!!pending&&(!busy||!!cancelRetry),error,result,phase,difference,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
+ return {begin,retry,discard,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:!!pending&&(!busy||!!cancelRetry),error,result,phase,difference,dispatchConflict:pending?.dispatchConflict||null,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
   if(busy||pending)return false;if(!ctx.cloud())return true;
-  try{const latest=await deadline(ctx.read());return ctx.current()&&!busy&&!pending&&signature(ctx.state())===signature(snapshot)&&latest?.ok===true&&!latest.data.startedAt&&signature(latest.data)===signature(snapshot)&&signature(latest.publicData)===signature(snapshot);}catch{return false;}
+  try{const latest=await deadline(ctx.read());return ctx.current()&&!busy&&!pending&&signature(ctx.state())===signature(snapshot)&&latest?.ok===true&&!latest.data.startedAt&&latest.data.bracketDraw?.id===snapshot.bracketDraw?.id&&prestartRosterMatches(latest.data,snapshot)&&signature(latest.data)===signature(snapshot)&&signature(latest.publicData)===signature(snapshot);}catch{return false;}
  }};
 }
 function createServer(ctx){
@@ -377,7 +391,7 @@ function createServer(ctx){
    catch{return false;}
   }};
 }
-const api={signature,rosterDifference,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,rosterDifference,prestartRosterMatches,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 

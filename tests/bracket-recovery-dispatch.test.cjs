@@ -30,3 +30,21 @@ test('conflicting public readback retains blocked candidate without another writ
  await c.retry();assert(c.blocked());assert.equal(calls,1);
  h.pub=clone(h.remote);await c.retry();assert(!c.blocked());assert.equal(calls,1);
 });
+
+for(const n of [155,160,192]){
+ test(`${n} individual entrants: start fence detects same-count attendance changes and duplicate leaves`,async()=>{
+  const players=Array.from({length:n+1},(_,i)=>({id:'p'+i,checkedIn:i<n}));
+  const state={id:'r',meta:{formatType:'single',battleMode:'individual',checkinRequired:true},players,bracketDraw:{id:'draw'},bracketSize:256,matches:Array.from({length:128},(_,i)=>({id:'m'+i,bracket:'SE',round:0,indexInRound:i,a:{playerId:'p'+i},b:i<n-128?{playerId:'p'+(128+i)}:null}))};
+  const incoming={...clone(state),startedAt:2};
+  const opts={bracketStartSignature:api.signature(state)};
+  assert.equal(api.assertWrite(state,incoming,opts),'write');
+  const changed=clone(state);changed.players[0].checkedIn=false;changed.players[n].checkedIn=true;
+  assert.throws(()=>api.assertWrite(changed,incoming,opts),/bracket-roster-changed/);
+  const duplicate=clone(state);duplicate.matches[1].a.playerId='p0';
+  assert.equal(api.prestartRosterMatches(state,duplicate),false);
+  const h=fixture(),c=h.make();h.remote=changed;h.pub=clone(changed);
+  h.ctx.state=()=>state;assert.equal(await c.verify(state),false);
+  h.remote=clone(state);h.pub=clone(state);assert.equal(await c.verify(state),true);
+  h.remote={...clone(state),bracketDraw:{id:"other"}};assert.equal(await c.verify(state),false);
+ });
+}
