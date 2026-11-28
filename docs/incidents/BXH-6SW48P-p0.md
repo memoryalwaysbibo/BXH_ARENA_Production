@@ -69,3 +69,17 @@ V3 前端 #905、後端 #466 目前負責報名及一般賽事設定，保留其
 ## 最高管理員緊急復原預覽
 
 一般單人單淘汰等待房的管理頁新增「緊急復原預覽」。須為 active super_admin，先讀回一致公私快照，顯示本機/雲端人數、名單新增/移除/報到差異、雲端可出賽和配對數、名單與報到版本、場地計畫與鎖定台數。預覽不套用或寫入；確認前重驗房間、身分與快照版本，變更則要求重新預覽。確認僅同步本機管理畫面，後續重新抽籤需另行操作；沒有開賽、比分、歷史或積分操作。V2 server controller 不重複此入口。UI 權限撤回、預覽過期、讀回不一致均有隔離測試。
+
+## 連續隔離驗收及相容性證據（更新）
+
+固定候選 `585e4a549c58c4f53b460a65531213dbd3ea564a` 的 [P0 Firestore Emulator matrix](https://github.com/memoryalwaysbibo/BXH_ARENA_Production/actions/runs/46176043838) 三項成功。使用既有 V2 報名/報到資料夾具、實際晚到 QR handler、原生 draw/start handlers，並在同一房間以六個獨立合成裁判身分呼叫既有 `createScoringHandler` 交易直到季軍與冠軍全部確認：
+
+| 人數 | 完成場數（含季軍） | 成功送分/確認操作及唯一稽核回執 | 重送 | 積分交易 |
+| --- | ---: | ---: | ---: | ---: |
+| [155](https://github.com/memoryalwaysbibo/BXH_ARENA_Production/actions/runs/46176043838/job/141074821641) | 155 | 465 | 1 | 0 |
+| [160](https://github.com/memoryalwaysbibo/BXH_ARENA_Production/actions/runs/46176043838/job/141074821680) | 160 | 480 | 1 | 0 |
+| [192](https://github.com/memoryalwaysbibo/BXH_ARENA_Production/actions/runs/46176043838/job/141074821314) | 192 | 576 | 1 | 0 |
+
+每組核對公私選手名單/版本、全部比分與冠亞季殿；重送不增加回執。此為同一 Firestore demo room 連續測試，不是所有初始報名者逐人註冊實測、不是真實登入/裁判 DOM/App Check、不執行積分結算。候選相同最新程式碼亦通過 307 項聚焦本機測試及前端靜態驗證。獨立 Chromium（系統安裝版本）通過一般抽籤、V2 開賽、最高管理員復原過期與只讀確認、社群報名（桌面／手機／窄手機）及 12 組樹狀圖操作。
+
+隔離 worktree 試合併（未 commit/push、未修改來源分支）：P0 `585e4a5` + V3 #905 `e72cc6f` 無衝突，90 項相關測試通過；P0 + S2 #816 `411f0ff` 無衝突，110 項原生計分/PASS/開賽測試通過。P0 與 V3 重疊唯一檔案為 core.js，與 S2 無重疊檔案；不代表兩候選所有發布條件已完成。以上為固定版本證據；最新 PR CI 仍須按當下提交查核。
