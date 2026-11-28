@@ -71,3 +71,29 @@ for(const count of [155,160,192]){
   a.throws(()=>validatePlan(plan,state),{code:'external-import-roster'});
  });
 }
+const {fromChallongeSlots}=require('../modules/main-app/external-bracket-import.js');
+function challongeFixture(n){
+ const {state,plan}=fixture(n),placement=validatePlan(plan,state);
+ const input={type:'challonge-reviewed-slots-v1',previewOnly:true,roomCode:state.cloudCode,roomId:state.id,registrationRosterRevision:state.registrationRosterRevision,qrCheckinRevision:state.qrCheckinRevision,expectedExistingDrawId:state.bracketDraw.id,bracketSize:placement.size,slots:placement.leaves.map(id=>id?'ext-'+id:null),mapping:placement.leaves.filter(Boolean).map(playerId=>({challongeId:'ext-'+playerId,playerId}))};
+ return {input,state,placement};
+}
+for(const n of [155,160,192])test(`Challonge reviewed slot map preserves ${n} placements and BYEs without scores`,()=>{
+ const {input,state,placement}=challongeFixture(n),before=JSON.stringify([input,state]);
+ const plan=fromChallongeSlots(input,state);a.deepEqual(validatePlan(plan,state),placement);
+ a.equal(JSON.stringify([input,state]),before);a.ok(plan.matches.every(m=>!('scoreA' in m)&&!('winnerId' in m)));
+});
+test('Challonge interchange rejects stale, unmapped, duplicate, unused and result-bearing inputs',()=>{
+ for(const [patch,error] of [
+  [i=>i.qrCheckinRevision++,'external-import-stale'],
+  [i=>i.slots[0]='missing','challonge-slot'],
+  [i=>i.slots[1]=i.slots[0],'challonge-slot'],
+  [i=>i.mapping[1].playerId=i.mapping[0].playerId,'challonge-mapping'],
+  [i=>i.mapping.push({challongeId:'unused',playerId:'unused'}),'challonge-unused-mapping'],
+  [i=>i.results=[],'challonge-format']
+ ]){const {input,state}=challongeFixture(155);patch(input);a.throws(()=>fromChallongeSlots(input,state),{code:error});}
+});
+test('external-import role gate is fail-closed even without a court retirement plan',()=>{
+ const {requireAdministrator}=require('../modules/main-app/external-bracket-import.js');
+ a.doesNotThrow(()=>requireAdministrator({role:'super_admin',active:true}));
+ for(const profile of [null,{role:'admin',active:true},{role:'super_admin',active:false},{role:'super_admin',active:true,isTestAccount:true},{role:'super_admin',active:true,accountStatus:'frozen'}])a.throws(()=>requireAdministrator(profile),{code:'external-import-admin-required'});
+});

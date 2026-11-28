@@ -3694,6 +3694,10 @@ if(testerSession){
           if(options.bracketCommit&&!snap.exists())throw new Error('bracket-room-not-found');
           const overrideProfile=(options.adminOperationalOverride||options.externalBracketImport)
             ?await tx.get(fx.doc(dbHandle,USERS_COLLECTION,actorUid)):null;
+          if(options.externalBracketImport===true){
+            if(!options.bracketCommit||!overrideProfile?.exists()||!window.BXHExternalBracketImport)throw Error('external-import-admin-required');
+            window.BXHExternalBracketImport.requireAdministrator(overrideProfile.data());
+          }
           if(snap.exists()){
             const remoteDoc=snap.data()||{};
             if(Number(remoteDoc.callRevision||0)!==Number(data.callRevision||0)) throw new Error("call-state-stale");

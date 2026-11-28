@@ -35,3 +35,27 @@ V3 前端 #905、後端 #466 目前負責報名及一般賽事設定，保留其
 `tests/bracket-recovery-full-engine.test.cjs` 使用原生受信任抽籤與三席計分 transition，155／160／192 人各六台、晚報到→舊籤拒絕開賽→重抽→正式開賽欄位檢查→各台各自送分→季軍/決賽確認，每組完成 N 場（含季軍），合計 507 場及 1,521 個 score/confirm 操作。本機三組通過；資料完全為合成，未執行結算或實際 Firestore I/O。
 
 既有 `registration-flow-v2/tests/start-320.cjs` 保留預設 320 人行為，另可用 `BXH_START_SIZE=155|160|192` 進行 QR、名單、操作重送、抽籤、開賽及公私一致性 Firestore Emulator 驗收。新增隔離 CI matrix，結果待查。此兩種測試尚非一次連續真實瀏覽器／Firestore／賽後結算全流程，也不代表 V3 房型完成驗收。
+
+## Challonge 移轉候選：已審閱的首輪席位交換格式
+
+最高管理員既有 JSON 匯入入口接受新增 `challonge-reviewed-slots-v1` 交換格式，並轉為 #903 原生預覽；目前不是直接讀取 Challonge 帳戶、任意 CSV 或賽果 API。須由主辦先依原始籤位審閱外部 ID 與 BXH 選手 ID 的一對一映射。範例（合成兩人）：
+
+```json
+{
+  "type": "challonge-reviewed-slots-v1",
+  "previewOnly": true,
+  "roomCode": "BXH-EXAMPLE",
+  "roomId": "example-room-id",
+  "registrationRosterRevision": 12,
+  "qrCheckinRevision": 8,
+  "expectedExistingDrawId": "previous-draw-id",
+  "bracketSize": 2,
+  "slots": ["external-101", "external-102"],
+  "mapping": [
+    {"challongeId": "external-101", "playerId": "player-A"},
+    {"challongeId": "external-102", "playerId": "player-B"}
+  ]
+}
+```
+
+`slots` 為樹狀圖底層由左至右的位置，BYE 為 `null`。已有抽籤必填 `expectedExistingDrawId`，尚無既有 draw ID 可省略。不得透過名稱猜測 ID，不接受重複、未使用映射、缺漏、過期房間版本或任何賽果欄位。成功轉換仍須經既有確認與版本交易；不改報到、不開賽、不匯入比分。一般無裁判台退休計畫時，交易也明確重新讀取並驗證 active super_admin。尚待真實 Challonge 匯出來源、已登入瀏覽器與現行 Rules 隔離驗證。

@@ -22218,9 +22218,10 @@ function bindDynamicInputs(){
       reader.onload = async ()=>{
         try{
           let data = JSON.parse(reader.result);
-          if(data.type==='bxh-single-elimination-start-preview-v1'){
+          if(data.type==='bxh-single-elimination-start-preview-v1'||data.type==='challonge-reviewed-slots-v1'){
             if(userProfile?.role!=='super_admin'||!currentAuthUid()||!state.cloudCode||!window.BXHExternalBracketImport)throw Error('external-import-admin-required');
             const roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
+            if(data.type==='challonge-reviewed-slots-v1')data=window.BXHExternalBracketImport.fromChallongeSlots(data,state);
             const placement=window.BXHExternalBracketImport.validatePlan(data,state);
             const controller=bracketCommitController();
             if(!controller||controller.server||controller.blocked())throw Error('external-import-requires-compatible-commit');

@@ -38,11 +38,40 @@ function validatePlan(plan,state){
  // reconstructed from it by the existing single-elimination generator.
  return {size,leaves,participants:ids.length};
 }
+// Normalized reviewed Challonge leaf-slot interchange. No seed/name guessing,
+// result import, network access or dependence on a vendor's current CSV layout.
+function fromChallongeSlots(input,state){
+ const allowed=['type','previewOnly','roomCode','roomId','registrationRosterRevision','qrCheckinRevision','expectedExistingDrawId','bracketSize','slots','mapping'];
+ requireValue(input?.type==='challonge-reviewed-slots-v1'&&input.previewOnly===true&&Object.keys(input).every(k=>allowed.includes(k)),'challonge-format');
+ requireValue(Number.isInteger(input.bracketSize)&&input.bracketSize>=2&&input.bracketSize<=2048&&Number.isInteger(Math.log2(input.bracketSize))&&Array.isArray(input.slots)&&input.slots.length===input.bracketSize&&Array.isArray(input.mapping),'challonge-size');
+ const id=v=>typeof v==='string'&&v.length>0&&v.length<=128;
+ const mapping=new Map(),internal=new Set();
+ for(const entry of input.mapping){
+  requireValue(entry&&Object.keys(entry).length===2&&id(entry.challongeId)&&id(entry.playerId)&&!mapping.has(entry.challongeId)&&!internal.has(entry.playerId),'challonge-mapping');
+  mapping.set(entry.challongeId,entry.playerId);internal.add(entry.playerId);
+ }
+ const seen=new Set(),slots=input.slots.map(slot=>{
+  if(slot===null)return null;
+  requireValue(id(slot)&&mapping.has(slot)&&!seen.has(slot),'challonge-slot');seen.add(slot);
+  return {type:'player',playerId:mapping.get(slot)};
+ });
+ requireValue(seen.size===mapping.size,'challonge-unused-mapping');
+ const matches=[];
+ for(let r=0;r<Math.log2(input.bracketSize);r++)for(let i=0;i<input.bracketSize/2**(r+1);i++){
+  const a=r===0?slots[2*i]:null,b=r===0?slots[2*i+1]:null;
+  matches.push({bracket:'SE',round:r,indexInRound:i,a,b,isBye:r===0&&!(a&&b)});
+ }
+ const plan={type:'bxh-single-elimination-start-preview-v1',previewOnly:true,roomCode:input.roomCode,roomId:input.roomId,registrationRosterRevision:input.registrationRosterRevision,qrCheckinRevision:input.qrCheckinRevision,expectedExistingDrawId:input.expectedExistingDrawId,bracketSize:input.bracketSize,participantCount:seen.size,matches};
+ validatePlan(plan,state);return plan;
+}
 // An explicit administrator import is a new, versioned draw, never a score
 // write. A quiescent pre-start court plan can be retained while its forecasts
 // are rebuilt. Active dispatch or retirement must use their normal workflow.
-function checkPrestartCourtReplacement(before,after,profile,actorUid){
+function requireAdministrator(profile){
  requireValue(profile?.role==='super_admin'&&profile.active===true&&!profile.isTestAccount&&!profile.deleted&&!['deleted','disabled','frozen'].includes(profile.accountStatus),'external-import-admin-required');
+}
+function checkPrestartCourtReplacement(before,after,profile,actorUid){
+ requireAdministrator(profile);
  requireValue(before.id===after.id&&before.cloudCode===after.cloudCode&&after.bracketDraw?.actorUid===actorUid,'external-import-room');
  requireValue(!before.startedAt&&!after.startedAt&&before.archiveStatus==='ongoing'&&after.archiveStatus==='ongoing'&&!(before.matches||[]).some(played)&&!(after.matches||[]).some(played),'external-import-real-play');
  requireValue(JSON.stringify(before.players)===JSON.stringify(after.players)&&before.registrationRosterRevision===after.registrationRosterRevision&&before.qrCheckinRevision===after.qrCheckinRevision,'external-import-stale');
@@ -80,6 +109,6 @@ function applyPlacement(state,placement){
  // Forecasts belong to the freshly generated draw, not to actual play.
  state.courtAssignments={};
 }
-const api={validatePlan,played,checkPrestartCourtReplacement,applyPlacement};
+const api={validatePlan,fromChallongeSlots,requireAdministrator,played,checkPrestartCourtReplacement,applyPlacement};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHExternalBracketImport=api;
 })(typeof window==='object'?window:null);
