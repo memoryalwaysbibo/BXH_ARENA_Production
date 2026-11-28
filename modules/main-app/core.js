@@ -7680,7 +7680,7 @@ function generateBracket(options={}){
   let ok;
   if(fmt==="double") ok = generateDoubleElim();
   else if(fmt==="roundrobin") ok = generateRoundRobin();
-  else ok = generateSingleElim();
+  else ok = generateSingleElim(options);
   if(ok){ syncMatchStatuses(); rebuildCourtAssignments(); }
   return ok;
 }
@@ -8494,10 +8494,13 @@ function isPlayerInBracket(playerId){
   return state.matches.some(m => (m.a && m.a.playerId===playerId) || (m.b && m.b.playerId===playerId));
 }
 
-function generateSingleElim(){
+function generateSingleElim(options={}){
   const eligible = eligiblePlayers();
   if(eligible.length<2){ showToast("完成報到的選手不足兩人，無法建立賽事。", true); return false; }
-  const shuffled = shuffle(eligible);
+  const external=options.externalBracketPlan;
+  if(external&&(!window.BXHExternalBracketImport||userProfile?.role!=='super_admin'||!currentAuthUid()))return false;
+  const placement=external?window.BXHExternalBracketImport.validatePlan(external,state):null;
+  const shuffled = placement?eligible:shuffle(eligible);
   const N = shuffled.length;
   const size = nextPow2(N);
   const order = seedOrder(size);
@@ -8508,6 +8511,7 @@ function generateSingleElim(){
     const pos = seedToPos[seed];
     slots[pos] = seed<=N ? { type:"player", playerId: shuffled[seed-1].id } : { type:"bye" };
   }
+  if(placement)for(let i=0;i<size;i++)slots[i]=placement.leaves[i]?{type:"player",playerId:placement.leaves[i]}:{type:"bye"};
   const numRounds = Math.log2(size);
   const matches=[];
   let matchCounter=0;
@@ -22207,6 +22211,18 @@ function bindDynamicInputs(){
       reader.onload = async ()=>{
         try{
           let data = JSON.parse(reader.result);
+          if(data.type==='bxh-single-elimination-start-preview-v1'){
+            if(userProfile?.role!=='super_admin'||!currentAuthUid()||!state.cloudCode||!window.BXHExternalBracketImport)throw Error('external-import-admin-required');
+            const roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
+            const placement=window.BXHExternalBracketImport.validatePlan(data,state);
+            const controller=bracketCommitController();
+            if(!controller||controller.server||controller.blocked())throw Error('external-import-requires-compatible-commit');
+            openModal({type:'generic',title:'確認匯入指定對戰表',message:'將以檔案指定配對替換未開賽對戰表，參賽 '+placement.participants+' 人；不修改報到、不開賽、不匯入比分。',danger:true,confirmLabel:'提交指定配對',onConfirm:()=>{
+              if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||userProfile?.role!=='super_admin')return;
+              try{window.BXHExternalBracketImport.validatePlan(data,state);void controller.begin({externalBracketPlan:data});}
+              catch(e){showToast('匯入未提交：'+(e.code||e.message),true);}
+            }});return;
+          }
           if(data.type==='bxh-score-backfill-plan-v1'){
             if(userProfile?.role!=='super_admin'||!currentAuthUid()||!state.cloudCode||!window.cloudSync?.confirmMatchTransaction)throw Error('backfill-admin-required');
             await import('/modules/main-app/score-backfill.js?v=20261031.1');

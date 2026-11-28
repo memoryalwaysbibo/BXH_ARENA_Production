@@ -3692,7 +3692,7 @@ if(testerSession){
         const bracketReceipt=await fx.runTransaction(dbHandle,async tx=>{
           const ref=fx.doc(dbHandle,"tournaments",normalized),snap=await tx.get(ref);
           if(options.bracketCommit&&!snap.exists())throw new Error('bracket-room-not-found');
-          const overrideProfile=options.adminOperationalOverride
+          const overrideProfile=(options.adminOperationalOverride||options.externalBracketImport)
             ?await tx.get(fx.doc(dbHandle,USERS_COLLECTION,actorUid)):null;
           if(snap.exists()){
             const remoteDoc=snap.data()||{};
@@ -3747,8 +3747,15 @@ if(testerSession){
               for(const m of remoteState.matches||[]){if(m.forceDetached||m.dispatchRevision){const incoming=dispatchById.get(m.id);if(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station))throw new Error("court-dispatch-stale");}}
               if(remoteState.courtRetirementPlan){
                 if(Number(remoteState.courtRetirementPlan.revision)!==Number(data.courtRetirementPlan?.revision))throw new Error("court-lifecycle-stale");
-                const byId=new Map((data.matches||[]).map(m=>[m.id,m]));
-                for(const m of remoteState.matches||[]){const incoming=byId.get(m.id);if(!m.isBye&&(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station)))throw new Error("court-dispatch-stale");}
+                if(options.externalBracketImport===true&&options.bracketCommit&&overrideProfile?.exists()&&window.BXHExternalBracketImport){
+                  // New administrator draw, already protected by the authoritative
+                  // base-signature check above. Validate role and both unplayed
+                  // states before replacing the completed plan's forecasts.
+                  window.BXHExternalBracketImport.checkPrestartCourtReplacement(remoteState,data,overrideProfile.data(),actorUid);
+                }else{
+                  const byId=new Map((data.matches||[]).map(m=>[m.id,m]));
+                  for(const m of remoteState.matches||[]){const incoming=byId.get(m.id);if(!m.isBye&&(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station)))throw new Error("court-dispatch-stale");}
+                }
                 data.courtRetirementPlan=remoteState.courtRetirementPlan;data.meta.stations=remoteState.meta.stations;
               }
               if(Number(remoteState.registrationRosterRevision||0)!==Number(data.registrationRosterRevision||0)) throw new Error("registration-roster-stale");
