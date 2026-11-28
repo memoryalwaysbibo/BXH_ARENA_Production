@@ -27,3 +27,13 @@ test('same-name registered player requires explicit distinct-person confirmation
   assert.match(h.modal().message,/線上報名/);assert.match(h.modal().message,/不會取得獵人榜/);
   const save=h.modal().onConfirm();assert.equal(h.s.state.players.length,1);h.finish();await save;
 });
+
+
+test('atomic exchange UI previews exact IDs and 160/154→160/155/5 without mutating the snapshot',()=>{
+ const s={};vm.createContext(s);vm.runInContext(block(core,'function peopleExchangePreview(','function peopleExchangeAvailable(')+block(core,'function peopleExchangeReadback(','function openPeopleExchange('),s);
+ const state={id:'room',meta:{checkinRequired:true},players:Array.from({length:160},(_,i)=>({id:'p'+i,registrationId:'r'+i,name:'Same',source:'online',checkedIn:i<154})),waitlistPlayers:[{id:'reserve',registrationId:'reserve',name:'Same',source:'online',checkedIn:false}]};
+ const before=JSON.stringify(state),preview=s.peopleExchangePreview(state,'r154','reserve',true);assert.deepEqual([preview.confirmed,preview.checkedIn,preview.pending],[160,155,5]);assert.equal(preview.from.id,'p154');assert.equal(preview.to.id,'reserve');assert.equal(JSON.stringify(state),before);assert.equal(s.peopleExchangePreview(state,'r153','reserve',true),null);
+ const applied=structuredClone(state);applied.players[154]={...applied.waitlistPlayers[0],checkedIn:true};applied.waitlistPlayers=[state.players[154]];applied.registrationRosterRevision=6;applied.qrCheckinRevision=4;
+ const request={roomId:'room',fromRegistrationId:'r154',toRegistrationId:'reserve',checkIn:true,expectedQrRevision:3},receipt={registrationRosterRevision:6,confirmedCount:160,waitlistCount:1,checkedInCount:155};
+ const publicData=structuredClone(applied);assert.equal(s.peopleExchangeReadback(request,receipt,{ok:true,data:applied,publicData}),true);publicData.players[154].checkedIn=false;assert.equal(s.peopleExchangeReadback(request,receipt,{ok:true,data:applied,publicData}),false);
+});
