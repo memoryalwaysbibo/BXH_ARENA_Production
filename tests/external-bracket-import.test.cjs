@@ -60,3 +60,14 @@ test('placement changes only the unplayed native draw and clears its forecasts',
  a.equal(state.matches.filter(m=>m.isBye&&m.completed).length,101);
  a.equal(state.matches.filter(m=>!m.isBye&&m.completed).length,0);
 });
+
+for(const count of [155,160,192]){
+ test(count+' entrants: exact unique placement and no imported real results',()=>{
+  const {plan,state}=fixture(count);const placement=validatePlan(plan,state);
+  a.equal(placement.participants,count);a.equal(placement.size,256);
+  a.equal(placement.leaves.filter(x=>x===null).length,256-count);
+  a.equal(new Set(placement.leaves.filter(Boolean)).size,count);
+  state.players[0].checkedIn=false;state.players[count].checkedIn=true;
+  a.throws(()=>validatePlan(plan,state),{code:'external-import-roster'});
+ });
+}
