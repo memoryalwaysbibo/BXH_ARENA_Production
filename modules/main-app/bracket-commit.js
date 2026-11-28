@@ -16,6 +16,25 @@ function detailedRoomDifference(local={},cloud={}){
  const courts=s=>index(Object.entries(s.courtAssignments||{}).map(([id,c])=>({...c,id})),'id',c=>({currentMatchId:c.currentMatchId??null,nextMatchId:c.nextMatchId??null,status:c.status??null}));
  return {players:diff(a,b),pairings:diff(m,n,x=>({round:x.round??null,bracket:x.bracket??null,a:x.a?.playerId??null,b:x.b?.playerId??null,teamIds:x.teamIds??null})),dispatch:diff(m,n,x=>({station:x.station??null,revision:x.dispatchRevision??0,status:x.status??null})),courts:diff(courts(local),courts(cloud)),results:diff(m,n,x=>({scoreA:x.scoreA??null,scoreB:x.scoreB??null,completed:!!x.completed,winnerId:x.winnerId??null,loserId:x.loserId??null,confirmedAt:x.confirmedAt??null})),duplicatePlayerIds:{local:a.duplicates,cloud:b.duplicates},duplicateMatchIds:{local:m.duplicates,cloud:n.duplicates},updatedAt:{local:local.updatedAt??null,cloud:cloud.updatedAt??null},drawId:{local:local.bracketDraw?.id??null,cloud:cloud.bracketDraw?.id??null}};
 }
+// Build only a reviewed attendance patch. Any other disagreement must use
+// its owning workflow; never turn a local snapshot into a broad overwrite.
+function planAttendanceResolution(details,mode,selections={}){
+ if(!['cloud','local','merge'].includes(mode))throw Error('invalid-resolution-mode');
+ const changes=[],unresolved=[],unsupported=[];
+ if(mode==='cloud')return {mode,changes,unresolved,unsupported};
+ for(const row of details?.players||[]){
+  const a=row.local,b=row.cloud;
+  if(!a||!b||a.rosterStatus!=='confirmed'||b.rosterStatus!=='confirmed'||a.name!==b.name||a.playerNo!==b.playerNo||a.gameId!==b.gameId){unsupported.push({kind:'roster',id:row.id});continue;}
+  if(a.checkedIn===b.checkedIn)continue;
+  const chosen=mode==='local'?'local':selections[row.id];
+  if(!['local','cloud'].includes(chosen)){unresolved.push(row.id);continue;}
+  if(chosen==='local')changes.push({playerId:row.id,expectedCheckedIn:b.checkedIn,checkedIn:a.checkedIn});
+ }
+ if(details?.drawId&&details.drawId.local!==details.drawId.cloud)unsupported.push({kind:'drawId',id:details.drawId.cloud});
+ for(const k of ['pairings','dispatch','courts','results'])for(const row of details?.[k]||[])unsupported.push({kind:k,id:row.id});
+ for(const k of ['duplicatePlayerIds','duplicateMatchIds'])for(const id of [...(details?.[k]?.local||[]),...(details?.[k]?.cloud||[])])unsupported.push({kind:k,id});
+ return {mode,changes,unresolved,unsupported};
+}
 // Compare the pending client roster with a fresh private server read. Never
 // decide that a rejected draw can commit merely because its counts match.
 function rosterDifference(local={},remote={}){
@@ -360,7 +379,7 @@ function create(ctx){
    const eligible=(latest.players||[]).filter(p=>p&&(!latest.meta?.checkinRequired||p.checkedIn===true));
    const paired=new Set((latest.matches||[]).filter(m=>m.bracket==='SE'&&m.round===0).flatMap(m=>[m.a?.playerId,m.b?.playerId]).filter(Boolean));
    return {ok:true,token:previewToken(latest),changes:rosterDifference(previous,latest),eligible:eligible.length,paired:paired.size,
-    rosterCurrent:prestartRosterMatches(latest,latest),rosterRevision:latest.registrationRosterRevision??0,qrRevision:latest.qrCheckinRevision??0,
+    rosterCurrent:prestartRosterMatches(latest,latest),drawId:latest.bracketDraw?.id??null,rosterRevision:latest.registrationRosterRevision??0,qrRevision:latest.qrCheckinRevision??0,
     courtCount:latest.meta?.stations||1,courtPlan:latest.courtRetirementPlan?.status||'none',lockedCourts:Object.values(latest.courtAssignments||{}).filter(c=>c.lockedAt||c.lockedBy).length};
   }catch{return false;}finally{busy=false;if(ctx.current())ctx.changed();}
  }
@@ -474,7 +493,7 @@ function createServer(ctx){
    catch{return false;}
   }};
 }
-const api={signature,cancelSnapshot,detailedRoomDifference,rosterDifference,prestartRosterMatches,courtForecastSignature,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,cancelSnapshot,detailedRoomDifference,planAttendanceResolution,rosterDifference,prestartRosterMatches,courtForecastSignature,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 

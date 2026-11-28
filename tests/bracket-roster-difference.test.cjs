@@ -30,3 +30,9 @@ test('detailed diff separates same-name players, waitlist status, pairing, court
  const d=rosterDifference(local,cloud).details;assert.deepEqual(d.players.map(x=>x.id).sort(),['b','c']);assert.equal(d.players.find(x=>x.id==='b').cloud.rosterStatus,'waitlist');assert.equal(d.players.find(x=>x.id==='c').cloud.gameId,'three');assert.equal(d.pairings[0].cloud.b,'c');assert.equal(d.dispatch[0].cloud.station,2);assert.equal(d.courts.length,2);assert.equal(d.results[0].cloud.scoreA,2);assert.deepEqual(d.updatedAt,{local:10,cloud:11});
  const duplicate=structuredClone(local);duplicate.players.push({...duplicate.players[0]});assert.deepEqual(rosterDifference(local,duplicate).details.duplicatePlayerIds.cloud,['a']);
 });
+test('attendance conflict supports cloud, local and explicit per-ID merge without broad overwrite',()=>{
+ const {planAttendanceResolution,detailedRoomDifference}=require('../modules/main-app/bracket-commit.js');
+ const a=state([{id:'a',name:'同名',checkedIn:true},{id:'b',name:'同名',checkedIn:false}]),b=state([{id:'a',name:'同名',checkedIn:false},{id:'b',name:'同名',checkedIn:true}]);
+ const d=detailedRoomDifference(a,b);assert.deepEqual(planAttendanceResolution(d,'cloud').changes,[]);assert.equal(planAttendanceResolution(d,'local').changes.length,2);assert.deepEqual(planAttendanceResolution(d,'merge',{a:'local',b:'cloud'}).changes,[{playerId:'a',expectedCheckedIn:false,checkedIn:true}]);assert.deepEqual(planAttendanceResolution(d,'merge').unresolved,['a','b']);
+ b.players[1].id='different';assert(planAttendanceResolution(detailedRoomDifference(a,b),'local').unsupported.length>0);
+});

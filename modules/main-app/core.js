@@ -8485,7 +8485,7 @@ function tournamentEligiblePlayers(players,meta,matches){
 function eligiblePlayers(){
   // Before start, zero checked-in players means an empty entry list. The
   // historical bracket fallback is only valid after the tournament is locked.
-  if(!state.startedAt&&state.meta?.checkinRequired)return (state.players||[]).filter(p=>p&&p.checkedIn===true);
+  if(!state.startedAt&&state.meta?.checkinRequired)return (typeof window!=='undefined'&&window.BXHRosterView?.attendanceRows(state.players,true))||(state.players||[]).filter(p=>p&&p.checkedIn===true);
   return tournamentEligiblePlayers(state.players,state.meta,state.matches);
 }
 
@@ -11550,10 +11550,47 @@ async function openSuperAdminRecovery(){
   else showToast('預覽已過期或公私快照異動，請重新預覽',true);
  }});
 }
+function canOpenAttendanceConflict(){
+ return window.BXH_ATTENDANCE_RESOLUTION_ROOMS?.includes(state.cloudCode)===true&&canManageRegistrationRoster()&&!state.startedAt&&state.archiveStatus==='ongoing'&&state.meta?.eventAuthority==='official'&&state.qrCheckinManaged===true&&!!window.engagementService?.tournamentOperation&&!!bracketCommitController()?.inspectPrestart;
+}
+async function openAttendanceConflict(){
+ if(!canOpenAttendanceConflict())return;
+ const controller=bracketCommitController(),context={roomId:state.id,code:state.cloudCode,uid:currentAuthUid()},localSignature=JSON.stringify([window.BXHBracketCommit.signature(state),window.BXHBracketCommit.courtForecastSignature(state),(state.players||[]).map(p=>[p.id,p.checkedIn===true])]);
+ const current=()=>peoplePromotionContextCurrent(context)&&canOpenAttendanceConflict()&&controller===bracketCommitController()&&JSON.stringify([window.BXHBracketCommit.signature(state),window.BXHBracketCommit.courtForecastSignature(state),(state.players||[]).map(p=>[p.id,p.checkedIn===true])])===localSignature;
+ const preview=await controller.inspectPrestart();if(!current())return;
+ if(!preview?.ok){showToast('目前無法確認公私快照，尚未異動',true);return;}
+ const details=preview.changes?.details||{},rows=(details.players||[]).filter(x=>x.local&&x.cloud&&x.local.rosterStatus==='confirmed'&&x.cloud.rosterStatus==='confirmed'&&x.local.checkedIn!==x.cloud.checkedIn);
+ const label=x=>[x.local.name,x.local.playerNo,x.local.gameId,x.id].filter(Boolean).join('｜');
+ const rowHtml=rows.map((row,i)=>'<div class="field"><label>'+esc(label(row))+'｜現場 '+(row.local.checkedIn?'已報到':'未報到')+'／雲端 '+(row.cloud.checkedIn?'已報到':'未報到')+'</label><select id="attendance-choice-'+i+'"><option value="">選擇來源</option><option value="local">現場</option><option value="cloud">雲端</option></select></div>').join('');
+ openModal({type:'generic',title:'資料衝突處理｜報到',messageIsHtml:true,message:'<p>現場與雲端詳細差異 '+rows.length+' 筆報到。其他名單、配對、派場及比分差異須使用其既有處理流程。</p><label>處理模式<select id="attendance-resolution-mode"><option value="cloud">以雲端為準（唯讀載入）</option><option value="local">以現場為準（報到欄位）</option><option value="merge">逐筆人工合併（報到欄位）</option></select></label>'+rowHtml,confirmLabel:'預覽處理',onConfirm:()=>{
+  if(!current())return;
+  const mode=document.getElementById('attendance-resolution-mode')?.value||'cloud';
+  const choices=Object.fromEntries(rows.map((r,i)=>[r.id,document.getElementById('attendance-choice-'+i)?.value]));
+  const plan=window.BXHBracketCommit.planAttendanceResolution(details,mode,choices);
+  if(plan.unresolved.length||plan.unsupported.length||plan.changes.length>150){showToast('仍有未選擇、非報到欄位或超過單次交易容量的差異；本次不寫入',true);return;}
+  openModal({type:'generic',title:'確認資料處理',message:mode==='cloud'?'載入已核對雲端版本，不會寫入。':'本次將原子更新 '+plan.changes.length+' 筆報到資料，保留配對及歷史賽果。',confirmLabel:'確認處理',onConfirm:async()=>{
+   if(!current())return;
+   if(mode==='cloud'||!plan.changes.length){const loaded=await controller.refreshPrestart(preview.token);showToast(loaded?.ok?'已載入核對雲端資料':'預覽已過期，請重新核對',!loaded?.ok);return;}
+   const request={action:'resolveAttendance',code:context.code,roomId:context.roomId,expectedRosterRevision:preview.rosterRevision,expectedQrRevision:preview.qrRevision,expectedDrawId:preview.drawId,changes:plan.changes};
+   const key='bxh.attendanceResolution.'+JSON.stringify([context.uid,request]);let operationId;
+   try{operationId=sessionStorage.getItem(key)||crypto.randomUUID();sessionStorage.setItem(key,operationId);}catch{showToast('無法保存操作識別碼，尚未送出',true);return;}
+   peopleRosterBusy=true;render();
+   try{
+    const result=await window.engagementService.tournamentOperation('tournamentCheckin',{...request,operationId});
+    if(!peoplePromotionContextCurrent(context)||result?.ok!==true)throw Error('resolution-unconfirmed');
+    const loaded=await controller.refreshPrestart();
+    if(!peoplePromotionContextCurrent(context))return;
+    if(!loaded?.ok||state.registrationRosterRevision!==result.registrationRosterRevision||state.qrCheckinRevision!==result.qrCheckinRevision||!plan.changes.every(c=>state.players.find(p=>p.id===c.playerId)?.checkedIn===c.checkedIn))throw Error('resolution-readback-failed');
+    try{sessionStorage.removeItem(key);}catch{}showToast('報到衝突處理已確認；若配對有差異，請另行重新抽籤');
+   }catch{if(peoplePromotionContextCurrent(context))showToast('資料處理結果待確認，請重新核對最新版本；不會默默覆蓋。',true);}
+   finally{if(peoplePromotionContextCurrent(context)){peopleRosterBusy=false;render();}}
+  }});
+ }});
+}
 function bracketDrawButtonHtml(){
  if(bracketCommitController()?.status().pending)return '';
  const groupDrawRequired=window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)===true;
- return (groupDrawRequired?'':adminOverrideButtonsHtml()+(canOfferSuperAdminRecovery()?'<button class="btn btn-ghost" data-action="super-admin-prestart-recovery" '+(bracketCommitBlocked()?'disabled':'')+'>緊急復原預覽</button>':''))+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
+ return (groupDrawRequired?'':adminOverrideButtonsHtml()+(window.BXH_ATTENDANCE_RESOLUTION_ROOMS?.includes(state.cloudCode)&&canOpenAttendanceConflict()?'<button class="btn btn-ghost" data-action="attendance-conflict">報到衝突處理</button>':'')+(canOfferSuperAdminRecovery()?'<button class="btn btn-ghost" data-action="super-admin-prestart-recovery" '+(bracketCommitBlocked()?'disabled':'')+'>緊急復原預覽</button>':''))+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
 }
 async function verifyBracketBeforeStart(){
  const c=bracketCommitController();if(!c)return true;
@@ -14145,6 +14182,7 @@ function renderPeopleManagement(){
 
   const confirmed=state.players||[];
   const pending=needsCheckin?confirmed.filter(p=>p&&p.checkedIn!==true):[];
+  const checked=window.BXHRosterView?.attendanceRows(confirmed,needsCheckin)||confirmed.filter(p=>p&&(!needsCheckin||p.checkedIn===true));
   const onlineWait=peopleOnlineWaitlistRows();
   const onlineIds=new Set(onlineWait.map(peopleRegistrationIdOf).filter(Boolean));
   const localWait=peopleLocalWaitlist().filter(p=>{
@@ -14162,9 +14200,9 @@ function renderPeopleManagement(){
   const navItems=[
     ["confirmed","正取",confirmed.length],
     ["pending","待報到",pending.length],
+    ["checked",needsCheckin?"已報到":"有效參賽",checked.length],
     ["waitlist",peopleOnsiteWaitlistAvailable()?"備取／抽籤":"備取",waitCount],
     ["tools","新增／同步",null],
-    ["staff","工作人員",null],
     ["bracket","賽事編排",null]
   ];
   const subnav='<div class="people-subnav">'+navItems.map(x=>'<button class="btn '+(peopleRosterSection===x[0]?'btn-primary':'btn-ghost')+'" data-action="people-section" data-section="'+x[0]+'"><strong>'+x[1]+'</strong>'+(x[0]==="waitlist"&&rosterUnresolved?'<span>'+rosterPendingLabel+'</span>':x[2]!=null?'<span>'+x[2]+' 人</span>':'')+'</button>').join('')+'</div>';
@@ -14178,9 +14216,9 @@ function renderPeopleManagement(){
   const confirmedMoreMenu=p=>`<details class="people-more-menu"><summary aria-label="更多選手操作">⋯</summary><div class="people-more-popover"><div class="people-more-meta">${esc(sourceText(p))}</div>${adminCheckinButtonHtml(p)}${typeof adminRosterButtonsHtml==='function'?adminRosterButtonsHtml(p,'demote'):''}${window.BXH_ATOMIC_ROSTER_EXCHANGE_ROOMS?.includes(state.cloudCode)&&peopleExchangeAvailable()&&p.source==='online'&&p.registrationId&&p.checkedIn!==true?'<button class="btn btn-primary btn-sm" data-action="people-exchange" data-registration-id="'+esc(p.registrationId)+'">正備取交換</button>':''}<button class="btn btn-ghost btn-sm" data-action="people-move-to-waitlist" data-id="${p.id}" ${locked||selectionManaged||peopleRosterBusy?'disabled':''}>移至備取</button><button class="btn btn-danger btn-sm" data-action="delete-player" data-id="${p.id}" ${state.startedAt||peopleRosterBusy?'disabled':''}>刪除選手</button></div></details>`;
 
   const confirmedRow=(p,i)=>`
-    <tr>
+    <tr data-roster-name="${esc(participantDisplayName(p))}" data-roster-search="${esc(participantDisplayName(p))}">
       <td class="people-col-index">${String(i+1).padStart(2,"0")}</td>
-      <td class="rank-name people-col-name">${esc(participantDisplayName(p))}</td>
+      <td class="rank-name people-col-name">${esc(participantDisplayName(p))}${peopleRosterSection==="confirmed"&&needsCheckin&&state.qrCheckinManaged===true&&canManageRegistrationRoster()?window.BXHQrCheckin?.attendanceDetails?.(p)||"":""}</td>
       <td class="people-col-source">${sourceBadge(p)}</td>
       ${needsCheckin?`<td class="people-col-checkin">${checkinToggle(p)}</td>`:''}
       <td class="people-col-actions">${confirmedMoreMenu(p)}</td>
@@ -14197,8 +14235,12 @@ function renderPeopleManagement(){
     <div class="panel" style="border-color:rgba(255,180,0,.35);">
       <div class="panel-title">待報到（${pending.length}）</div>
       <p class="hint">只列出正取但尚未完成現場報到的選手；點灰色「未報到」即可完成報到。</p>
-      ${!needsCheckin?'<div class="empty-state">本場設定為免報到</div>':pending.length===0?'<div class="empty-state">目前沒有待報到選手</div>':`<div class="table-scroll people-roster-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>來源</th><th>報到</th><th>操作</th></tr></thead><tbody>${pending.map((p,i)=>`<tr><td class="people-col-index">${String(i+1).padStart(2,"0")}</td><td class="rank-name people-col-name">${esc(participantDisplayName(p))}</td><td class="people-col-source">${sourceBadge(p)}</td><td class="people-col-checkin">${checkinToggle(p)}</td><td class="people-col-actions">${confirmedMoreMenu(p)}</td></tr>`).join('')}</tbody></table></div>`}
+      ${!needsCheckin?'<div class="empty-state">本場設定為免報到</div>':pending.length===0?'<div class="empty-state">目前沒有待報到選手</div>':`<div class="table-scroll people-roster-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>來源</th><th>報到</th><th>操作</th></tr></thead><tbody>${pending.map((p,i)=>`<tr data-roster-name="${esc(participantDisplayName(p))}" data-roster-search="${esc(participantDisplayName(p))}"><td class="people-col-index">${String(i+1).padStart(2,"0")}</td><td class="rank-name people-col-name">${esc(participantDisplayName(p))}${peopleRosterSection==="pending"&&needsCheckin&&state.qrCheckinManaged===true&&canManageRegistrationRoster()?window.BXHQrCheckin?.attendanceDetails?.(p)||"":""}</td><td class="people-col-source">${sourceBadge(p)}</td><td class="people-col-checkin">${checkinToggle(p)}</td><td class="people-col-actions">${confirmedMoreMenu(p)}</td></tr>`).join('')}</tbody></table></div>`}
     </div>`;
+
+  const checkedPanel=peopleRosterSection==="checked"?`<div class="panel"><div class="people-section-summary"><div><div class="panel-title">${needsCheckin?'已報到':'有效參賽'}（${checked.length}）</div><p class="hint">${needsCheckin?'正取 '+confirmed.length+' 人＝已報到 '+checked.length+' 人＋待報到 '+pending.length+' 人':'本場免報到，沿用既有參賽資格規則。'}${state.bracketSize&&!state.startedAt?(bracketRosterIsCurrent()?'｜對戰表參賽名單吻合':'｜對戰表待更新，請重新核對'):' '}</p></div></div>
+    ${canManageRegistrationRoster()&&window.BXHRosterView?.downloadAttendance?'<div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="attendance-export" data-kind="csv">匯出 CSV</button><button class="btn btn-ghost btn-sm" data-action="attendance-export" data-kind="xlsx">匯出 Excel</button></div>':''}
+    ${!checked.length?'<div class="empty-state">目前沒有符合條件的選手</div>':`<div class="table-scroll people-roster-scroll"><table class="rank-table people-roster-table"><thead><tr><th>序</th><th>姓名</th><th>編號</th><th>遊戲ID</th><th>狀態</th><th>操作</th></tr></thead><tbody>${checked.map(p=>`<tr data-roster-name="${esc(participantDisplayName(p))}" data-roster-search="${esc([participantDisplayName(p),p.playerNo,p.gameId,p.id].filter(Boolean).join(' '))}"><td class="people-col-index">${confirmed.indexOf(p)+1}</td><td class="rank-name people-col-name">${esc(participantDisplayName(p))}${needsCheckin&&state.qrCheckinManaged===true&&canManageRegistrationRoster()?window.BXHQrCheckin?.attendanceDetails?.(p)||"":""}</td><td>${esc(p.playerNo||'未記錄')}</td><td>${esc(p.gameId||'未記錄')}</td><td>${needsCheckin?checkinToggle(p):'免報到'}</td><td>${confirmedMoreMenu(p)}</td></tr>`).join('')}</tbody></table></div>`}</div>`:"";
 
   const waitOnlineRows=onlineWait.map((r,i)=>{
     const regId=peopleRegistrationIdOf(r),shadow=peopleWaitlistShadow(regId);
@@ -14244,14 +14286,14 @@ function renderPeopleManagement(){
     ${groupStageUi?.rehearsalProbe(state)||""}
     ${renderEntrySelection()}`;
 
-  const panels={confirmed:confirmedPanel,pending:pendingPanel,waitlist:waitlistPanel,tools:toolsPanel,staff:staffPanel,bracket:bracketPanel};
+  const panels={confirmed:confirmedPanel,pending:pendingPanel,checked:checkedPanel,waitlist:waitlistPanel,tools:toolsPanel,staff:staffPanel,bracket:bracketPanel};
   const syncError=adminRegistrationsError?`<div class="banner warn" role="alert"><span>線上名單尚未同步：${esc(adminRegistrationsError)}</span><button class="btn btn-ghost btn-sm" data-action="${state.startedAt?"load-admin-registrations":"load-online-roster"}" ${peopleRosterBusy?"disabled":""}>重新同步名單</button></div>`:"";
   const pendingOnsite=window.BXHOnsiteWaitlistIntegration?.pendingCommand(state.cloudCode,firebaseUser?.uid);
   const pendingBanner=pendingOnsite?'<div class="banner warn" role="alert"><span>有一筆報到操作尚未確認。</span><button class="btn btn-primary" data-action="onsite-checkin-retry" '+(peopleRosterBusy?'disabled':'')+'>確認同一筆報到操作</button></div>':'';
   const rosterTools=window.BXHRosterView?.controls({contextKey:(firebaseUser?.uid||"")+":"+(state.cloudCode||state.id||"local"),section:peopleRosterSection,enabled:peopleRosterSection!=="waitlist"||!peopleOnsiteWaitlistManaged()})||"";
   const waitlistShortcut=peopleOnsiteWaitlistAvailable()&&peopleRosterSection!=="waitlist"
     ?'<div class="panel"><div class="people-section-summary"><div><div class="panel-title">備取／現場抽籤</div><p class="hint">備取名單、抽選名額與加開名額，統一從這裡操作。</p></div><button class="btn btn-primary" data-action="people-section" data-section="waitlist">'+(state.onsiteWaitlistFinalized===true?'查看抽籤紀錄':'前往備取／抽籤')+'</button></div></div>':"";
-  return (peopleRosterSection==="bracket"?"":bracketCommitStatusHtml(true))+syncError+pendingBanner+(typeof adminRosterPendingHtml==='function'?adminRosterPendingHtml():'')+adminCheckinPendingHtml()+subnav+waitlistShortcut+(state.cloudCode&&needsCheckin&&canManageRegistrationRoster()?window.BXHQrCheckin?.button()||"":"")+'<div id="people-roster-view">'+rosterTools+(panels[peopleRosterSection]||confirmedPanel)+'</div>';
+  return (peopleRosterSection==="bracket"?"":bracketCommitStatusHtml(true))+syncError+pendingBanner+(typeof adminRosterPendingHtml==='function'?adminRosterPendingHtml():'')+adminCheckinPendingHtml()+subnav+'<div class="btn-row" style="margin-bottom:10px"><button class="btn btn-ghost btn-sm" data-action="people-section" data-section="staff">工作人員與裁判設定</button></div>'+waitlistShortcut+(state.cloudCode&&needsCheckin&&canManageRegistrationRoster()?window.BXHQrCheckin?.button()||"":"")+'<div id="people-roster-view">'+rosterTools+(panels[peopleRosterSection]||confirmedPanel)+'</div>';
 }
 
 function renderBxhEventTemplateSettingsSection(readOnly){
@@ -22494,6 +22536,7 @@ function handleAction(action, target){
   if((action==='draw-bracket'||action==='admin-force-draw')&&window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)){
     showToast("本場請使用「分組抽籤」",true);return;
   }
+  if(action==='attendance-conflict'){void openAttendanceConflict();return;}
   if(action==='super-admin-prestart-recovery'){void openSuperAdminRecovery();return;}
   if(action==='admin-force-reconfirm'){reconfirmPendingAdminOverride();return;}
   if(action==='admin-force-draw'||action==='admin-force-start'){
@@ -22831,11 +22874,15 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   }
   if(action==="people-section"){
     const section=target.getAttribute("data-section");
-    if(["confirmed","pending","waitlist","tools","staff","bracket"].includes(section)){
+    if(["confirmed","pending","checked","waitlist","tools","staff","bracket"].includes(section)){
       peopleRosterSection=section;
       renderPreservingScroll();
     }
     return;
+  }
+  if(action==="attendance-export"){
+    if(peopleRosterSection!=="checked"||!canManageRegistrationRoster())return;
+    const kind=target.getAttribute("data-kind");window.BXHRosterView?.downloadAttendance(state.players,!!state.meta.checkinRequired,kind,"BXH-"+String(state.cloudCode||state.id||"roster").replace(/[^A-Za-z0-9_-]/g,"")+"-attendance");return;
   }
   if(action==="people-exchange"){openPeopleExchange(target.getAttribute("data-registration-id"));return;}
   if(action==="people-promote-waitlist"){
