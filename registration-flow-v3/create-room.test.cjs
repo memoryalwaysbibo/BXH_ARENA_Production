@@ -50,3 +50,21 @@ test('invalid optional settings fail before any writes',async()=>{
  await assert.rejects(f.call({registrationFee:-1}),/invalid-room-settings/);
  assert.equal(f.data.size,1);
 });
+test('individual competition settings persist consistently in A and B projections',async()=>{
+ for(const formatType of ['single','double','roundrobin']){
+  const f=fixture(),settings={formatType,ladderMode:'ranked',battleMode:'individual',playMode:'standard',bronzeMatch:formatType==='single'};
+  const r=await f.call(settings);
+  const room=f.data.get('tournaments/'+r.code),pub=f.data.get('publicTournaments/'+r.code);
+  for(const [key,value] of Object.entries(settings)){
+   assert.equal(room[key],value);assert.equal(pub[key],value);
+   assert.equal(JSON.parse(room.data).meta[key],value);
+   assert.equal(JSON.parse(pub.bracketView).meta[key],value);
+  }
+ }
+});
+test('unsupported competition combinations do not create a room',async()=>{
+ const f=fixture();
+ for(const settings of [{battleMode:'team'},{playMode:'enchantment'},{ladderMode:'ranked',bronzeMatch:false},{formatType:'double',bronzeMatch:true}])
+  await assert.rejects(f.call(settings),/invalid-room-settings/);
+ assert.equal(f.data.size,1);
+});

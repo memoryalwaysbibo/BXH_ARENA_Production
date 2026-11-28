@@ -11,6 +11,11 @@ function normalize(d){
  !Number.isSafeInteger(stations)||stations<1||stations>12||
  ![registrationOpenAt,registrationCloseAt,cancellationDeadline].every(x=>Number.isSafeInteger(x)&&x>0)||
  registrationOpenAt>=registrationCloseAt)throw Error('invalid-room-settings');
+ const ladderMode=d.ladderMode??'general',formatType=d.formatType??'single',battleMode=d.battleMode??'individual',
+ playMode=d.playMode??'standard',bronzeMatch=d.bronzeMatch??(ladderMode==='ranked'&&formatType==='single');
+ if(!['general','ranked'].includes(ladderMode)||!['single','double','roundrobin'].includes(formatType)||
+ battleMode!=='individual'||playMode!=='standard'||typeof bronzeMatch!=='boolean'||
+ (bronzeMatch&&formatType!=='single')||(ladderMode==='ranked'&&formatType==='single'&&!bronzeMatch))throw Error('invalid-room-settings');
  const registrationFee=d.registrationFee??null,eventDescription=d.eventDescription??'',registrationNotes=d.registrationNotes??'',
  checkin=d.checkin??'',checkinRequired=d.checkinRequired??true,checkinLeadMinutes=d.checkinLeadMinutes??60;
  if((registrationFee!==null&&(!Number.isSafeInteger(registrationFee)||registrationFee<0))||
@@ -18,19 +23,18 @@ function normalize(d){
  typeof checkin!=='string'||(checkin!==''&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(checkin))||
  typeof checkinRequired!=='boolean'||![30,60].includes(checkinLeadMinutes))throw Error('invalid-room-settings');
  return {name,location,capacity,stations,registrationOpenAt,registrationCloseAt,cancellationDeadline,eventDate,startAt,
- registrationFee,eventDescription,registrationNotes,checkin,checkinRequired,checkinLeadMinutes};
+ registrationFee,eventDescription,registrationNotes,checkin,checkinRequired,checkinLeadMinutes,ladderMode,formatType,battleMode,playMode,bronzeMatch};
 }
 function documents({input,code,owner,roomId,now}){
  const ledger={capacity:input.capacity,occupiedCount:0,pendingReviewCount:0,confirmedCount:0,sequence:0,revision:0};
  const settings={registrationFee:input.registrationFee,eventDescription:input.eventDescription,registrationNotes:input.registrationNotes,checkin:input.checkin,checkinRequired:input.checkinRequired,checkinLeadMinutes:input.checkinLeadMinutes};
- const common={...settings,...summary(ledger),registrationFlowVersion:3,registrationSummaryRevision:0,
- name:input.name,location:input.location,eventDate:input.eventDate,startAt:input.startAt,eventAuthority:'official',formatType:'single',battleMode:'individual',
- ladderMode:'general',tournamentPhase:'waiting',archiveStatus:'ongoing',visibility:'private',
+ const competition={ladderMode:input.ladderMode,formatType:input.formatType,battleMode:input.battleMode,playMode:input.playMode,bronzeMatch:input.bronzeMatch,scoringMode:'standard',teamSize:3};
+ const common={...settings,...competition,fee:input.registrationFee,checkInAt:input.checkin,...summary(ledger),registrationFlowVersion:3,registrationSummaryRevision:0,
+ name:input.name,location:input.location,eventDate:input.eventDate,startAt:input.startAt,eventAuthority:'official',tournamentPhase:'waiting',archiveStatus:'ongoing',visibility:'private',
  registrationVisibility:'private',publishedAt:null,registrationEnabled:false,registrationStatus:'draft',
  registrationOpenAt:input.registrationOpenAt,registrationCloseAt:input.registrationCloseAt,cancellationDeadline:input.cancellationDeadline,
  waitlistEnabled:false,waitlistCapacity:0,waitlistCount:0,createdAt:now,updatedAt:now};
- const meta={...settings,registrationFlowVersion:3,name:input.name,location:input.location,date:input.eventDate,startTime:input.startAt,stations:input.stations,eventAuthority:'official',formatType:'single',
- battleMode:'individual',ladderMode:'general',registrationCapacity:input.capacity,registrationEnabled:false,
+ const meta={...settings,...competition,format:({single:'單淘汰賽',double:'雙敗制',roundrobin:'單循環賽'})[input.formatType],registrationFlowVersion:3,name:input.name,location:input.location,date:input.eventDate,startTime:input.startAt,stations:input.stations,eventAuthority:'official',registrationCapacity:input.capacity,registrationEnabled:false,
  registrationStatus:'draft',registrationOpenAt:input.registrationOpenAt,registrationCloseAt:input.registrationCloseAt,
  cancellationDeadline:input.cancellationDeadline,registrationVisibility:'private'};
  const state={registrationFlowVersion:3,id:roomId,cloudCode:code,meta,archiveStatus:'ongoing',players:[],waitlistPlayers:[],matches:[],teams:[],
@@ -45,15 +49,18 @@ function createRoomHandler({db,clock=Date.now,newCode=()=> 'BXH-'+randomBytes(3)
   if(!request.app)throw Error('app-check-required');
   if(typeof d.operationId!=='string'||! /^[A-Za-z0-9_-]{8,100}$/.test(d.operationId))throw Error('invalid-operation');
   const input=normalize(d),fingerprint=hash(input),code=newCode(),roomId=newId();
-  const {registrationFee,eventDescription,registrationNotes,checkin,checkinRequired,checkinLeadMinutes,...legacyInput}=input;
-  const legacyFingerprint=registrationFee===null&&!eventDescription&&!registrationNotes&&!checkin&&checkinRequired&&checkinLeadMinutes===60?hash(legacyInput):null;
+  const {ladderMode,formatType,battleMode,playMode,bronzeMatch,...previousInput}=input;
+  const defaultCompetition=ladderMode==='general'&&formatType==='single'&&battleMode==='individual'&&playMode==='standard'&&!bronzeMatch;
+  const previousFingerprint=defaultCompetition?hash(previousInput):null;
+  const {registrationFee,eventDescription,registrationNotes,checkin,checkinRequired,checkinLeadMinutes,...legacyInput}=previousInput;
+  const legacyFingerprint=defaultCompetition&&registrationFee===null&&!eventDescription&&!registrationNotes&&!checkin&&checkinRequired&&checkinLeadMinutes===60?hash(legacyInput):null;
   if(!/^BXH-[A-Z0-9]{6}$/.test(code))throw Error('invalid-code');
   const op=db.doc('registrationV3RoomCreateOperations/'+hash([uid,d.operationId]));
   return db.runTransaction(async tx=>{
    const [actor,prior]=await tx.getAll(db.doc('users/'+uid),op);
    if(!active(actor.data()))throw Error('super-admin-required');
    if(prior.exists){
-    if(prior.data().fingerprint!==fingerprint&&prior.data().fingerprint!==legacyFingerprint)throw Error('operation-conflict');
+    if(prior.data().fingerprint!==fingerprint&&prior.data().fingerprint!==legacyFingerprint&&prior.data().fingerprint!==previousFingerprint)throw Error('operation-conflict');
     return {...prior.data().result,replayed:true};
    }
    const room=db.doc('tournaments/'+code),pub=db.doc('publicTournaments/'+code),ledger=room.collection('registrationV3State').doc('ledger');
