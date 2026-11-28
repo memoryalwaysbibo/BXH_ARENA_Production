@@ -45,7 +45,10 @@ function createHoldService({db,authorizeJoin,authorizeReview,authorizeCancel,clo
      if(!active(participant.data())||existing.data()?.status==='confirmed')throw Error('registration-state-conflict');
      const name=String(participant.data().realName||'').trim();
      if(!name)throw Error('registration-name-missing');
-     formal={uid,registrationId:uid,displayName:name,realName:name,publicName:name,status:'confirmed',
+     const mode=t.ladderMode!=='ranked'&&t.participantNameMode==='gameId'?'gameId':'realName';
+     const gameId=typeof participant.data().gameId==='string'?participant.data().gameId.trim():'';
+     const displayName=mode==='gameId'&&gameId?gameId:name;
+     formal={uid,registrationId:uid,displayName,realName:name,publicName:displayName,nameMode:mode,status:'confirmed',
       registrationFlowVersion:3,attemptId:next.hold.attemptId,createdAt:previous.submittedAt,reviewedAt:now,reviewedBy:actor};
     }else if(d.action==='cancel'&&previous.status==='confirmed'){
      const [existing]=await get(row);

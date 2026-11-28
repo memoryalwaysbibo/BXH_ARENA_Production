@@ -68,3 +68,9 @@ test('unsupported competition combinations do not create a room',async()=>{
   await assert.rejects(f.call(settings),/invalid-room-settings/);
  assert.equal(f.data.size,1);
 });
+test('general room can select game ID but ranked room cannot',async()=>{
+ const f=fixture(),r=await f.call({participantNameMode:'gameId'});
+ assert.equal(f.data.get('tournaments/'+r.code).participantNameMode,'gameId');
+ assert.equal(JSON.parse(f.data.get('publicTournaments/'+r.code).bracketView).meta.participantNameMode,'gameId');
+ await assert.rejects(fixture().call({participantNameMode:'gameId',ladderMode:'ranked'}),/invalid-room-settings/);
+});

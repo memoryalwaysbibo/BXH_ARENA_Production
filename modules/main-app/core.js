@@ -9969,7 +9969,8 @@ async function saveRegistrationSettingsAndReport(previousMeta,message,resetSetti
 function v3SharedDraftErrors(m){
   const errors=[];
   if(!["general","ranked"].includes(m.ladderMode)||m.battleMode!=="individual"||!["single","double","roundrobin"].includes(m.formatType)||m.playMode!=="standard"||(m.bronzeMatch&&m.formatType!=="single")||(m.ladderMode==="ranked"&&m.formatType==="single"&&!m.bronzeMatch))errors.push("V3 目前支援一般／積分個人賽及標準規則；積分單淘汰須設季軍賽。");
-  if(!m.registrationEnabled||m.registrationVisibility!=="public"||m.targetGroup!=="open"||m.waitlistCapacity>0||m.participantNameMode!=="realName")errors.push("目前 V3 支援公開組、本人線上報名，不開放備取。");
+  if(!m.registrationEnabled||m.registrationVisibility!=="public"||m.targetGroup!=="open"||m.waitlistCapacity>0)errors.push("目前 V3 支援公開組、本人線上報名，不開放備取。");
+  if(!["realName","gameId"].includes(m.participantNameMode)||(m.ladderMode==="ranked"&&m.participantNameMode!=="realName"))errors.push("積分賽事固定使用本名。");
   if(m.registrationFee!=null&&(!Number.isSafeInteger(m.registrationFee)||m.registrationFee<0))errors.push("報名費必須為非負整數。");
   if(!Number.isSafeInteger(m.registrationCapacity)||m.registrationCapacity<1||m.registrationCapacity>192||!Number.isSafeInteger(m.stations)||m.stations<1||m.stations>12)errors.push("V3 名額需為 1–192 人、裁判台 1–12 台。");
   if(!m.date||!m.startTime||!m.name||!m.location||![m.registrationOpenAt,m.registrationCloseAt,m.cancellationDeadline].every(Number.isSafeInteger))errors.push("請填寫完整活動資訊、開賽與報名時間。");
@@ -9985,7 +9986,7 @@ async function publishV3SharedDraft(){
   v3SharedPublishBusy=true;
   try{
     await saveRecord(draft);
-    const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime,capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch});
+    const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime,capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch,participantNameMode:m.participantNameMode});
     if(created?.ok!==true||!created.code)throw Error("registration-operation-unconfirmed");
     if(state!==draft||actor!==currentAuthUid())return;
     draft.cloudCode=created.code;

@@ -68,3 +68,16 @@ test('legacy room is not changed',async()=>{
   assert.deepEqual(f.data,before);
  }
 });
+test('general game ID display is chosen only at approval; ranked and blank ID use real name',async()=>{
+ for(const [ladderMode,gameId,expected] of [['general','Alias','Alias'],['general','  ','player0'],['ranked','Alias','player0']]){
+  const f=fixture();
+  Object.assign(f.data.get(f.base),{ladderMode,participantNameMode:'gameId'});
+  f.data.get('users/player0').gameId=gameId;
+  const held=await f.call('player0','join','join-0001');
+  assert.deepEqual(Object.keys(f.data.get(f.base+'/registrationV3Holds/player0')).sort(),['attemptId','sequence','status','submittedAt','uid','updatedAt']);
+  await f.call('manager','approve','approve-01','player0',held.attemptId);
+  const row=f.data.get(f.base+'/registrations/player0');
+  assert.equal(row.displayName,expected);assert.equal(row.publicName,expected);assert.equal(row.realName,'player0');
+  assert.equal(f.metrics.at(-1).reads,7);assert.equal(f.metrics.at(-1).committedWrites,4);
+ }
+});
