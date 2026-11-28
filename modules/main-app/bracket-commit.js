@@ -42,7 +42,7 @@ function create(ctx){
   if(ctx.current())ctx.changed();
  }
  const key='bxh-bracket-pending-v1:'+ctx.key;
- try{const saved=JSON.parse(ctx.storage?.getItem(key)||'null');if(saved?.snapshot?.bracketDraw?.id&&saved.baseSignature){pending=saved;result='failed';error='pending-upload-unconfirmed';}}catch{}
+ try{const saved=JSON.parse(ctx.storage?.getItem(key)||'null');if(saved?.snapshot?.bracketDraw?.id&&saved.baseSignature){pending=saved;result='failed';error=saved.dispatchConflict||'pending-upload-unconfirmed';}}catch{}
  function keep(){if(pending){if(!ctx.storage)throw Error('pending-storage-unavailable');ctx.storage.setItem(key,JSON.stringify(pending));}else ctx.storage?.removeItem(key);}
  const deadline=(p,budget=Infinity)=>Promise.race([p,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('confirmation-timeout')),Math.min(ctx.timeoutMs||20000,budget));p.finally(()=>clearTimeout(timer)).catch(()=>{});})]);
  function matches(result,snapshot){return (!pending?.adminOperationalOverride||result?.data?.adminOperationOverrides?.some(r=>r.id===pending.adminOperationalOverride.id))&&result?.ok===true&&signature(result.data)===signature(snapshot)&&signature(result.publicData)===signature(snapshot)&&result.data.bracketDraw?.id===snapshot.bracketDraw?.id;}
@@ -61,6 +61,9 @@ function create(ctx){
  }
  async function retry(firstSubmission=false){
   if(busy||!pending||!ctx.current())return false;
+  // A definitive dispatch/lifecycle rejection cannot be fixed by resending
+  // the saved pairing. Reconcile read-only, even after a page reload.
+  if(pending.dispatchConflict){await discard();return false;}
   busy=true;error='';result='';difference=null;phaseAt=0;timings=[];
   let lateWrite=null,cancelled=false,confirmedByTransaction=false;
   let stopWaiting;
@@ -144,11 +147,13 @@ function create(ctx){
       }
      }
      const failureCode=ctx.writeFailureCode?.()||writeError?.code||writeError?.message||'';
+     if(acknowledged===false&&!writeError&&['court-dispatch-stale','court-lifecycle-stale','court-exit-stale'].includes(failureCode)){pending.dispatchConflict=failureCode;}
      keep();if(cancelled||!ctx.current())return false;
      // Never flash failure while a committed private/public readback is settling.
      progress('confirming');latest=await readUntil(value=>matches(value,pending.snapshot));
      if(matches(latest,pending.snapshot))break;
      if(competing(latest)){ctx.apply(latest.data);pending=null;keep();throw Error('bracket-version-conflict');}
+     if(pending.dispatchConflict)throw Error(pending.dispatchConflict);
      const canRebase=pending.adminOperationalOverride&&ctx.authorizeOverride?.(pending.adminOperationalOverride)&&
       ctx.rebaseOverride&&['registration-roster-stale','qr-checkin-state-stale','call-state-stale'].includes(failureCode)&&
       acknowledged===false&&!writeError&&latest?.ok&&signature(latest.data)===pending.baseSignature&&!latest.data.startedAt;
@@ -241,7 +246,7 @@ function create(ctx){
   return ids.map(id=>({id,name:(pending.snapshot.players||[]).find(p=>String(p.id)===id)?.name||id}));
  }
  async function forceSubmit(approval){
-  if(busy||!pending||!ctx.current()||!ctx.authorizeOverride?.(approval)||approval.operation!=='draw-bracket')return false;
+  if(busy||!pending||pending.dispatchConflict||!ctx.current()||!ctx.authorizeOverride?.(approval)||approval.operation!=='draw-bracket')return false;
   const ids=selection().map(p=>p.id).sort(),approved=[...(approval.participantIds||[])].sort();
   if(JSON.stringify(ids)!==JSON.stringify(approved)||ids.length<2)return false;
   if(pending.adminOperationalOverride&&pending.adminOperationalOverride.id!==approval.id)return false;
