@@ -6,12 +6,13 @@ const fs=require('node:fs');
 function setup(url='https://arena.bxh.com.tw/?checkin=BXH-ABC123&checkinToken=test',players=[{id:'p1',name:'選手一',family:false}]) {
  let uid='u1',handler,resolve,reject;
  const tasks=[],calls=[],location={href:url},loginNotice={hidden:true};
- const sandbox={URL,Date,crypto:require('node:crypto').webcrypto,location,history:{replaceState(a,b,url){location.href=url;}},document:{getElementById(id){return id==='qr-checkin-login-notice'?loginNotice:null;},addEventListener(type,fn){handler=fn;}},setTimeout(fn){tasks.push(fn);return tasks.length;},clearTimeout(){},window:{engagementService:{tournamentOperation(name,data){calls.push({name,data});if(data.action==='candidates')return Promise.resolve({ok:true,players});return new Promise((r,j)=>{resolve=r;reject=j;});}}}};
+ const qrDraws=[],box={clientWidth:720,dataset:{},style:{}},manager={style:{}},preferences={};
+ const sandbox={URL,Date,crypto:require('node:crypto').webcrypto,location,history:{replaceState(a,b,url){location.href=url;}},document:{getElementById(id){return id==='qr-checkin-login-notice'?loginNotice:id==='qr-checkin-code'?box:id==='qr-checkin-manager'?manager:null;},querySelectorAll(){return []; },addEventListener(type,fn){handler=fn;}},setTimeout(fn){tasks.push(fn);return tasks.length;},clearTimeout(){},window:{localStorage:{getItem:k=>preferences[k],setItem:(k,v)=>{preferences[k]=v;}},engagementService:{tournamentOperation(name,data){calls.push({name,data});if(data.action==='candidates')return Promise.resolve({ok:true,players});return new Promise((r,j)=>{resolve=r;reject=j;});}}}};
  vm.createContext(sandbox);vm.runInContext(fs.readFileSync(__dirname+'/../modules/main-app/qr-checkin.js','utf8'),sandbox);
  const feature=sandbox.window.BXHQrCheckin;
- function bind(){feature.bind({state:()=>({id:'fixture-room',cloudCode:'BXH-ABC123',qrCheckinRevision:1,players}),uid:()=>uid,render(){},toast(){},qr(){}});}
+ function bind(){feature.bind({state:()=>({id:'fixture-room',cloudCode:'BXH-ABC123',qrCheckinRevision:1,players}),uid:()=>uid,render(){},toast(){},qr(id,url,size){qrDraws.push({id,url,size});}});}
  bind();
- return {feature,calls,tasks,location,loginNotice,setUid(value){uid=value;bind();},complete(result){resolve(result);},fail(error){reject(error);},handler:()=>handler};
+ return {feature,calls,tasks,location,loginNotice,qrDraws,preferences,box,setUid(value){uid=value;bind();},complete(result){resolve(result);},fail(error){reject(error);},handler:()=>handler};
 }
 const flush=()=>new Promise(r=>setImmediate(r));
 test('logged-in QR visitor auto-submits once without confirmation button',async()=>{
@@ -133,4 +134,22 @@ test('player history is lazy, paginated, reused and never fabricates historical 
  assert.match(x.feature.attendanceDetails(player),/&lt;staff&gt;/);assert.match(x.feature.attendanceDetails(player),/下一頁/);
  const next=click();assert.equal(x.calls[1].data.cursor,'next');x.complete({ok:true,playerId:'p1',records:[{action:'scan',checkedIn:true,at:1790000000000}],nextCursor:null});await next;assert.match(x.feature.attendanceDetails(player),/未記錄/);
  await click();assert.equal(x.calls.length,2);x.setUid('new-account');assert.doesNotMatch(x.feature.attendanceDetails(player),/&lt;staff&gt;/);
+});
+
+ test('display-only zoom uses the same QR payload and never sends a check-in request',async()=>{
+ const x=setup('https://arena.bxh.com.tw/');
+ const pending=click(x,'open');x.complete({enabled:true,token:'test-display'});await flush();x.complete({records:[]});await pending;
+ for(const fn of x.tasks.splice(0,1))fn();
+ assert.match(x.feature.renderModal(),/100%/);
+ await click(x,'zoom-150');assert.equal(x.qrDraws.at(-1).size,420);
+ await click(x,'zoom-200');assert.equal(x.qrDraws.at(-1).size,560);
+ assert.equal(x.preferences['bxh.qr-checkin.zoom'],'200');
+ assert.equal(x.qrDraws.at(-1).url,x.qrDraws[0].url);
+ assert.deepEqual(x.calls.map(c=>c.data.action),['status','history']);
+ x.box.clientWidth=300;await click(x,'zoom-200');assert.equal(x.qrDraws.at(-1).size,252);
+ assert.deepEqual(x.calls.map(c=>c.data.action),['status','history']);
+ const refresh=click(x,'refresh');x.complete({enabled:true,token:'test-replacement'});await flush();x.complete({records:[]});await refresh;
+ assert.match(x.feature.renderModal(),/zoom-200" aria-pressed="true/);
+ await click(x,'zoom-200');assert.match(x.qrDraws.at(-1).url,/test-replacement/);
+ assert.deepEqual(x.calls.map(c=>c.data.action),['status','history','status','history']);
 });
