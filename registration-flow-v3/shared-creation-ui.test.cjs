@@ -28,11 +28,11 @@ test('publishing a local V3 draft uses only V3 create and publish services',asyn
  const text=fragment('function v3SharedDraftErrors(m){','async function publishRegistrationConfig(){');
  const settings={registrationFee:150,eventDescription:'Activity',registrationNotes:'Bring gear',checkin:'12:30',checkinRequired:false,checkinLeadMinutes:30};
  const state={id:'draft',meta:{...valid,...settings},registrationFlowVersion:3,players:[],matches:[]},calls=[];
- const ctx={state,isSuperAdmin:()=>true,currentAuthUid:()=> 'admin',saveRecord:async()=>true,window:{engagementService:{
+ const ctx={state,venueForEventState:()=>({name:'Arena',address:'',googleMapsUrl:'',navigationEnabled:false}),isSuperAdmin:()=>true,currentAuthUid:()=> 'admin',saveRecord:async()=>true,window:{engagementService:{
  createRegistrationRoomV3:async payload=>{calls.push(['create',payload]);return {ok:true,code:'BXH-TEST01'};},
  registrationV3Operation:async payload=>{calls.push(['publish',payload]);return {ok:true};}}},
  resolveAndJoinTournamentByCode:async()=>({ok:true}),appPhase:'app',activeTab:'settings',publicTournamentsCache:[],render(){},showToast(){},mapRegistrationError:e=>e.message};
  vm.runInNewContext(text,ctx);await ctx.publishV3SharedDraft();
- assert.equal(calls.length,2);for(const [key,value] of Object.entries(settings))assert.equal(calls[0][1][key],value);assert.equal(calls[0][1].capacity,128);assert.equal(calls[1][1].action,'publishRoom');
+ assert.equal(calls.length,2);assert.equal(calls[0][1].venue.name,'Arena');for(const [key,value] of Object.entries(settings))assert.equal(calls[0][1][key],value);assert.equal(calls[0][1].capacity,128);assert.equal(calls[1][1].action,'publishRoom');
  assert.equal(state.cloudCode,'BXH-TEST01');
 });

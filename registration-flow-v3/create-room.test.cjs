@@ -74,3 +74,16 @@ test('general room can select game ID but ranked room cannot',async()=>{
  assert.equal(JSON.parse(f.data.get('publicTournaments/'+r.code).bracketView).meta.participantNameMode,'gameId');
  await assert.rejects(fixture().call({participantNameMode:'gameId',ladderMode:'ranked'}),/invalid-room-settings/);
 });
+test('venue navigation survives creation in both room projections',async()=>{
+ const f=fixture(),venue={name:'Arena',address:'Taipei',googleMapsUrl:'https://maps.app.goo.gl/Example',navigationEnabled:true};
+ const r=await f.call({location:'Arena｜Taipei',venue});
+ const room=f.data.get('tournaments/'+r.code),pub=f.data.get('publicTournaments/'+r.code);
+ for(const value of [JSON.parse(room.data),JSON.parse(pub.bracketView)])assert.deepEqual(value.eventInfo.venue,{...venue,legacyText:'Arena｜Taipei'});
+ await assert.rejects(f.call({location:'Arena｜Taipei',venue:{...venue,navigationEnabled:false}}),/operation-conflict/);
+});
+test('invalid venue links or mismatched location fail before creation',async()=>{
+ const f=fixture();
+ await assert.rejects(f.call({venue:{name:'Arena',googleMapsUrl:'https://example.com/maps',navigationEnabled:true}}),/invalid-room-settings/);
+ await assert.rejects(f.call({venue:{name:'Other'}}),/invalid-room-settings/);
+ assert.equal(f.data.size,1);
+});
