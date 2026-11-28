@@ -70,6 +70,16 @@ function checkPrestartCourtReplacement(before,after,profile,actorUid){
  }
  return verified;
 }
-const api={validatePlan,played,checkPrestartCourtReplacement};
+function applyPlacement(state,placement){
+ requireValue(!state.startedAt&&state.bracketSize===placement.size&&state.matches.length===placement.size-1&&!(state.matches||[]).some(played),'external-import-new-draw');
+ for(const m of state.matches){
+  const a=m.round===0?placement.leaves[m.indexInRound*2]:null,b=m.round===0?placement.leaves[m.indexInRound*2+1]:null;
+  const bye=m.round===0&&!(a&&b);
+  Object.assign(m,{a:a?{type:'player',playerId:a}:null,b:b?{type:'player',playerId:b}:null,isBye:bye,completed:bye,winnerId:bye?(a||b):null,loserId:null,status:bye?'completed':'pending',scoreA:0,scoreB:0,log:[],faultActions:[],startedAt:null,completedAt:bye?state.drawnAt:null,resultMethod:null,confirmedAt:null,confirmedBy:null});
+ }
+ // Forecasts belong to the freshly generated draw, not to actual play.
+ state.courtAssignments={};
+}
+const api={validatePlan,played,checkPrestartCourtReplacement,applyPlacement};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHExternalBracketImport=api;
 })(typeof window==='object'?window:null);

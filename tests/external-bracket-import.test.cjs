@@ -51,3 +51,12 @@ test('court replacement refuses active lock, dispatch, retirement, or stale rost
 test('new court refs must belong to the new draw',()=>{const {state,after,profile}=courtFixture();after.courtAssignments.court1.currentMatchId='old-match';a.throws(()=>checkPrestartCourtReplacement(state,after,profile,'admin'),{code:'external-import-new-court'});});
 
 test('rejects fabricated later-round participant',()=>{const {state,after,profile}=courtFixture();after.matches.find(m=>m.round===2).a={type:'player',playerId:'p0'};a.throws(()=>checkPrestartCourtReplacement(state,after,profile,'admin'),{code:'external-import-propagation'});});
+test('placement changes only the unplayed native draw and clears its forecasts',()=>{
+ const {plan,state}=fixture();const {applyPlacement}=require('../modules/main-app/external-bracket-import.js');
+ const position=validatePlan(plan,state);state.bracketSize=plan.bracketSize;state.drawnAt=12;state.matches=plan.matches.map((m,i)=>({...m,id:'fresh-'+i}));state.courtAssignments={court1:{currentMatchId:'fresh-1'}};
+ const roster=JSON.stringify(state.players),ids=state.matches.map(m=>m.id);applyPlacement(state,position);
+ a.equal(JSON.stringify(state.players),roster);a.deepEqual(state.matches.map(m=>m.id),ids);a.deepEqual(state.courtAssignments,{});
+ a.deepEqual(state.matches.filter(m=>m.round===0).flatMap(m=>[m.a?.playerId||null,m.b?.playerId||null]),position.leaves);
+ a.equal(state.matches.filter(m=>m.isBye&&m.completed).length,101);
+ a.equal(state.matches.filter(m=>!m.isBye&&m.completed).length,0);
+});

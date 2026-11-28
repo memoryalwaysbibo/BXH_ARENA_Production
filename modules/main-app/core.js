@@ -7680,7 +7680,7 @@ function generateBracket(options={}){
   let ok;
   if(fmt==="double") ok = generateDoubleElim();
   else if(fmt==="roundrobin") ok = generateRoundRobin();
-  else ok = generateSingleElim(options);
+  else ok = generateSingleElim();
   if(ok){ syncMatchStatuses(); rebuildCourtAssignments(); }
   return ok;
 }
@@ -8494,13 +8494,10 @@ function isPlayerInBracket(playerId){
   return state.matches.some(m => (m.a && m.a.playerId===playerId) || (m.b && m.b.playerId===playerId));
 }
 
-function generateSingleElim(options={}){
+function generateSingleElim(){
   const eligible = eligiblePlayers();
   if(eligible.length<2){ showToast("完成報到的選手不足兩人，無法建立賽事。", true); return false; }
-  const external=options.externalBracketPlan;
-  if(external&&(!window.BXHExternalBracketImport||userProfile?.role!=='super_admin'||!currentAuthUid()))return false;
-  const placement=external?window.BXHExternalBracketImport.validatePlan(external,state):null;
-  const shuffled = placement?eligible:shuffle(eligible);
+  const shuffled = shuffle(eligible);
   const N = shuffled.length;
   const size = nextPow2(N);
   const order = seedOrder(size);
@@ -8511,7 +8508,6 @@ function generateSingleElim(options={}){
     const pos = seedToPos[seed];
     slots[pos] = seed<=N ? { type:"player", playerId: shuffled[seed-1].id } : { type:"bye" };
   }
-  if(placement)for(let i=0;i<size;i++)slots[i]=placement.leaves[i]?{type:"player",playerId:placement.leaves[i]}:{type:"bye"};
   const numRounds = Math.log2(size);
   const matches=[];
   let matchCounter=0;
@@ -11470,7 +11466,18 @@ function bracketCommitController(){
      const selected=new Set(options.adminOperationalOverride.participantIds);
      state.players=(state.players||[]).map(p=>({...p,checkedIn:selected.has(String(p.id))}));
     }
+    const external=options.externalBracketPlan;
+    const placement=external?window.BXHExternalBracketImport.validatePlan(external,state):null;
     if(!generateBracket(options))return null;
+    if(placement){
+      // Replace only the newly generated, unplayed leaf slots; preserve the
+      // native generator and trusted scoring engine unchanged.
+      window.BXHExternalBracketImport.applyPlacement(state,placement);
+      applyChallongeSingleElimOrder(state.matches,state.meta.stations);
+      rebuildPropagationSingle();syncMatchStatuses();rebuildCourtAssignments();
+      const first=orderedMatches().find(m=>!m.isBye&&!m.completed);
+      state.currentMatchId=first?first.id:null;
+    }
     if(options.adminOperationalOverride)state.players=canonicalPlayers;
     return JSON.parse(JSON.stringify(state));}
    finally{state=prior;}
