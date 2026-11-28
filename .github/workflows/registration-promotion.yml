@@ -22,4 +22,5 @@ jobs:
       - name: Verify atomic promotion transactions
         env:
           NODE_PATH: /tmp/promotion-deps/node_modules
-        run: /tmp/promotion-deps/node_modules/.bin/firebase emulators:exec --only firestore --project demo-seated-promotion --config registration-promotion/firebase.emulator.json 'node --test registration-promotion/firestore.test.cjs registration-promotion/seat-guard.test.cjs'
+          GCLOUD_PROJECT: demo-seated-promotion
+        run: /tmp/promotion-deps/node_modules/.bin/firebase emulators:exec --only firestore --project demo-seated-promotion --config registration-promotion/firebase.emulator.json 'node --test registration-promotion/exchange.test.cjs registration-promotion/firestore.test.cjs registration-promotion/seat-guard.test.cjs'

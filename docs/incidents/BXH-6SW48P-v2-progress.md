@@ -11,7 +11,7 @@
 | P0-05 | 待開發 | 盤點既有房型及角色授權，不新增授權捷徑 |
 | P0-06 | 部分完成 | #906 最高管理員預覽及受控匯入；獨立行政修復交易待開發 |
 | P0-07 | 本機候選通過 | 既有整房路徑的版本化取消抽籤，先確認後套用；V2 callable 與其他特殊房型仍待驗收 |
-| P0-08 | 盤點中 | 既有 promotion/roster service 與 QR transition；原子交換須復用既有稽核、所有權及防重送，不使用兩個先後 call |
+| P0-08 | Emulator 候選通過 | 既有 promotion handler 注入 QR transition；限定 legacy 官方線上名單，160/154→160/155；UI、正式後端接線及 V2/V3/PTN 路徑待開發 |
 | P1-01 | 待開發 | 六宮格 |
 | P1-02 | 待開發 | 已報到窗口及匯出 |
 | P1-03 | 待評估 | 固定裁判席/非裁判工作人員/舊房兼容 |
@@ -32,3 +32,9 @@
 - 從既有已授權私有快照計算，無新增讀取、監聽或寫入；以 ID 比對同名玩家，列出重複 ID、正備取變更、配對/裁判台/比分及時間版本差異。
 - 管理操作失敗時可展開逐筆資料；不自動採用雲端、不改公開資料。
 - 目前只涵蓋已載入快照欄位，缺少編號或遊戲ID顯示未記錄，仍需完整衝突中心、權限與雙向合併。
+
+## 第三批：正備取交換交易候選（P0-08）
+- 復用既有 promotion 權限及 checkin transition / checkinReceipts / checkinAudit / checkinOperations / rosterPromotionOperations。單一 transaction 核對房間、名單版本、QR 版本、兩個 registration IDs、公私名單及全部 confirmed/waitlist 記錄，交換後保持容量及人數，選擇性同步報到。候選只接受未報到的出/入兩人，移出者使用原遞補者的備取順位；其他政策待驗。
+- 模擬 160 正取、154 報到、兩位同名不同 ID，交換並報到後 160/155/5；未勾報到維持 160/154/6。重送、競爭、失效 QR、過期版本、錯誤房間、撤權及有籤表均測試。
+- 本機 Firestore demo：5 項交換及 27 項既有 promotion 測試通過（32/32）。Firebase CLI 外層於測試成功後因本地更新設定檔權限回傳非零，CI 仍需重驗；seat-guard 本機缺 rules-unit-testing 依賴，既有 CI 安裝該依賴。
+- 新入口未接到正式 callable，必須注入審閱過的 QR transition 與 Timestamp 轉換才可用；預設無效。V2/V3、PTN、分桶、現場抽籤等其他所有權房間明確拒絕，避免重複寫入服務。尚無 UI，不能宣稱全部房型及完整現場操作驗收。
