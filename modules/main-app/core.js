@@ -27028,6 +27028,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     if(window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(state.cloudCode)){showToast("請使用重新抽籤更新對戰表。",true);return;}
     if(state.startedAt){ showToast("賽事開始後無法重設對戰表", true); return; }
     if(!state.bracketSize && !(state.matches&&state.matches.length)){ showToast("目前尚未產生對戰表"); return; }
+    const controller=bracketCommitController(),roomId=state.id,code=state.cloudCode,drawId=state.bracketDraw?.id;
     openModal({
       type:"generic",
       title:"重設對戰表？",
@@ -27035,6 +27036,9 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       danger:true,
       confirmLabel:"確認重設",
       onConfirm:()=>{
+        if(state.id!==roomId||state.cloudCode!==code||state.bracketDraw?.id!==drawId||!canOperateCurrentTournament())return;
+        if(controller){if(controller===bracketCommitController())void controller.begin({cancelBracket:true});return;}
+        if(state.cloudCode){showToast("無法確認雲端取消抽籤",true);return;}
         if(!resetBracketBeforeStart()){ showToast("賽事開始後無法重設對戰表", true); return; }
         saveState();
         render();

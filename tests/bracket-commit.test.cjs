@@ -555,6 +555,13 @@ test('actual whole-state transaction separates a versioned unplayed court foreca
  const seed=(h,st)=>{h.docs.get('tournaments/ROOM').data=JSON.stringify(st);h.docs.get('publicTournaments/ROOM').bracketView=JSON.stringify(st);};
  const h=harness();seed(h,before);const result=await h.api.pushUpdate('ROOM',clone(after),options);assert.equal(result?.committed,true,JSON.stringify(h.logs));
  const committed=JSON.parse(h.docs.get('tournaments/ROOM').data);assert.equal(committed.bracketDraw.id,'new');assert.deepEqual(committed.courtRetirementPlan,before.courtRetirementPlan);
+ const cancelHarness=harness();seed(cancelHarness,before);const cancelled=api.cancelSnapshot(before);cancelled.bracketDraw={id:'cancelled',actorUid:'admin',cancelled:true};
+ const cancelOptions={bracketCommit:{cancel:true,baseDrawId:'old',baseSignature:api.signature(before),baseCourtSignature:api.courtForecastSignature(before)}};
+ const cancelResult=await cancelHarness.api.pushUpdate('ROOM',clone(cancelled),cancelOptions);assert.equal(cancelResult?.committed,true,JSON.stringify(cancelHarness.logs));
+ const savedCancel=JSON.parse(cancelHarness.docs.get('tournaments/ROOM').data);assert.equal(savedCancel.bracketSize,0);assert.deepEqual(savedCancel.matches,[]);assert.deepEqual(savedCancel.players,before.players);assert.deepEqual(savedCancel.courtRetirementPlan,before.courtRetirementPlan);
+ const restored=clone(savedCancel),restoredEngine=createEngine(restored,{uid:'admin'},300,'restored','restored-seed');assert(restoredEngine.generateSingleElim());restored.bracketDraw={id:'restored',actorUid:'admin'};restoredEngine.rebuildCourtAssignments();
+ const restoredResult=await cancelHarness.api.pushUpdate('ROOM',restored,{bracketCommit:{baseSignature:api.signature(savedCancel),baseCourtSignature:api.courtForecastSignature(savedCancel)}});assert.equal(restoredResult?.committed,true,JSON.stringify(cancelHarness.logs));
+
  assert.equal(committed.matches.filter(m=>!m.isBye&&m.completed).length,0);assert.equal(committed.matches.some(m=>before.matches.some(x=>x.id===m.id)),false);
  for(const mutation of [s=>s.matches[0].dispatchRevision=(s.matches[0].dispatchRevision||0)+1,s=>s.matches.find(m=>!m.isBye).scoreA=1,s=>s.courtAssignments.court1.lockedBy='someone',s=>s.courtRetirementPlan.status='draining']){
   const latest=clone(before);mutation(latest);const rejected=harness();seed(rejected,latest);const prior=JSON.stringify([...rejected.docs]);
@@ -565,4 +572,24 @@ test('actual whole-state transaction separates a versioned unplayed court foreca
   const currentOptions={bracketCommit:{baseSignature:api.signature(latest),baseCourtSignature:api.courtForecastSignature(latest)}};
   assert.equal(await rejected.api.pushUpdate('ROOM',clone(after),currentOptions),false);assert.equal(JSON.stringify([...rejected.docs]),prior);
  }
+});
+
+
+test('P0-07 cancellation clears only unplayed dynamic references and preserves roster, seats and settlement',()=>{
+ const before={id:'room',archiveStatus:'ongoing',meta:{stations:6,refereeStationAssignments:{1:['ref']},refereeStationNames:{1:'A'}},players:[{id:'p1',checkedIn:true},{id:'p2',checkedIn:false}],waitlistPlayers:[{id:'p3'}],registrationRosterRevision:7,qrCheckinRevision:8,bracketDraw:{id:'old'},bracketSize:2,rosterLocked:true,matches:[{id:'m',station:1,dispatchRevision:2,status:'ready',a:{playerId:'p1'},b:{playerId:'p2'}}],courtAssignments:{court1:{currentMatchId:'m',status:'ready'}},settlementPhase:'idle'};
+ const after=api.cancelSnapshot(before);after.bracketDraw={id:'cancel',cancelled:true};
+ const options={bracketCommit:{cancel:true,baseDrawId:'old',baseSignature:api.signature(before),baseCourtSignature:api.courtForecastSignature(before)}};
+ assert.equal(api.assertWrite(before,after,options),'write');assert.deepEqual(after.matches,[]);assert.deepEqual(after.courtAssignments,{});assert.equal(after.rosterLocked,false);
+ for(const field of ['players','waitlistPlayers','meta','registrationRosterRevision','qrCheckinRevision','settlementPhase'])assert.deepEqual(after[field],before[field]);
+ const changed=clone(before);changed.matches[0].scoreA=1;assert.throws(()=>api.cancelSnapshot(changed),/real-play/);
+ const stale=clone(before);stale.matches[0].dispatchRevision++;assert.throws(()=>api.assertWrite(stale,after,options),/court-dispatch-stale/);
+ const wrong=clone(after);wrong.players[0].checkedIn=false;assert.throws(()=>api.assertWrite(before,wrong,options),/bracket-roster-changed/);
+});
+
+test('versioned cancellation waits for confirmation and leaves independent fixed configuration intact',async()=>{
+ const h=fixture();let sequence=0;h.ctx.operationId=()=> 'op-'+(++sequence);const c=h.make();assert.equal(await c.begin(),true);
+ const first=clone(h.local);const gate=deferred(),write=h.ctx.write;h.ctx.write=async(...args)=>{await gate.promise;return write(...args);};
+ const cancelling=c.begin({cancelBracket:true});await tick();assert.equal(h.local.bracketDraw.id,first.bracketDraw.id);assert(c.blocked());
+ gate.resolve();assert.equal(await cancelling,true);assert.equal(h.local.bracketDraw.cancelled,true);assert.equal(h.local.bracketSize,0);assert.deepEqual(h.local.players,first.players);assert(!c.blocked());
+ h.ctx.write=write;assert.equal(await c.begin(),true);assert.equal(h.local.matches.length,1);assert(!h.local.bracketDraw.cancelled);
 });

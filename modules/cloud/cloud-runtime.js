@@ -3750,7 +3750,8 @@ if(testerSession){
               // Pre-start forecasts have a different lifetime than live dispatch.
               // Only a versioned redraw against the exact old forecast can replace
               // them; never relax the ordinary whole-state/live dispatch fence.
-              const forecastReplacement=!!(options.bracketCommit?.baseCourtSignature&&remoteState.courtRetirementPlan&&
+              const cancellation=options.bracketCommit?.cancel===true; // assertWrite already validated exact unused draw and forecast.
+              const forecastReplacement=!!(!cancellation&&options.bracketCommit?.baseCourtSignature&&remoteState.courtRetirementPlan&&
                 !options.adminOperationalOverride&&!remoteState.startedAt&&!data.startedAt&&
                 remoteState.meta?.formatType==='single'&&remoteState.meta?.battleMode==='individual');
               if(forecastReplacement){
@@ -3762,10 +3763,10 @@ if(testerSession){
                 catch(e){throw Object.assign(Error('court-dispatch-stale'),{cause:e});}
               }
               const dispatchById=new Map((data.matches||[]).map(m=>[m.id,m]));
-              if(!forecastReplacement)for(const m of remoteState.matches||[]){if(m.forceDetached||m.dispatchRevision){const incoming=dispatchById.get(m.id);if(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station))throw new Error("court-dispatch-stale");}}
+              if(!forecastReplacement&&!cancellation)for(const m of remoteState.matches||[]){if(m.forceDetached||m.dispatchRevision){const incoming=dispatchById.get(m.id);if(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station))throw new Error("court-dispatch-stale");}}
               if(remoteState.courtRetirementPlan){
                 if(Number(remoteState.courtRetirementPlan.revision)!==Number(data.courtRetirementPlan?.revision))throw new Error("court-lifecycle-stale");
-                if(forecastReplacement){
+                if(forecastReplacement||cancellation){
                   // Exact unplayed forecast already validated above.
                 }else if(options.externalBracketImport===true&&options.bracketCommit&&overrideProfile?.exists()&&window.BXHExternalBracketImport){
                   // New administrator draw, already protected by the authoritative

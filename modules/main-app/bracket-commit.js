@@ -44,6 +44,24 @@ function publicForecastSignature(s={}){
  const roster=(s.players||[]).map(p=>[p.id,p.checkedIn===true]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
  return JSON.stringify([matches,courts,roster,Number(s.meta?.stations||1),s.startedAt||null]);
 }
+// P0-07: cancel only an unused draw. Clear dynamic references, never reset
+// registration, fixed court configuration, or settlement/audit fields.
+const cancelFields={bracketSize:0,matches:[],drawnAt:null,currentMatchId:null,championId:null,runnerUpId:null,thirdId:null,fourthId:null,gfMatchId:null,gfResetMatchId:null,bronzeMatchId:null,rrRounds:0,lbChampionDesc:null,courtAssignments:{},celebrationShown:false,rosterLocked:false};
+function cancelSnapshot(base){
+ if(base.startedAt||base.archiveStatus!=='ongoing'||base.ladderPointsAwarded||base.ladderAwardedAt||base.championId||base.runnerUpId||base.thirdId||base.fourthId||base.completedAt||!(!base.settlementPhase||base.settlementPhase==='idle'))throw Error('bracket-started');
+ if(!base.bracketSize&&!(base.matches||[]).length)throw Error('bracket-not-drawn');
+ if((base.matches||[]).some(m=>m.scoreA||m.scoreB||m.log?.length||m.faultActions?.length||m.confirmedAt||m.confirmedBy||m.refereeSeatScoreRevision||(!m.isBye&&(m.completed||m.startedAt||m.winnerId||m.loserId))||['in_progress','paused'].includes(m.status)||m.forceDetached||m.offlinePendingSync||m.callPass||m.skippedAt||m.passReturn))throw Error('bracket-reset-real-play');
+ if(Object.keys(base.forcedCourtExits||{}).length||Object.values(base.courtAssignments||{}).some(c=>c.lockedAt||c.lockedBy||!['idle','pending','ready'].includes(c.status||'idle'))||base.courtRetirementPlan&&(base.courtRetirementPlan.status!=='completed'||base.courtRetirementPlan.expansionHeldIds?.length||Object.values(base.courtRetirementPlan.courts||{}).some(c=>c.holdIds?.length||c.status==='draining')))throw Error('court-dispatch-stale');
+ return {...clone(base),...clone(cancelFields)};
+}
+function assertCancellation(remote,incoming,options){
+ const expected=cancelSnapshot(remote);
+ if(!options.bracketCommit.baseCourtSignature||courtForecastSignature(remote)!==options.bracketCommit.baseCourtSignature)throw Error('court-dispatch-stale');
+ if((remote.bracketDraw?.id??null)!==options.bracketCommit.baseDrawId)throw Error('bracket-version-conflict');
+ if(!incoming.bracketDraw?.cancelled||incoming.startedAt||incoming.id!==remote.id||!incoming.bracketDraw.id)throw Error('invalid-bracket-commit');
+ for(const field of [...Object.keys(cancelFields),'players','waitlistPlayers','registrationRosterRevision','qrCheckinRevision','courtRetirementPlan','forcedCourtExits','ladderPointsAwarded','ladderAwardedAt','ladderSeasonId','settlementPhase','settlementAttempt'])if(JSON.stringify(expected[field])!==JSON.stringify(incoming[field]))throw Error('bracket-roster-changed');
+ if(Number(incoming.meta?.stations||1)!==Number(remote.meta?.stations||1))throw Error('court-lifecycle-stale');
+}
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;
  if(options.bracketCommit){
@@ -51,6 +69,8 @@ function assertWrite(remote,incoming,options={}){
   if(remote.startedAt||remote.archiveStatus==='completed')throw Error('bracket-started');
   if(signature(remote)!==options.bracketCommit.baseSignature)throw Error('bracket-version-conflict');
   if(!incoming.bracketDraw?.id||incoming.startedAt)throw Error('invalid-bracket-commit');
+  if(options.bracketCommit.cancel===true){assertCancellation(remote,incoming,options);return 'write';}
+  if(incoming.bracketDraw.cancelled)throw Error('invalid-bracket-commit');
   if(!options.adminOperationalOverride&&!prestartRosterMatches(remote,incoming))throw Error('bracket-roster-changed');
  }else if(remote.bracketDraw?.id&&!same)throw Error('bracket-version-conflict');
  if(remote.startedAt&&!incoming.startedAt)throw Error('bracket-started');
@@ -155,7 +175,7 @@ function create(ctx){
       if(pending.adminOperationalOverride&&!ctx.authorizeOverride?.(pending.adminOperationalOverride))throw Error('admin-override-not-authorized');
       progress('writing');
       acknowledged=await run(()=>{
-       const promise=Promise.resolve(ctx.write(clone(pending.snapshot),{bracketCommit:{baseSignature:pending.baseSignature,...(pending.baseCourtSignature?{baseCourtSignature:pending.baseCourtSignature}:{})},...(pending.externalBracketImport?{externalBracketImport:true}:{}),...(pending.adminOperationalOverride?{adminOperationalOverride:pending.adminOperationalOverride}:{})}));
+       const promise=Promise.resolve(ctx.write(clone(pending.snapshot),{bracketCommit:{baseSignature:pending.baseSignature,...(pending.cancelBracket?{cancel:true,baseDrawId:pending.baseDrawId}:{}),...(pending.baseCourtSignature?{baseCourtSignature:pending.baseCourtSignature}:{})},...(pending.externalBracketImport?{externalBracketImport:true}:{}),...(pending.adminOperationalOverride?{adminOperationalOverride:pending.adminOperationalOverride}:{})}));
        inFlightWrite=promise;
        promise.finally(()=>{if(inFlightWrite===promise)inFlightWrite=null;}).catch(()=>{});
        lateWrite=promise;return promise;
@@ -176,7 +196,7 @@ function create(ctx){
      }
      const failureCode=ctx.writeFailureCode?.()||writeError?.code||writeError?.message||'';
      if(acknowledged===false&&!writeError&&['court-dispatch-stale','court-lifecycle-stale','court-exit-stale'].includes(failureCode)){pending.dispatchConflict=failureCode;}
-     if(acknowledged===false&&!writeError&&failureCode==='bracket-roster-changed')pending.rosterConflict=failureCode;
+     if(acknowledged===false&&!writeError&&(failureCode==='bracket-roster-changed'||pending.cancelBracket&&['registration-roster-stale','qr-checkin-state-stale'].includes(failureCode)))pending.rosterConflict=failureCode;
      keep();if(cancelled||!ctx.current())return false;
      // Never flash failure while a committed private/public readback is settling.
      progress('confirming');latest=await readUntil(value=>matches(value,pending.snapshot));
@@ -187,7 +207,7 @@ function create(ctx){
       ctx.rebaseOverride&&['registration-roster-stale','qr-checkin-state-stale','call-state-stale'].includes(failureCode)&&
       acknowledged===false&&!writeError&&latest?.ok&&signature(latest.data)===pending.baseSignature&&!latest.data.startedAt;
      if(canRebase){pending.snapshot=clone(ctx.rebaseOverride(latest.data,pending.snapshot,pending.adminOperationalOverride));keep();}
-     const canRefreshNormal=!pending.adminOperationalOverride&&ctx.rebaseRosterFence&&
+     const canRefreshNormal=!pending.cancelBracket&&!pending.adminOperationalOverride&&ctx.rebaseRosterFence&&
       ['registration-roster-stale','qr-checkin-state-stale'].includes(failureCode)&&
       acknowledged===false&&!writeError&&latest?.ok&&signature(latest.data)===pending.baseSignature&&!latest.data.startedAt;
      if(canRefreshNormal){
@@ -240,12 +260,12 @@ function create(ctx){
   if(override&&!ctx.authorizeOverride?.(override))return false;
   error='';result='';difference=null;
   const base=ctx.state();if(base.startedAt||base.archiveStatus==='completed')return false;
-  const snapshot=ctx.generate(options);if(!snapshot)return false;
+  let snapshot;try{snapshot=options.cancelBracket?cancelSnapshot(base):ctx.generate(options);}catch(e){error=e.message;result='failed';ctx.changed();return false;}if(!snapshot)return false;
   const id=ctx.operationId(),at=Date.now();
   snapshot.updatedAt=Math.max(at,Number(base.updatedAt||0)+1);
-  snapshot.bracketDraw={id,revision:Number(base.bracketDraw?.revision||0)+1,at,actorUid:ctx.actorUid};
+  snapshot.bracketDraw={id,revision:Number(base.bracketDraw?.revision||0)+1,at,actorUid:ctx.actorUid,...(options.cancelBracket?{cancelled:true}:{})};
   snapshot.bracketDrawHistory=[...(base.bracketDrawHistory||[]),snapshot.bracketDraw].slice(-20);
-  pending={baseSignature:signature(base),baseCourtSignature:courtForecastSignature(base),snapshot:clone(snapshot),...(options.externalBracketPlan?{externalBracketImport:true}:{}),...(override?{adminOperationalOverride:clone(override)}:{})};
+  pending={baseSignature:signature(base),baseCourtSignature:courtForecastSignature(base),snapshot:clone(snapshot),...(options.cancelBracket?{cancelBracket:true,baseDrawId:base.bracketDraw?.id??null}:{}),...(options.externalBracketPlan?{externalBracketImport:true}:{}),...(override?{adminOperationalOverride:clone(override)}:{})};
   try{keep();}catch{error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry(!override);
  }
@@ -441,7 +461,7 @@ function createServer(ctx){
    catch{return false;}
   }};
 }
-const api={signature,rosterDifference,prestartRosterMatches,courtForecastSignature,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,cancelSnapshot,rosterDifference,prestartRosterMatches,courtForecastSignature,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 
