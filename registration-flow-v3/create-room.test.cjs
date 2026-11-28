@@ -34,3 +34,19 @@ test('existing legacy room code never overwritten',async()=>{
  await assert.rejects(f.call(),/room-code-conflict/);
  assert.equal(f.data.get('tournaments/BXH-ABC123').registrationFlowVersion,2);
 });
+test('optional shared settings are persisted to both room projections',async()=>{
+ const f=fixture(),settings={registrationFee:150,eventDescription:'Activity',registrationNotes:'Bring gear',checkin:'12:30',checkinRequired:false,checkinLeadMinutes:30};
+ const r=await f.call(settings);
+ const room=f.data.get('tournaments/'+r.code),pub=f.data.get('publicTournaments/'+r.code);
+ for(const [key,value] of Object.entries(settings)){
+  assert.equal(room[key],value);assert.equal(pub[key],value);
+  assert.equal(JSON.parse(room.data).meta[key],value);
+  assert.equal(JSON.parse(pub.bracketView).meta[key],value);
+ }
+ await assert.rejects(f.call({...settings,registrationFee:151}),/operation-conflict/);
+});
+test('invalid optional settings fail before any writes',async()=>{
+ const f=fixture();await assert.rejects(f.call({checkin:'25:00'}),/invalid-room-settings/);
+ await assert.rejects(f.call({registrationFee:-1}),/invalid-room-settings/);
+ assert.equal(f.data.size,1);
+});
