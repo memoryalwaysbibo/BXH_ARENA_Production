@@ -24,26 +24,30 @@ const round=Math.round;
 const elapsed=since=>round(performance.now()-since);
 
 async function run(){
- const {code,ids}=await seed(321,320,8);
- const entrants=ids.slice(0,320), admin=ids[320], promoted=entrants.at(-1);
+ const size=Number(process.env.BXH_START_SIZE||320);
+ assert([155,160,192,320].includes(size),'unsupported isolated start size');
+ const bracketSize=2**Math.ceil(Math.log2(size));
+ const courts=size===320?12:6;
+ const {code,ids}=await seed(size+1,size,8);
+ const entrants=ids.slice(0,size), admin=ids[size], promoted=entrants.at(-1);
  const tr=db.doc('tournaments/'+code), pr=db.doc('publicTournaments/'+code);
  const reg=id=>tr.collection('registrations').doc(id);
- const now=Date.now(), players=entrants.slice(0,319).map((id,index)=>({
-  id:'reg_'+id,name:'Fixture '+index,source:'online',registrationUid:id,registrationId:id,checkedIn:index<318
+ const now=Date.now(), players=entrants.slice(0,size-1).map((id,index)=>({
+  id:'reg_'+id,name:'Fixture '+index,source:'online',registrationUid:id,registrationId:id,checkedIn:index<size-2
  }));
  const runtime={id:'start-320',cloudCode:code,updatedAt:now,meta:{
-  name:'Start fixture',formatType:'single',battleMode:'individual',stations:12,registrationEnabled:true,
-  registrationCapacity:320,registrationAutoFillEnabled:false,checkinRequired:true
+  name:'Start fixture',formatType:'single',battleMode:'individual',stations:courts,registrationEnabled:true,
+  registrationCapacity:size,registrationAutoFillEnabled:false,checkinRequired:true
  },players,waitlistPlayers:[],matches:[],archiveStatus:'ongoing',registrationRosterRevision:0,
  courtAssignments:{court1:{currentMatchId:null,nextMatchId:null,status:'idle',lockedBy:admin,lockedAt:now}}};
  const publicMirror=vm.runInNewContext(block(cloud,'  function buildPublicMirrorFields(state){','\n  function currentUserUidForWrites()')+'\nbuildPublicMirrorFields',{buildPublicEventInfo:()=>({})});
- const common={eventAuthority:'official',confirmedCount:319,waitlistCount:1};
+ const common={eventAuthority:'official',confirmedCount:size-1,waitlistCount:1};
  const batch=db.batch();
  batch.update(tr,{...common,data:JSON.stringify(runtime),ownerUid:admin,registrationQueueVersion:2});
  batch.update(pr,{...common,bracketView:JSON.stringify(publicMirror(runtime)),registrationRosterSyncBackendEnabled:true});
  batch.update(db.doc('users/'+admin),{role:'admin'});
  batch.set(db.doc('systemConfig/qrCheckin'),{enabled:true,writerGuardsVerified:true,roomCodes:[code]});
- entrants.forEach((id,index)=>batch.set(reg(id),{uid:id,displayName:'Fixture '+index,status:index<319?'confirmed':'waitlist',createdAt:now}));
+ entrants.forEach((id,index)=>batch.set(reg(id),{uid:id,displayName:'Fixture '+index,status:index<size-1?'confirmed':'waitlist',createdAt:now}));
  await batch.commit();
 
  const checkIn=createCheckinHandler(db,()=> 'start-320-emulator-only-secret');
@@ -151,11 +155,11 @@ async function run(){
  await assert.rejects(draw({...beforeDraw,data:{...beforeDraw.data,matches:[]}}),/invalid-operation/);
  await assert.rejects(draw({...beforeDraw,auth:{uid:promoted}}),/permission-denied/);
  await measure('initial-draw',()=>controller.begin());
- assert.equal(c.currentBracketParticipantIds().size,318);
- assert.equal(c.state.matches.length,511);
- assert.equal((await tr.get()).data().bracketSize,512);
- assert.equal(c.state.matches.filter(match=>match.isBye).length,194);
- assert.equal(new Set(c.state.matches.map(match=>match.id)).size,511);
+ assert.equal(c.currentBracketParticipantIds().size,size-2);
+ assert.equal(c.state.matches.length,bracketSize-1);
+ assert.equal((await tr.get()).data().bracketSize,bracketSize);
+ assert.equal(c.state.matches.filter(match=>match.isBye).length,bracketSize-size+2);
+ assert.equal(new Set(c.state.matches.map(match=>match.id)).size,bracketSize-1);
 
  const tooLate={...promotion,operationId:'start320-locked-promotion',payload:{...promotion.payload,operationId:'start320-locked-promotion'}};
  await worker.enqueue(admin,configure);
@@ -187,17 +191,17 @@ async function run(){
  const [afterQr,publicAfterQr]=await db.getAll(tr,pr);
  assert.equal(afterQr.data().registrationQueueVersion,2);
  assert.equal(afterQr.data().qrCheckinRevision,publicAfterQr.data().qrCheckinRevision);
- assert.equal(JSON.parse(publicAfterQr.data().bracketView).players.filter(player=>player.checkedIn).length,320);
+ assert.equal(JSON.parse(publicAfterQr.data().bracketView).players.filter(player=>player.checkedIn).length,size);
  await assert.rejects(start(staleStart),/registration-roster-stale/);
  event=observed();
  await measure('confirm-with-stale-pairing',async()=>{firstConfirm();assert.match((await event).message,/名單又有異動/);});
  assert.equal(startWrites,0);
- assert.equal(c.eligibleRosterIds().size,320);
+ assert.equal(c.eligibleRosterIds().size,size);
 
  await measure('redraw',()=>controller.begin());
  assert.equal(drawn,2);
- assert.equal(c.currentBracketParticipantIds().size,320);
- assert.equal(c.state.matches.filter(match=>match.isBye).length,192);
+ assert.equal(c.currentBracketParticipantIds().size,size);
+ assert.equal(c.state.matches.filter(match=>match.isBye).length,bracketSize-size);
  const firstDraw=await createDrawHandler({db})(firstDrawRequest);
  assert.equal(firstDraw.replayed,true);
  assert.notEqual(firstDraw.drawId,c.state.bracketDraw.id);
@@ -224,12 +228,12 @@ async function run(){
  const [room,mirror]=await db.getAll(tr,pr);
  assert.equal(room.data().tournamentPhase,'live');
  assert.equal(mirror.data().tournamentPhase,'live');
- assert.equal(room.data().confirmedCount,320);
+ assert.equal(room.data().confirmedCount,size);
  const started=JSON.parse(room.data().data),publicStarted=JSON.parse(mirror.data().bracketView);
  assert.equal(started.rosterLocked,true);
  assert.equal(started.startedAt,publicStarted.startedAt);
  assert.equal(room.data().qrCheckinRevision,mirror.data().qrCheckinRevision);
- assert.equal(Object.values(started.courtAssignments).filter(court=>court.status==='in_progress').length,12);
+ assert.equal(Object.values(started.courtAssignments).filter(court=>court.status==='in_progress').length,courts);
  assert.deepEqual(Object.values(publicStarted.courtAssignments).map(court=>court.currentMatchId),
   Object.values(started.courtAssignments).map(court=>court.currentMatchId));
  const replay=await createStartHandler({db})(startRequest);
@@ -241,7 +245,7 @@ async function run(){
  await assert.rejects(worker.enqueue(admin,{...configure,operationId:'after-start-config',payload:{...configure.payload,operationId:'after-start-config'}}),/tournament-started/);
  assert.equal(notices.filter(x=>x.error).length,1);
  return {scope:'Firestore Emulator with V2 ownership and trusted QR, draw and start handlers; UI state simulated, no browser Auth, App Check, production Rules or referee DOM',
-  players:320,courtsConfigured:12,matchedEntrants:c.currentBracketParticipantIds().size,draws:drawn,startWrites,lateQrAudits:audits.length,
+  players:size,courtsConfigured:courts,matchedEntrants:c.currentBracketParticipantIds().size,draws:drawn,startWrites,lateQrAudits:audits.length,
   pendingOperationsDuringFirstClick:2,postDrawPromotion:refused.reason,staleStartMessage:notices.find(x=>x.error).message,timings};
 }
 

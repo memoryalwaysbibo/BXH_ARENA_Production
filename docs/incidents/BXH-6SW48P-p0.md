@@ -29,3 +29,9 @@
 ## 協調
 
 V3 前端 #905、後端 #466 目前負責報名及一般賽事設定，保留其 canonical admission/summary，P0 不另建報名服務。S2 #816 負責分桶比分與 PASS；P0 不更改計分服務與 engine。PTN 擴充 #893 已有 192 人隔離驗收，僅可使用其測試設計，不能把它當成小北門正式賽型全流程證據。各候選發佈前重新核對實際線上函式來源，獨立審查，不合併、不發布、不操作正式資料直到使用者授權。
+
+## 隔離回歸增補
+
+`tests/bracket-recovery-full-engine.test.cjs` 使用原生受信任抽籤與三席計分 transition，155／160／192 人各六台、晚報到→舊籤拒絕開賽→重抽→正式開賽欄位檢查→各台各自送分→季軍/決賽確認，每組完成 N 場（含季軍），合計 507 場及 1,521 個 score/confirm 操作。本機三組通過；資料完全為合成，未執行結算或實際 Firestore I/O。
+
+既有 `registration-flow-v2/tests/start-320.cjs` 保留預設 320 人行為，另可用 `BXH_START_SIZE=155|160|192` 進行 QR、名單、操作重送、抽籤、開賽及公私一致性 Firestore Emulator 驗收。新增隔離 CI matrix，結果待查。此兩種測試尚非一次連續真實瀏覽器／Firestore／賽後結算全流程，也不代表 V3 房型完成驗收。
