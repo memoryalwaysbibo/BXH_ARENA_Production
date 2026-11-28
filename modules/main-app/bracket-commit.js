@@ -124,7 +124,7 @@ function create(ctx){
       if(pending.adminOperationalOverride&&!ctx.authorizeOverride?.(pending.adminOperationalOverride))throw Error('admin-override-not-authorized');
       progress('writing');
       acknowledged=await run(()=>{
-       const promise=Promise.resolve(ctx.write(clone(pending.snapshot),{bracketCommit:{baseSignature:pending.baseSignature},...(pending.adminOperationalOverride?{adminOperationalOverride:pending.adminOperationalOverride}:{})}));
+       const promise=Promise.resolve(ctx.write(clone(pending.snapshot),{bracketCommit:{baseSignature:pending.baseSignature},...(pending.externalBracketImport?{externalBracketImport:true}:{}),...(pending.adminOperationalOverride?{adminOperationalOverride:pending.adminOperationalOverride}:{})}));
        inFlightWrite=promise;
        promise.finally(()=>{if(inFlightWrite===promise)inFlightWrite=null;}).catch(()=>{});
        lateWrite=promise;return promise;
@@ -211,7 +211,7 @@ function create(ctx){
   snapshot.updatedAt=Math.max(at,Number(base.updatedAt||0)+1);
   snapshot.bracketDraw={id,revision:Number(base.bracketDraw?.revision||0)+1,at,actorUid:ctx.actorUid};
   snapshot.bracketDrawHistory=[...(base.bracketDrawHistory||[]),snapshot.bracketDraw].slice(-20);
-  pending={baseSignature:signature(base),snapshot:clone(snapshot),...(override?{adminOperationalOverride:clone(override)}:{})};
+  pending={baseSignature:signature(base),snapshot:clone(snapshot),...(options.externalBracketPlan?{externalBracketImport:true}:{}),...(override?{adminOperationalOverride:clone(override)}:{})};
   try{keep();}catch{error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry(!override);
  }

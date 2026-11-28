@@ -11466,7 +11466,18 @@ function bracketCommitController(){
      const selected=new Set(options.adminOperationalOverride.participantIds);
      state.players=(state.players||[]).map(p=>({...p,checkedIn:selected.has(String(p.id))}));
     }
+    const external=options.externalBracketPlan;
+    const placement=external?window.BXHExternalBracketImport.validatePlan(external,state):null;
     if(!generateBracket(options))return null;
+    if(placement){
+      // Replace only the newly generated, unplayed leaf slots; preserve the
+      // native generator and trusted scoring engine unchanged.
+      window.BXHExternalBracketImport.applyPlacement(state,placement);
+      applyChallongeSingleElimOrder(state.matches,state.meta.stations);
+      rebuildPropagationSingle();syncMatchStatuses();rebuildCourtAssignments();
+      const first=orderedMatches().find(m=>!m.isBye&&!m.completed);
+      state.currentMatchId=first?first.id:null;
+    }
     if(options.adminOperationalOverride)state.players=canonicalPlayers;
     return JSON.parse(JSON.stringify(state));}
    finally{state=prior;}
@@ -22207,6 +22218,18 @@ function bindDynamicInputs(){
       reader.onload = async ()=>{
         try{
           let data = JSON.parse(reader.result);
+          if(data.type==='bxh-single-elimination-start-preview-v1'){
+            if(userProfile?.role!=='super_admin'||!currentAuthUid()||!state.cloudCode||!window.BXHExternalBracketImport)throw Error('external-import-admin-required');
+            const roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
+            const placement=window.BXHExternalBracketImport.validatePlan(data,state);
+            const controller=bracketCommitController();
+            if(!controller||controller.server||controller.blocked())throw Error('external-import-requires-compatible-commit');
+            openModal({type:'generic',title:'確認匯入指定對戰表',message:'將以檔案指定配對替換未開賽對戰表，參賽 '+placement.participants+' 人；不修改報到、不開賽、不匯入比分。',danger:true,confirmLabel:'提交指定配對',onConfirm:()=>{
+              if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||userProfile?.role!=='super_admin')return;
+              try{window.BXHExternalBracketImport.validatePlan(data,state);void controller.begin({externalBracketPlan:data});}
+              catch(e){showToast('匯入未提交：'+(e.code||e.message),true);}
+            }});return;
+          }
           if(data.type==='bxh-score-backfill-plan-v1'){
             if(userProfile?.role!=='super_admin'||!currentAuthUid()||!state.cloudCode||!window.cloudSync?.confirmMatchTransaction)throw Error('backfill-admin-required');
             await import('/modules/main-app/score-backfill.js?v=20261031.1');
