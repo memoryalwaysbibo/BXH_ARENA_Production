@@ -17,7 +17,7 @@ jobs:
       matrix:
         players: [155, 160, 192]
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,11 +30,12 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: npm install --prefix /tmp/bxh-p0-deps --no-save --ignore-scripts firebase-tools@13.35.1 firebase-admin@14.4.0 firebase-functions@7.3.2
-      - name: Isolated roster promotion, QR, draw and start
+      - name: Continuous isolated roster promotion, QR, draw, start and scoring
         run: /tmp/bxh-p0-deps/node_modules/.bin/firebase emulators:exec --only firestore --project demo-bxh-registration-v2 --config registration-flow-v2/emulator.json 'node registration-flow-v2/tests/start-320.cjs'
         env:
           NODE_PATH: /tmp/bxh-p0-deps/node_modules
           GCLOUD_PROJECT: demo-bxh-registration-v2
           BXH_START_SIZE: ${{ matrix.players }}
+          BXH_START_FULL: "1"
       - name: Native scoring and complete bronze/final progression
         run: node --test --test-name-pattern="${{ matrix.players }} entries" tests/bracket-recovery-full-engine.test.cjs
