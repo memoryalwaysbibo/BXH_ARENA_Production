@@ -103,6 +103,58 @@ def self_test():
     with zipfile.ZipFile(buf) as z:
         assert member(z,'backend/a.cjs')[1] == b'original'
         assert member(z,'backend/missing.cjs') == (None,None)
+    # Synthetic full-source archive: exercise all conflict decisions, overlay
+    # integrity, and failure on a previously absent dependency.
+    import tempfile
+    from unittest.mock import patch
+    name = 'registrationQueueV2'
+    files = {PREFIX+'bindings.cjs': b'bindings',
+             PREFIX+'ticket-room-create.cjs': b'room',
+             PREFIX+'ticket-referee-seat.cjs': None}
+    digests = {p: sha(v) for p,v in files.items()}
+    rows = {p: {'status':'conflict','liveSha256':d}
+            for p,d in digests.items()}
+    lifecycle = PREFIX+'lifecycle.cjs'
+    rows[lifecycle] = {'status':'merged-review','liveSha256':sha(b'old'),
+                       'reviewSha256':sha(b'new')}
+    review = {'functions':{name:rows}}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = root / name / lifecycle
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b'new')
+        def archive(extra=None):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf,'w') as z:
+                for p,v in files.items():
+                    if v is not None:
+                        z.writestr(p,v)
+                z.writestr(lifecycle,b'old')
+                if extra is not None:
+                    z.writestr('entry.cjs',extra)
+            return buf
+        with patch(__name__+'.expected', return_value=digests):
+            with zipfile.ZipFile(archive()) as z:
+                result = resolve_archive(name,z,review,root)
+                assert len(result)==3
+                assert result[PREFIX+'ticket-referee-seat.cjs']['decision']=='preserve-absent-static-scan'
+            for extra in (b"require('./ticket-referee-seat.cjs')",
+                          b"require('./ticket-expansion.cjs')"):
+                with zipfile.ZipFile(archive(extra)) as z:
+                    try:
+                        resolve_archive(name,z,review,root)
+                    except RuntimeError:
+                        pass
+                    else:
+                        raise AssertionError('missing dependency accepted')
+            target.write_bytes(b'tampered')
+            with zipfile.ZipFile(archive()) as z:
+                try:
+                    resolve_archive(name,z,review,root)
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError('tampered overlay accepted')
     print('Offline helper assertions passed')
 
 def main():
