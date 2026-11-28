@@ -73,7 +73,7 @@ function create(ctx){
  try{const saved=JSON.parse(ctx.storage?.getItem(key)||'null');if(saved?.snapshot?.bracketDraw?.id&&saved.baseSignature){pending=saved;result='failed';error=saved.dispatchConflict||saved.rosterConflict||'pending-upload-unconfirmed';}}catch{}
  function keep(){if(pending){if(!ctx.storage)throw Error('pending-storage-unavailable');ctx.storage.setItem(key,JSON.stringify(pending));}else ctx.storage?.removeItem(key);}
  const deadline=(p,budget=Infinity)=>Promise.race([p,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('confirmation-timeout')),Math.min(ctx.timeoutMs||20000,budget));p.finally(()=>clearTimeout(timer)).catch(()=>{});})]);
- function matches(result,snapshot){return (!pending?.adminOperationalOverride||result?.data?.adminOperationOverrides?.some(r=>r.id===pending.adminOperationalOverride.id))&&result?.ok===true&&signature(result.data)===signature(snapshot)&&signature(result.publicData)===signature(snapshot)&&result.data.bracketDraw?.id===snapshot.bracketDraw?.id;}
+ function matches(result,snapshot){return (!pending?.adminOperationalOverride||result?.data?.adminOperationOverrides?.some(r=>r.id===pending.adminOperationalOverride.id))&&result?.ok===true&&result.data?.id===snapshot.id&&signature(result.data)===signature(snapshot)&&signature(result.publicData)===signature(snapshot)&&publicForecastSignature(result.data)===publicForecastSignature(result.publicData)&&result.data.bracketDraw?.id===snapshot.bracketDraw?.id;}
  // A UI deadline cannot cancel a Firestore transaction. Reconcile its eventual
  // outcome read-only; never generate or submit another draw from this callback.
  async function reconcileLate(candidate){
@@ -307,20 +307,41 @@ function create(ctx){
   finally{busy=false;if(ctx.current())ctx.changed();}
   return resume?retry():false;
  }
- async function refreshPrestart(){
+ // Shared read-only preview; never start, redraw or write cloud state.
+ function previewToken(s){
+  return JSON.stringify([s.id,s.bracketDraw?.id||null,signature(s),courtForecastSignature(s),publicForecastSignature(s),s.registrationRosterRevision,s.qrCheckinRevision,s.callRevision,s.onsiteWaitlistRuntimeRevision,s.entrySelectionRevision]);
+ }
+ async function readVerifiedPrestart(previous){
+  const latest=await deadline(ctx.read());
+  if(!ctx.current()||latest?.ok!==true||latest.data?.id!==previous.id||latest.data.startedAt||latest.data.archiveStatus!=='ongoing'||
+     !latest.publicData||signature(latest.data)!==signature(latest.publicData)||publicForecastSignature(latest.data)!==publicForecastSignature(latest.publicData)||
+     (latest.publicData.bracketDraw?.id!=null&&latest.publicData.bracketDraw.id!==latest.data.bracketDraw?.id))return null;
+  return latest.data;
+ }
+ async function inspectPrestart(){
   if(busy||pending||!ctx.current()||!ctx.cloud())return false;
   const previous=ctx.state();if(previous.startedAt)return false;
   busy=true;ctx.changed();
   try{
-   const latest=await deadline(ctx.read());
-   if(!ctx.current()||latest?.ok!==true||latest.data?.id!==previous.id||latest.data.startedAt||latest.data.archiveStatus!=='ongoing'||
-      !latest.publicData||signature(latest.data)!==signature(latest.publicData)||publicForecastSignature(latest.data)!==publicForecastSignature(latest.publicData)||
-      (latest.publicData.bracketDraw?.id!=null&&latest.publicData.bracketDraw.id!==latest.data.bracketDraw?.id))return false;
-   const changes=rosterDifference(previous,latest.data);ctx.apply(latest.data);error='';result='';difference=null;
+   const latest=await readVerifiedPrestart(previous);if(!latest)return false;
+   const eligible=(latest.players||[]).filter(p=>p&&(!latest.meta?.checkinRequired||p.checkedIn===true));
+   const paired=new Set((latest.matches||[]).filter(m=>m.bracket==='SE'&&m.round===0).flatMap(m=>[m.a?.playerId,m.b?.playerId]).filter(Boolean));
+   return {ok:true,token:previewToken(latest),changes:rosterDifference(previous,latest),eligible:eligible.length,paired:paired.size,
+    rosterCurrent:prestartRosterMatches(latest,latest),rosterRevision:latest.registrationRosterRevision??0,qrRevision:latest.qrCheckinRevision??0,
+    courtCount:latest.meta?.stations||1,courtPlan:latest.courtRetirementPlan?.status||'none',lockedCourts:Object.values(latest.courtAssignments||{}).filter(c=>c.lockedAt||c.lockedBy).length};
+  }catch{return false;}finally{busy=false;if(ctx.current())ctx.changed();}
+ }
+ async function refreshPrestart(expectedToken){
+  if(busy||pending||!ctx.current()||!ctx.cloud())return false;
+  const previous=ctx.state();if(previous.startedAt)return false;
+  busy=true;ctx.changed();
+  try{
+   const latest=await readVerifiedPrestart(previous);if(!latest||(expectedToken&&previewToken(latest)!==expectedToken))return false;
+   const changes=rosterDifference(previous,latest);ctx.apply(latest);error='';result='';difference=null;
    return {ok:true,changes};
   }catch{return false;}finally{busy=false;if(ctx.current())ctx.changed();}
  }
- return {begin,retry,discard,refreshPrestart,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:!!pending&&(!busy||!!cancelRetry),error,result,phase,difference,dispatchConflict:pending?.dispatchConflict||null,rosterConflict:pending?.rosterConflict||null,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
+ return {begin,retry,discard,inspectPrestart,refreshPrestart,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:!!pending&&(!busy||!!cancelRetry),error,result,phase,difference,dispatchConflict:pending?.dispatchConflict||null,rosterConflict:pending?.rosterConflict||null,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
   if(busy||pending)return false;if(!ctx.cloud())return true;
   try{const latest=await deadline(ctx.read());return ctx.current()&&!busy&&!pending&&signature(ctx.state())===signature(snapshot)&&ctx.state().bracketDraw?.id===snapshot.bracketDraw?.id&&latest?.ok===true&&latest.data.id===snapshot.id&&!latest.data.startedAt&&latest.data.bracketDraw?.id===snapshot.bracketDraw?.id&&prestartRosterMatches(latest.data,snapshot)&&signature(latest.data)===signature(snapshot)&&signature(latest.publicData)===signature(snapshot)&&publicForecastSignature(latest.data)===publicForecastSignature(snapshot)&&publicForecastSignature(latest.data)===publicForecastSignature(latest.publicData);}catch{return false;}
  }};

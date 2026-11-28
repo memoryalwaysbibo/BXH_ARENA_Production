@@ -58,3 +58,17 @@ test('prestart recovery reads current authoritative roster and court forecasts o
  h.remote={...h.remote,startedAt:123};h.pub=clone(h.remote);assert.equal(await c.refreshPrestart(),false);
  assert.equal(h.applied,1);
 });
+test('emergency preview does not apply state; stale confirmation cannot load a different snapshot',async()=>{
+ const h=fixture(),c=h.make();h.remote={...h.remote,registrationRosterRevision:1};h.pub=clone(h.remote);
+ const preview=await c.inspectPrestart();assert(preview.ok);assert.equal(h.applied,0);assert.equal(h.writes.length,0);
+ h.remote={...h.remote,registrationRosterRevision:2};h.pub=clone(h.remote);
+ assert.equal(await c.refreshPrestart(preview.token),false);assert.equal(h.applied,0);
+ const latest=await c.inspectPrestart();assert((await c.refreshPrestart(latest.token)).ok);assert.equal(h.applied,1);assert.equal(h.writes.length,0);
+});
+test('a draw receipt with same pairing but mismatching public roster or station is unconfirmed',async()=>{
+ for(const change of [s=>s.players.push({id:'late'}),s=>s.matches[0].station=2]){
+  const h=fixture(),c=h.make(),write=h.ctx.write;
+  h.ctx.write=async (...args)=>{await write(...args);const projection=clone(h.remote);change(projection);h.pub=projection;return true;};
+  assert.equal(await c.begin(),false);assert.equal(h.success,0);assert(c.blocked());assert.equal(h.writes.length,1);
+ }
+});

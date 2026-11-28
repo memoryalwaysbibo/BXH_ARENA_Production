@@ -111,3 +111,17 @@ test('definitive court conflict presents read-only recovery, not force-submit',(
  const html=h.s.bracketCommitStatusHtml();assert.match(html,/載入雲端資料/);assert.match(html,/原配對不得再次送出/);
  assert.doesNotMatch(html,/重試上傳|admin-force-reconfirm/);h.s.reconfirmPendingAdminOverride();assert.equal(h.forceCalls,0);
 });
+
+test('super-admin emergency preview is read only and rechecks current authority before applying',async()=>{
+ const h=uiFixture(),s=h.s,controller=s.bracketCommitController();
+ s.state.archiveStatus='ongoing';s.state.meta.formatType='single';
+ s.window.BXHExternalBracketImport=require('../modules/main-app/external-bracket-import.js');
+ let loaded=0;controller.inspectPrestart=async()=>({ok:true,token:'preview',eligible:155,paired:154,rosterCurrent:false,rosterRevision:12,qrRevision:8,courtCount:6,courtPlan:'completed',lockedCourts:0});
+ controller.refreshPrestart=async token=>{assert.equal(token,'preview');loaded++;return {ok:true};};
+ assert.doesNotMatch(s.bracketDrawButtonHtml(),/緊急復原預覽/);
+ s.userProfile.role='super_admin';assert.match(s.bracketDrawButtonHtml(),/緊急復原預覽/);
+ await s.openSuperAdminRecovery();assert.match(h.dialog.message,/可出賽 155 人／已配對 154 人/);assert.equal(loaded,0);
+ s.userProfile.active=false;await h.dialog.onConfirm();assert.equal(loaded,0);
+ s.userProfile.active=true;await s.openSuperAdminRecovery();await h.dialog.onConfirm();assert.equal(loaded,1);
+ s.state.startedAt=1;assert.doesNotMatch(s.bracketDrawButtonHtml(),/緊急復原預覽/);
+});
