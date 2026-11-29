@@ -64,7 +64,7 @@ test('individual competition settings persist consistently in A and B projection
 });
 test('unsupported competition combinations do not create a room',async()=>{
  const f=fixture();
- for(const settings of [{battleMode:'team'},{playMode:'enchantment'},{ladderMode:'ranked',bronzeMatch:false},{formatType:'double',bronzeMatch:true}])
+ for(const settings of [{battleMode:'team'},{playMode:'enchantment',formatType:'double'},{ladderMode:'ranked',bronzeMatch:false},{formatType:'double',bronzeMatch:true}])
   await assert.rejects(f.call(settings),/invalid-room-settings/);
  assert.equal(f.data.size,1);
 });
@@ -94,4 +94,15 @@ test('team room capacity counts teams within initial 192-player scope',async()=>
  assert.equal(room.battleMode,'team');assert.equal(room.teamSize,3);assert.equal(room.capacity,64);
  assert.equal(JSON.parse(room.data).meta.teamSize,3);
  await assert.rejects(fixture().call({battleMode:'team',teamSize:3,capacity:65}),/invalid-room-settings/);
+});
+
+test('enchantment candidate preserves the existing general individual single-elimination pilot contract',async()=>{
+ const f=fixture(),r=await f.call({playMode:'enchantment'});
+ for(const doc of [f.data.get('tournaments/'+r.code),f.data.get('publicTournaments/'+r.code)]){
+  const s=JSON.parse(doc.data||doc.bracketView);
+  assert.equal(s.meta.enchantmentPilot,true);assert.equal(s.meta.playMode,'enchantment');
+  assert.equal(s.meta.ladderMode,'general');assert.equal(s.meta.formatType,'single');assert.equal(s.meta.bronzeMatch,false);
+ }
+ for(const invalid of [{battleMode:'team',teamSize:3,capacity:2},{ladderMode:'ranked'},{bronzeMatch:true},{formatType:'roundrobin'}])
+  await assert.rejects(fixture().call({playMode:'enchantment',...invalid}),/invalid-room-settings/);
 });

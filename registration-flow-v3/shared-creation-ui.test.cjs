@@ -14,6 +14,8 @@ test('existing V3 backend contract is not silently weakened by shared form',()=>
  const text=fragment('function v3SharedDraftErrors(m){','let v3SharedPublishBusy');
  const ctx={};vm.runInNewContext(text,ctx);
  assert.equal(ctx.v3SharedDraftErrors(valid).length,0);
+ assert.equal(ctx.v3SharedDraftErrors({...valid,playMode:'enchantment'}).length,0);
+ assert(ctx.v3SharedDraftErrors({...valid,playMode:'enchantment',formatType:'double'}).length>0);
  assert(ctx.v3SharedDraftErrors({...valid,ladderMode:'ranked'}).length>0);
  assert.equal(ctx.v3SharedDraftErrors({...valid,ladderMode:'ranked',bronzeMatch:true}).length,0);
  assert.equal(ctx.v3SharedDraftErrors({...valid,formatType:'double'}).length,0);

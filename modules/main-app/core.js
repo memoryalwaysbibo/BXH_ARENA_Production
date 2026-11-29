@@ -9968,7 +9968,7 @@ async function saveRegistrationSettingsAndReport(previousMeta,message,resetSetti
 
 function v3SharedDraftErrors(m){
   const errors=[];
-  if(!["general","ranked"].includes(m.ladderMode)||!["individual","team"].includes(m.battleMode)||!["single","double","roundrobin"].includes(m.formatType)||m.playMode!=="standard"||(m.bronzeMatch&&m.formatType!=="single")||(m.ladderMode==="ranked"&&m.formatType==="single"&&!m.bronzeMatch))errors.push("V3 目前支援一般／積分個人及團體賽標準規則；積分單淘汰須設季軍賽。");
+  if(!["general","ranked"].includes(m.ladderMode)||!["individual","team"].includes(m.battleMode)||!["single","double","roundrobin"].includes(m.formatType)||!["standard","enchantment"].includes(m.playMode)||(m.playMode==="enchantment"&&(m.battleMode!=="individual"||m.formatType!=="single"||m.ladderMode!=="general"||m.bronzeMatch))||(m.bronzeMatch&&m.formatType!=="single")||(m.ladderMode==="ranked"&&m.formatType==="single"&&!m.bronzeMatch))errors.push("V3 支援標準規則；附魔限一般個人單淘汰且不設季軍賽。積分單淘汰須設季軍賽。");
   if(!m.registrationEnabled||m.registrationVisibility!=="public"||m.targetGroup!=="open")errors.push("目前 V3 支援公開組、本人線上報名。");
   if(!Number.isSafeInteger(m.waitlistCapacity??0)||(m.waitlistCapacity??0)<0||(m.waitlistCapacity??0)>192)errors.push("V3 備取上限為 192 個人或隊伍名額。");
   if(!["realName","gameId"].includes(m.participantNameMode)||(m.ladderMode==="ranked"&&m.participantNameMode!=="realName"))errors.push("積分賽事固定使用本名。");

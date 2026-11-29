@@ -35,7 +35,8 @@ function normalize(d){
  const ladderMode=d.ladderMode??'general',formatType=d.formatType??'single',battleMode=d.battleMode??'individual',
  playMode=d.playMode??'standard',bronzeMatch=d.bronzeMatch??(ladderMode==='ranked'&&formatType==='single');
  if(!['general','ranked'].includes(ladderMode)||!['single','double','roundrobin'].includes(formatType)||
- !['individual','team'].includes(battleMode)||playMode!=='standard'||typeof bronzeMatch!=='boolean'||
+ !['individual','team'].includes(battleMode)||!['standard','enchantment'].includes(playMode)||typeof bronzeMatch!=='boolean'||
+ (playMode==='enchantment'&&(battleMode!=='individual'||formatType!=='single'||ladderMode!=='general'||bronzeMatch))||
  (bronzeMatch&&formatType!=='single')||(ladderMode==='ranked'&&formatType==='single'&&!bronzeMatch))throw Error('invalid-room-settings');
  const teamSize=battleMode==='team'?d.teamSize:3;
  if(!Number.isSafeInteger(teamSize)||teamSize<3||teamSize>192||capacity*teamSize>192&&battleMode==='team')throw Error('invalid-room-settings');
@@ -56,7 +57,7 @@ function normalize(d){
 function documents({input,code,owner,roomId,now}){
  const ledger={capacity:input.capacity,occupiedCount:0,pendingReviewCount:0,confirmedCount:0,sequence:0,revision:0,...(input.waitlistCapacity?{waitlistCapacity:input.waitlistCapacity,waitlistCount:0}:{})};
  const settings={registrationFee:input.registrationFee,eventDescription:input.eventDescription,registrationNotes:input.registrationNotes,checkin:input.checkin,checkinRequired:input.checkinRequired,checkinLeadMinutes:input.checkinLeadMinutes};
- const competition={participantNameMode:input.participantNameMode,ladderMode:input.ladderMode,formatType:input.formatType,battleMode:input.battleMode,playMode:input.playMode,bronzeMatch:input.bronzeMatch,scoringMode:'standard',teamSize:input.teamSize};
+ const competition={participantNameMode:input.participantNameMode,ladderMode:input.ladderMode,formatType:input.formatType,battleMode:input.battleMode,playMode:input.playMode,enchantmentPilot:input.playMode==='enchantment',bronzeMatch:input.bronzeMatch,scoringMode:'standard',teamSize:input.teamSize};
  const common={...settings,...competition,fee:input.registrationFee,checkInAt:input.checkin,...summary(ledger),registrationFlowVersion:3,registrationSummaryRevision:0,
  name:input.name,location:input.location,eventDate:input.eventDate,startAt:input.startAt,eventAuthority:'official',tournamentPhase:'waiting',archiveStatus:'ongoing',visibility:'private',
  registrationVisibility:'private',publishedAt:null,registrationEnabled:false,registrationStatus:'draft',

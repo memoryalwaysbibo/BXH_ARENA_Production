@@ -104,7 +104,8 @@ async function main(){
   ['general-double-game-id',{ladderMode:'general',formatType:'double',participantNameMode:'gameId',registrationFee:150,eventDescription:'Synthetic venue event',checkin:'12:30',checkinRequired:false,checkinLeadMinutes:30,location:'Emulator｜Taipei',venue:{name:'Emulator',address:'Taipei',googleMapsUrl:'https://maps.app.goo.gl/Example',navigationEnabled:true}}],
   ['ranked-single',{ladderMode:'ranked',formatType:'single',bronzeMatch:true,participantNameMode:'realName',checkinRequired:true}],
   ['ranked-roundrobin',{ladderMode:'ranked',formatType:'roundrobin',bronzeMatch:false,participantNameMode:'realName',checkinRequired:false}],
-  ['general-team-3v3',{battleMode:'team',teamSize:3,formatType:'single',ladderMode:'general',checkinRequired:false}]
+  ['general-team-3v3',{battleMode:'team',teamSize:3,formatType:'single',ladderMode:'general',checkinRequired:false}],
+  ['enchantment-single',{playMode:'enchantment',formatType:'single',ladderMode:'general',checkinRequired:true}]
  ];
  const results=[];
  for(const [name,settings] of cases)results.push(await runCase(settings,name));
