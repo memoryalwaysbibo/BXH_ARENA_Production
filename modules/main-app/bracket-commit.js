@@ -341,7 +341,11 @@ function createServer(ctx){
   }catch(e){
    if(!ctx.current())return false;
    if(['functions/failed-precondition','functions/invalid-argument','functions/not-found'].includes(e.code))clear();
-   error=pending?'confirmation-timeout':e.details?.reason||e.message;result='failed';
+   // A definitive authorization rejection must not be presented as a timeout.
+   // Keep the pending operation ID; do not grant access or change retry semantics.
+   const authorizationError=['permission-denied','functions/permission-denied','firestore/permission-denied'].includes(e.code)?'permission-denied':
+    ['unauthenticated','functions/unauthenticated','firestore/unauthenticated'].includes(e.code)?'unauthenticated':'';
+   error=authorizationError||(pending?'confirmation-timeout':e.details?.reason||e.message);result='failed';
    if(!pending&&kind==='draw'){
     try{const latest=await readPair();if(ctx.current()&&!latest.data.startedAt){
      difference=rosterDifference(ctx.state(),latest.data);

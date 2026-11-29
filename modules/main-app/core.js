@@ -11505,7 +11505,9 @@ function bracketCommitStatusHtml(inRosterOverview=false){
  const c=bracketCommitController(),s=c?.status();if(!s||(!s.pending&&!s.error&&s.result!=='success'))return rosterUpdate;
  if(rosterUpdate&&s.result==='success'&&!s.pending&&!s.busy)return rosterUpdate;
  const uploaded=s.result==='success',cloud=!!state.cloudCode;
- if(inRosterOverview&&s.pending)return rosterUpdate+'<section class="panel" role="status"><p>本次配對已保留，儲存結果待確認。</p><button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="bracket">查看配對狀態</button></section>';
+ const accessDenied=!s.busy&&!uploaded&&['permission-denied','unauthenticated'].includes(s.error);
+ const accessMessage=s.error==='unauthenticated'?'登入狀態未通過驗證，請確認登入帳號後再試。':'雲端拒絕本次操作；請主辦或管理員確認目前帳號的本場賽事管理資格與雲端操作紀錄。';
+ if(inRosterOverview&&s.pending)return rosterUpdate+'<section class="panel" role="status"><p>'+(accessDenied?'操作未完成：'+accessMessage:'本次配對已保留，儲存結果待確認。')+'</p><button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="bracket">查看配對狀態</button></section>';
  const queued=s.error==='queue-wait-timeout',uncertain=s.error==='confirmation-timeout',preflightTimeout=uncertain&&s.phase==='checking';
  const phaseLabels={waiting:'等待前一筆儲存完成…',checking:'核對雲端配對中…',writing:'提交本次配對中…',confirming:'確認雲端儲存結果中…'};
  const title=s.action==='start'?(uploaded?'開賽已確認':s.busy?'正在確認開賽…':uncertain?'開賽結果尚未確認':'開賽未完成'):
@@ -11522,7 +11524,7 @@ function bracketCommitStatusHtml(inRosterOverview=false){
   if(diff.pairingChanged)diffLines.push('<li>雲端對戰表與本次配對不同。</li>');
  }
  const diffDetail=diffLines.length?'<div class="banner warn" role="alert"><b>雲端資料差異</b><p>本頁 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人；請核對後以雲端名單重新抽籤。原配對不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul></div>':'';
- const detail=c.server?(uploaded?(s.action==='start'?'已讀回正式開賽狀態。':'已核對公私對戰表。'):s.pending?'重試會沿用同一筆操作，並重新核對雲端結果。':'請依下列原因核對名單或對戰表，再重新操作。'):message;
+ const detail=accessDenied?accessMessage+(s.pending?(s.action==='start'?' 本次開賽操作已保留；重試會沿用同一筆操作。':' 本次抽籤操作已保留；重試不會重新產生新的配對操作。'):''):c.server?(uploaded?(s.action==='start'?'已讀回正式開賽狀態。':'已核對公私對戰表。'):s.pending?'重試會沿用同一筆操作，並重新核對雲端結果。':'請依下列原因核對名單或對戰表，再重新操作。'):message;
  return rosterUpdate+'<section class="panel" role="status" aria-live="polite" aria-busy="'+s.busy+'"><b>'+title+'</b>'+(s.busy?'<p><progress aria-label="資料上傳中" style="width:100%;max-width:320px"></progress></p>':'')+'<p>'+detail+'</p>'+
  failureDetail+diffDetail+
  (s.pending&&(appPhase==='app'||appPhase==='community-room')?'<button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="confirmed">停止等待，返回管理</button>':'')+

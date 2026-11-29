@@ -538,3 +538,30 @@ test('cancel a redraw waiting in the upload queue without ever submitting it',as
  assert.equal(await c.verify(h.local),true);
 });
 
+
+test('server lifecycle surfaces explicit authorization responses without treating them as a timeout',async()=>{
+ for(const action of ['draw','start'])for(const [code,expected] of [['functions/permission-denied','permission-denied'],['functions/unauthenticated','unauthenticated']]){
+  const storage=new Map(),calls=[];let reads=0,issued=0;
+  const snapshot={...room(),bracketDraw:{id:'existing'},registrationRosterRevision:2};
+  const c=api.createServer({key:'diagnostic',code:'FIXTURE',roomId:'r',current:()=>true,state:()=>snapshot,
+   storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+   operationId:()=>`op-${++issued}`,send:async(kind,data)=>{calls.push({kind,data});throw Object.assign(Error('operation not accepted'),{code});},
+   read:async()=>{reads++;return {ok:false};},changed:()=>{},apply:()=>assert.fail('unexpected apply'),success:()=>assert.fail('unexpected success')});
+  assert.equal(await (action==='draw'?c.begin():c.start(false)),false);
+  assert.equal(c.status().error,expected);assert.equal(c.status().pending,true);
+  assert.equal(reads,0);assert.equal(calls.length,1);
+  assert.equal(await c.retry(),false);assert.equal(issued,1);
+  assert.deepEqual(calls[0],calls[1]);assert.equal(reads,0);
+ }
+});
+test('bracket status renders an explicit authorization explanation in both management views',()=>{
+ const c=rosterFixture();c.state.cloudCode='FIXTURE';c.esc=String;c.appPhase='app';c.canOfferAdminOperationalOverride=()=>false;
+ for(const server of [false,true])for(const action of ['draw','start'])for(const error of ['permission-denied','unauthenticated']){
+  c.bracketCommitController=()=>({server,status:()=>({action,error,result:'failed',busy:false,pending:true})});
+  for(const overview of [false,true]){
+   const html=c.bracketCommitStatusHtml(overview);
+   assert.match(html,error==='permission-denied'?/雲端拒絕本次操作/:/登入狀態未通過驗證/);
+   assert.doesNotMatch(html,/儲存結果尚未確認|儲存結果待確認/);
+  }
+ }
+});
