@@ -177,3 +177,20 @@ test('legacy self-directory writes preserve admin-enriched names without a rule-
  assert.equal((await context.api.ensureMyStaffDirectory()).ok,true);assert.equal(writes,0);
 });
 
+
+test('V3 ordinary room writes retain authoritative registration fields and reject stale roster snapshots',async()=>{
+ const h=harness(),base=room(),doc=h.docs.get('tournaments/ROOM'),pub=h.docs.get('publicTournaments/ROOM');
+ const owned={registrationFlowVersion:3,capacity:1,waitlistCapacity:0,waitlistEnabled:false,registrationEnabled:true,registrationStatus:'open',visibility:'public',publishedAt:123,registrationOpenAt:1,registrationCloseAt:1000,cancellationDeadline:1100,registrationVisibility:'public',confirmedCount:1,occupiedCount:1,pendingReviewCount:0};
+ Object.assign(base,{registrationFlowVersion:3,registrationRosterRevision:1,players:[{id:'online_a',registrationId:'a',registrationUid:'a'}]});
+ Object.assign(base.meta,{registrationFlowVersion:3,registrationCapacity:1,registrationEnabled:true,registrationStatus:'open',waitlistCapacity:0,waitlistEnabled:false,publishedAt:123,registrationOpenAt:1,registrationCloseAt:1000,cancellationDeadline:1100,registrationVisibility:'public'});
+ Object.assign(doc,owned,{data:JSON.stringify(base)});Object.assign(pub,owned);
+ const start=clone(base);start.startedAt=42;start.meta.registrationStatus='started';start.meta.waitlistCapacity=null;
+ assert.equal(await h.api.pushUpdate('ROOM',start),true,JSON.stringify(h.logs));
+ for(const [key,value] of Object.entries(owned)){assert.equal(h.docs.get('tournaments/ROOM')[key],value,key);assert.equal(h.docs.get('publicTournaments/ROOM')[key],value,key);}
+ const saved=JSON.parse(h.docs.get('tournaments/ROOM').data);
+ assert.equal(saved.startedAt,42);assert.equal(saved.meta.registrationStatus,'open');assert.equal(saved.meta.waitlistCapacity,0);
+ const before=clone(h.docs.get('tournaments/ROOM'));
+ assert.equal(await h.api.pushUpdate('ROOM',{...clone(saved),registrationRosterRevision:0}),false);
+ assert.equal(await h.api.pushUpdate('ROOM',{...clone(saved),players:[]}),false);
+ assert.deepEqual(h.docs.get('tournaments/ROOM'),before);
+});

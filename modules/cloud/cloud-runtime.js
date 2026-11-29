@@ -1285,11 +1285,13 @@
       courtLifecycleEpoch:Number(state.courtLifecycleEpoch||0),
       callRevision:Number(state.callRevision||0),
       registrationRosterRevision:Number(state.registrationRosterRevision||0),
+      ...(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3?{registrationFlowVersion:3}:{}),
       ...(state.meta?.eventAuthority==="community"&&state.meta.communityQuickRegistration===true&&Number.isSafeInteger(state.communityParticipantCount)&&state.communityParticipantCount>=0?{communityParticipantCount:state.communityParticipantCount}:{}),
       ...(state.onsiteWaitlistServerOwned===true?{onsiteWaitlistRuntimeRevision:state.onsiteWaitlistRuntimeRevision}:{}),
       systemClosure:state.systemClosure?{reason:'idle-24h',label:state.systemClosure.label||'',closedAt:state.systemClosure.closedAt||null,lastActivityAt:state.systemClosure.lastActivityAt||null,restoredAt:state.systemClosure.restoredAt||null}:null,
       eventInfo:buildPublicEventInfo(state),
       meta: {
+        ...(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3?{registrationFlowVersion:3}:{}),
         name: (state.meta && state.meta.name) || "",
         location: (state.meta && state.meta.location) || "",
         date: (state.meta && state.meta.date) || "",
@@ -3731,6 +3733,25 @@ if(testerSession){
             }else{
               delete privatePayload.hostName;
               delete publicPayload.hostName;
+            }
+            if(remoteDoc.registrationFlowVersion===3){
+              if(!remoteState||!data.meta||(data.registrationFlowVersion!==3&&data.meta.registrationFlowVersion!==3))throw Error("registration-v3-required");
+              if(Number(data.registrationRosterRevision||0)!==Number(remoteState.registrationRosterRevision||0))throw Error("registration-v3-roster-stale");
+              // V3 registration counts/settings are owned by the backend, not
+              // the legacy full-room serializer. Preserve their exact types,
+              // including zero waitlist capacity, across draw/start/score saves.
+              for(const [top,meta] of [
+                ["registrationEnabled","registrationEnabled"],["registrationOpenAt","registrationOpenAt"],["registrationCloseAt","registrationCloseAt"],
+                ["registrationStatus","registrationStatus"],["capacity","registrationCapacity"],["waitlistEnabled","waitlistEnabled"],
+                ["waitlistCapacity","waitlistCapacity"],["registrationVisibility","registrationVisibility"],["publishedAt","publishedAt"],
+                ["cancellationDeadline","cancellationDeadline"],["visibility",null]
+              ]){
+                delete privatePayload[top];delete publicPayload[top];
+                if(meta&&Object.prototype.hasOwnProperty.call(remoteState.meta||{},meta))data.meta[meta]=remoteState.meta[meta];
+              }
+              const rosterIds=s=>JSON.stringify((s.players||[]).map(p=>[String(p.id||""),String(p.registrationId||""),String(p.registrationUid||""),String(p.teamId||""),Number(p.teamMemberSlot||0)]).sort());
+              if(rosterIds(remoteState)!==rosterIds(data))throw Error("registration-v3-roster-stale");
+              data.registrationFlowVersion=3;data.meta.registrationFlowVersion=3;
             }
             if(remoteState){
               if(remoteState.bracketDraw||options.bracketCommit||options.bracketStartSignature){

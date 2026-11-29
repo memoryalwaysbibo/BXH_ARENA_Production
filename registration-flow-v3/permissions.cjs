@@ -6,14 +6,14 @@ const active=Access.active;
 function parseRoom(room){
  try{const s=JSON.parse(room.data);if(!s?.meta||!Array.isArray(s.players)||!Array.isArray(s.matches))return null;return s;}catch{return null;}
 }
-function mutable(room){
+function mutable(room,allowDrawn=false){
  const s=parseRoom(room);
  return !!s&&room.tournamentPhase==='waiting'&&!room.systemClosed&&!room.eventCancelled&&!room.deletionStatus&&
-  !s.meta.eventCancelled&&!s.startedAt&&!s.bracketSize&&!s.matches.length&&
+  !s.meta.eventCancelled&&!s.startedAt&&(allowDrawn||!s.bracketSize&&!s.matches.length)&&
   ![room.archiveStatus,s.archiveStatus].some(v=>['completed','archived'].includes(v));
 }
-function canReview({user,uid,room,now}){
- if(!active(user)||user.isTestAccount===true||!mutable(room))return false;
+function canReview({user,uid,room,now,allowDrawn=false}){
+ if(!active(user)||user.isTestAccount===true||!mutable(room,allowDrawn))return false;
  const s=parseRoom(room);
  if(['super_admin','admin'].includes(user.role))return true;
  if(Access.isOwner(uid,room)&&user.role==='player')return true;
