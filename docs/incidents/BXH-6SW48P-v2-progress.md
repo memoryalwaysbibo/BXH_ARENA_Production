@@ -107,3 +107,8 @@
 - 第一批純前端人員管理、已報到窗口、搜尋排序及 CSV/XLSX 由 main 70a8917 精確拆至 #908（522c61f），不帶入交易、後端、稽核或計分變更。本機四組 Node、真 Chromium 管理介面及社群桌面/手機/窄手機、受信任引擎 50 函式重建 diff=0 均通過，獨立 CI 及發布授權待完成。
 - #906 427a30a CI 發現既有 staff 升正取因前次替換誤走新交換 callable，已恢復原 promoteSeatedRegistration；新交換路徑保持獨立。staff checkin/promotion/seated 相關測試通過。
 - GitHub ubuntu-latest 已為 Playwright 1.55 不支援的 Ubuntu 26.04，promotion CI 固定至其他既有 Playwright workflow 使用的 ubuntu-24.04，保持測試不刪減。正式環境無任何改動。
+
+### 第五批獨立發布候選（2026-11-30）
+
+- 前端及可封裝後端候選 [#913](https://github.com/memoryalwaysbibo/BXH_ARENA_Production/pull/913) `307de93`，堆疊於第三批 #911 `d4a1697`；未納入第二、第四批，第三批正式發布後須重新核對 base。新增 14 個檔案變更，未合併、未部署。
+- Node 兩組回歸、Chromium 合成管理介面、Firestore demo 復原交易（exit 0）、獨立封裝載入通過；CI 待確認。正式 Functions 儲存庫配套、現行 Rules、真實 Auth/App Check、房型、試點及回滾尚待驗收。
