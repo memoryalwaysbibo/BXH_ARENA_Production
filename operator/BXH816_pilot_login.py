@@ -28,13 +28,24 @@ def dependencies():
     directory = Path.home() / '.bxh816-s2-sdk'; directory.mkdir(mode=0o700,exist_ok=True)
     if directory.is_symlink() or directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077: raise RuntimeError('Unsafe SDK directory')
     with zipfile.ZipFile(path) as z:
-        for name in ('package.json','package-lock.json'):
-            data = z.read(name); dest = directory / name
+        package = z.read('package.json')
+        dependencies = json.loads(package).get('dependencies', {})
+        if dependencies.get('firebase-admin') != '13.10.0' or dependencies.get('firebase-functions') != '6.6.0':
+            raise RuntimeError('Reviewed SDK package versions changed')
+        files = {'package.json': package}
+        # The formal archive intentionally has no package-lock.json. npm may
+        # generate a local lock from the exact reviewed package versions.
+        if 'package-lock.json' in z.namelist(): files['package-lock.json'] = z.read('package-lock.json')
+        for name,data in files.items():
+            dest = directory / name
             if dest.exists() and dest.read_bytes() != data: raise RuntimeError('SDK lock drift')
             dest.write_bytes(data)
     if not (directory/'node_modules/firebase-admin/package.json').is_file():
-        subprocess.run(['npm','ci','--ignore-scripts','--omit=dev','--no-audit','--no-fund'],cwd=directory,check=True)
-    if json.loads((directory/'node_modules/firebase-admin/package.json').read_text())['version'] != '13.10.0': raise RuntimeError('SDK version mismatch')
+        mode = 'ci' if (directory/'package-lock.json').is_file() else 'install'
+        try: subprocess.run(['npm',mode,'--ignore-scripts','--omit=dev','--no-audit','--no-fund'],cwd=directory,check=True)
+        except (OSError,subprocess.CalledProcessError): raise RuntimeError('SDK installation failed; inspect npm output') from None
+    for name,version in [('firebase-admin','13.10.0'),('firebase-functions','6.6.0')]:
+        if json.loads((directory/'node_modules'/name/'package.json').read_text())['version'] != version: raise RuntimeError('SDK version mismatch')
     return directory/'node_modules'
 
 
@@ -57,7 +68,9 @@ def sign_in(email,password):
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--apply',action='store_true');args=parser.parse_args()
     os.umask(0o077)
-    modules=dependencies()
+    try: modules=dependencies()
+    except RuntimeError: raise
+    except Exception as e: raise RuntimeError("SDK preparation failed: "+type(e).__name__) from None
     if subprocess.run(['gcloud','auth','application-default','print-access-token','--quiet'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
         raise RuntimeError('GCP Application Default Credentials unavailable; use gcloud auth application-default login first')
     if not sys.stdin.isatty(): raise RuntimeError('Interactive Cloud Shell terminal required')
