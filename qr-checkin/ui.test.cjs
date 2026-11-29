@@ -10,7 +10,7 @@ function setup(url='https://arena.bxh.com.tw/?checkin=BXH-ABC123&checkinToken=te
  const sandbox={URL,Date,crypto:require('node:crypto').webcrypto,location,history:{replaceState(a,b,url){location.href=url;}},document:{getElementById(id){return id==='qr-checkin-login-notice'?loginNotice:id==='qr-checkin-code'?box:id==='qr-checkin-manager'?manager:null;},querySelectorAll(){return []; },addEventListener(type,fn){handler=fn;}},setTimeout(fn){tasks.push(fn);return tasks.length;},clearTimeout(){},window:{localStorage:{getItem:k=>preferences[k],setItem:(k,v)=>{preferences[k]=v;}},engagementService:{tournamentOperation(name,data){calls.push({name,data});if(data.action==='candidates')return Promise.resolve({ok:true,players});return new Promise((r,j)=>{resolve=r;reject=j;});}}}};
  vm.createContext(sandbox);vm.runInContext(fs.readFileSync(__dirname+'/../modules/main-app/qr-checkin.js','utf8'),sandbox);
  const feature=sandbox.window.BXHQrCheckin;
- function bind(){feature.bind({state:()=>({cloudCode:'BXH-ABC123'}),uid:()=>uid,render(){},toast(){},qr(id,url,size){qrDraws.push({id,url,size});}});}
+ function bind(){feature.bind({state:()=>({id:'fixture-room',cloudCode:'BXH-ABC123',qrCheckinRevision:1,players}),uid:()=>uid,render(){},toast(){},qr(id,url,size){qrDraws.push({id,url,size});}});}
  bind();
  return {feature,calls,tasks,location,loginNotice,qrDraws,preferences,box,setUid(value){uid=value;bind();},complete(result){resolve(result);},fail(error){reject(error);},handler:()=>handler};
 }
@@ -124,6 +124,16 @@ test('family server rejection never marks selected child checked in',async()=>{
  const x=setup(undefined,[{id:'c1',name:'孩子',family:true}]);x.tasks.shift()();await flush();
  const pending=click(x,'select','c1');await flush();x.complete({ok:false});await pending;
  assert.match(x.feature.renderEntry(),/不在正取名單/);assert.doesNotMatch(x.feature.renderEntry(),/｜已報到/);
+});
+
+test('player history is lazy, paginated, reused and never fabricates historical actor identity',async()=>{
+ const player={id:'p1',name:'選手',checkedIn:true,checkinFirstAt:1800000000000},x=setup('https://arena.bxh.com.tw/',[player]);
+ assert.equal(x.calls.length,0);assert.match(x.feature.attendanceDetails(player),/讀取歷程/);assert.equal(x.calls.length,0);
+ const click=()=>x.handler()({target:{closest:()=>({dataset:{qrCheckin:'player-history',playerId:'p1'}})},preventDefault(){},stopImmediatePropagation(){}});
+ const first=click();assert.equal(x.calls[0].data.playerId,'p1');assert.equal(x.calls[0].data.limit,25);x.complete({ok:true,playerId:'p1',records:[{action:'manual',actorName:'<staff>',actorRole:'admin',checkedIn:true,at:1800000000000}],nextCursor:'next'});await first;
+ assert.match(x.feature.attendanceDetails(player),/&lt;staff&gt;/);assert.match(x.feature.attendanceDetails(player),/下一頁/);
+ const next=click();assert.equal(x.calls[1].data.cursor,'next');x.complete({ok:true,playerId:'p1',records:[{action:'scan',checkedIn:true,at:1790000000000}],nextCursor:null});await next;assert.match(x.feature.attendanceDetails(player),/未記錄/);
+ await click();assert.equal(x.calls.length,2);x.setUid('new-account');assert.doesNotMatch(x.feature.attendanceDetails(player),/&lt;staff&gt;/);
 });
 
  test('display-only zoom uses the same QR payload and never sends a check-in request',async()=>{
