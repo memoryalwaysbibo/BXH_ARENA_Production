@@ -20,9 +20,9 @@ CAP = PREP.CAP
 BASE = 'https://cloudfunctions.googleapis.com/v2/'
 PARENT = 'projects/bxh-arena/locations/asia-east1'
 CANDIDATES = {
-    'commitBucketRefereeCommand': '0523788c99bb3e2818865408ba2986eb6ef6f1eb9247c97d5a4f883c23b4cd5f',
-    'manageBucketRefereeSeats': '4c8fd748bb6ff74480e78d4640258154d879d7c33a948da37b528ed3f12a0dce',
-    'projectBucketPublicScore': '31c224bfdf6d18a51131598c3af90f6284b130a975683df2d621e9fa4c7a64cf'}
+    'commitBucketRefereeCommand': 'f26fa54289ebe5ea540c3c636f51e88c056eebb3e53b0b53bac592288ffa74ea',
+    'manageBucketRefereeSeats': 'ae228ca0e9c7e8bca43eb513c29ff529a79c7bac2a149e0f30fc97ed9a0b391c',
+    'projectBucketPublicScore': 'ae8788f0a58e11e0de8e91cc386c0518e86b915e016ce8f6653d0ab9ff2ed267'}
 
 
 def digest(value):
@@ -96,8 +96,9 @@ def load_review(directory):
     if not (directory / 'READY_FOR_REVIEW').is_file(): raise ValueError('Missing preparation marker')
     review = json.loads((directory / 'review.json').read_text())
     files, rules, plan = PREP.BUILD.build(PREP.BUNDLE)
-    if (review.get('project') != 'bxh-arena' or review.get('candidateCommit') != 'f660febcdad99809d63d1b10b6908ff46fef355b'
-            or review.get('productionWrites') != 0 or review.get('plan') != plan): raise ValueError('Unreviewed preparation')
+    if (review.get('project') != 'bxh-arena' or review.get('candidateCommit') != 'S2-20261128-review-only'
+            or review.get('readOnly') is not True or review.get('deployed') is not False
+            or review.get('roomsMigrated') is not False or review.get('productionWrites') != 0 or review.get('plan') != plan): raise ValueError('Unreviewed preparation')
     import zipfile
     with zipfile.ZipFile(PREP.BUNDLE) as z: baseline = json.loads(z.read('manifest.json'))
     for name, expected in CANDIDATES.items():
@@ -207,6 +208,7 @@ def run(directory, name, apply=False, rollback=False, verify=False):
     CAP.command(['gcloud', 'storage', 'cp', uri, str(verified), '--project=bxh-arena', '--quiet'])
     expected = review['archives'][name]['backupSha256'] if rollback else CANDIDATES[name]
     if digest(verified.read_bytes()) != expected: raise ValueError('Deployed source archive hash mismatch')
+    PREP.policy_snapshot(token(), baseline)
     state.update(status='complete', settingsComparison=comparison, resultRevision=result['serviceConfig']['revision'], resultSource=deployed)
     save(journal, state)
     return {'function': name, 'action': action, 'status': 'complete', 'revision': state['resultRevision'],

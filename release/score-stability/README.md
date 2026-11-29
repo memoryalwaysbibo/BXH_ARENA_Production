@@ -19,7 +19,7 @@ python3 -B tests/score-stability-scoped-release.test.py
 python3 -B scripts/build-score-stability-release.py --bundle referee-seats/reference/BXH816_bucket_sources-20261128.zip --output test-results/score-stability-scoped
 ```
 
-The current upload is a selected review bundle, not full deployable immutable archives. Full archives must still be re-downloaded from the exact generations and checked against the captured archive hashes via the read-only preparation tool. `BXH816_release_trial.py` remains pinned to the historical reviewed release and does not authorize the new S2 preparation; a separate review and explicit authorization is required before any deployment. No migration, flag changes or room writes are authorized. Full isolated browser/event CI remains required, and production latency has not been established.
+The current upload is a selected review bundle, not full deployable immutable archives. Full archives must still be re-downloaded from the exact generations and checked against the captured archive hashes via the read-only preparation tool. `BXH816_release_trial.py` now pins the three 2026-11-29 operator-reviewed candidate hashes and accepts only the corresponding reviewed preparation. Source-only release of the existing three bucket functions was authorized separately; S2 enablement, Rules changes, room migration and frontend publication remain outside this authorization. Run the read-only preflight for all three before applying one at a time and verify each before proceeding. No migration, flag changes or room writes are authorized. Full isolated browser/event CI remains required, and production latency has not been established.
 
 ## Historical evidence (2026-11-18; not the current deployment baseline)
 

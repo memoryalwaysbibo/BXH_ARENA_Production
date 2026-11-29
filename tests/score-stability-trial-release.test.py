@@ -108,6 +108,17 @@ class TrialRelease(unittest.TestCase):
                 self.assertTrue(result['verificationOnly']);self.assertEqual(result['status'],'complete');upload.assert_not_called()
             self.assertEqual(json.loads(journal.read_text())['protectedSha256'],state['protectedSha256'])
 
+    def test_historical_preparation_marker_cannot_authorize_current_s2_release(self):
+        with tempfile.TemporaryDirectory() as d:
+            directory=Path(d);(directory/'READY_FOR_REVIEW').write_text('fixture')
+            plan=M.PREP.BUILD.build(M.PREP.BUNDLE)[2]
+            review={'project':'bxh-arena','candidateCommit':'f660febcdad99809d63d1b10b6908ff46fef355b',
+                    'readOnly':True,'deployed':False,'roomsMigrated':False,'productionWrites':0,'plan':plan}
+            (directory/'review.json').write_text(json.dumps(review))
+            with patch.object(M,'api') as api:
+                with self.assertRaisesRegex(ValueError,'Unreviewed preparation'): M.load_review(directory)
+                api.assert_not_called()
+
     def test_signed_upload_rejects_non_google_host(self):
         with self.assertRaises(ValueError):M.upload('https://evil.example/upload',b'zip')
 
