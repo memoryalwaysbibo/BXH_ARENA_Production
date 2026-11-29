@@ -3551,8 +3551,8 @@
     },
 
     async commitRegistrationLifecycle(kind,payload){
-      if(!['draw','start'].includes(kind)||!window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(payload?.code))throw Error('registration-queue-disabled');
-      return callEngagementFunction(kind==='draw'?'registrationDrawV2':'registrationStartV2',payload,30000);
+      if(!['draw','start','cancel'].includes(kind)||!window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(payload?.code))throw Error('registration-queue-disabled');
+      return callEngagementFunction(kind==='start'?'registrationStartV2':'registrationDrawV2',payload,30000);
     },
 
     async readBracketFromServer(code){
@@ -3694,6 +3694,10 @@ if(testerSession){
           if(options.bracketCommit&&!snap.exists())throw new Error('bracket-room-not-found');
           const overrideProfile=(options.adminOperationalOverride||options.externalBracketImport)
             ?await tx.get(fx.doc(dbHandle,USERS_COLLECTION,actorUid)):null;
+          if(options.externalBracketImport===true){
+            if(!options.bracketCommit||!overrideProfile?.exists()||!window.BXHExternalBracketImport)throw Error('external-import-admin-required');
+            window.BXHExternalBracketImport.requireAdministrator(overrideProfile.data());
+          }
           if(snap.exists()){
             const remoteDoc=snap.data()||{};
             if(Number(remoteDoc.callRevision||0)!==Number(data.callRevision||0)) throw new Error("call-state-stale");
@@ -3743,11 +3747,28 @@ if(testerSession){
                 }
               }
               if(JSON.stringify(remoteState.forcedCourtExits||{})!==JSON.stringify(data.forcedCourtExits||{}))throw new Error("court-exit-stale");
+              // Pre-start forecasts have a different lifetime than live dispatch.
+              // Only a versioned redraw against the exact old forecast can replace
+              // them; never relax the ordinary whole-state/live dispatch fence.
+              const cancellation=options.bracketCommit?.cancel===true; // assertWrite already validated exact unused draw and forecast.
+              const forecastReplacement=!!(!cancellation&&options.bracketCommit?.baseCourtSignature&&remoteState.courtRetirementPlan&&
+                !options.adminOperationalOverride&&!remoteState.startedAt&&!data.startedAt&&
+                remoteState.meta?.formatType==='single'&&remoteState.meta?.battleMode==='individual');
+              if(forecastReplacement){
+                if(window.BXHBracketCommit.courtForecastSignature(remoteState)!==options.bracketCommit.baseCourtSignature)throw Error('court-dispatch-stale');
+                if(Number(remoteState.registrationRosterRevision||0)!==Number(data.registrationRosterRevision||0))throw Error('registration-roster-stale');
+                if(Number(remoteState.qrCheckinRevision||0)!==Number(data.qrCheckinRevision||0))throw Error('qr-checkin-state-stale');
+                if(!window.BXHExternalBracketImport)throw Error('bracket-verifier-unavailable');
+                try{window.BXHExternalBracketImport.checkForecastReplacement(remoteState,data,actorUid);}
+                catch(e){throw Object.assign(Error('court-dispatch-stale'),{cause:e});}
+              }
               const dispatchById=new Map((data.matches||[]).map(m=>[m.id,m]));
-              for(const m of remoteState.matches||[]){if(m.forceDetached||m.dispatchRevision){const incoming=dispatchById.get(m.id);if(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station))throw new Error("court-dispatch-stale");}}
+              if(!forecastReplacement&&!cancellation)for(const m of remoteState.matches||[]){if(m.forceDetached||m.dispatchRevision){const incoming=dispatchById.get(m.id);if(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station))throw new Error("court-dispatch-stale");}}
               if(remoteState.courtRetirementPlan){
                 if(Number(remoteState.courtRetirementPlan.revision)!==Number(data.courtRetirementPlan?.revision))throw new Error("court-lifecycle-stale");
-                if(options.externalBracketImport===true&&options.bracketCommit&&overrideProfile?.exists()&&window.BXHExternalBracketImport){
+                if(forecastReplacement||cancellation){
+                  // Exact unplayed forecast already validated above.
+                }else if(options.externalBracketImport===true&&options.bracketCommit&&overrideProfile?.exists()&&window.BXHExternalBracketImport){
                   // New administrator draw, already protected by the authoritative
                   // base-signature check above. Validate role and both unplayed
                   // states before replacing the completed plan's forecasts.

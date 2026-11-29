@@ -11135,7 +11135,7 @@ function offerAdminOperationalOverride(operation,reason){
 }
 function reconfirmPendingAdminOverride(){
  const controller=bracketCommitController(),status=controller?.status(),prior=status?.override;
- if(status?.busy||!status?.pending||status.result!=='failed'||!canOfferAdminOperationalOverride()||adminOperationalOverrideBusy)return;
+ if(status?.busy||!status?.pending||status.dispatchConflict||status.rosterConflict||status.result!=='failed'||!canOfferAdminOperationalOverride()||adminOperationalOverrideBusy)return;
  if(prior&&!adminOverrideCurrent(prior))return;
  const selected=controller.selection();if(selected.length<2)return;
  const approval=prior?{...prior,at:Date.now()}:{id:crypto.randomUUID(),operation:'draw-bracket',...adminOverrideContext(),at:Date.now(),
@@ -11437,7 +11437,7 @@ function bracketCommitController(){
     adminOperationalFailure=null;
     if(state.startedAt){publicTournamentsCache=null;myRegistrationsCache=null;resetAdminRegistrationsCache();}
     activeTab=state.startedAt?'referee':'people';render();
-    showToast(kind==='start'?'賽事正式開始｜參賽名單與報名功能已鎖定':'上傳成功');
+    showToast(kind==='start'?'賽事正式開始｜參賽名單與報名功能已鎖定':kind==='cancel'?'取消抽籤已確認，可調整名單':'上傳成功');
    }
   });
   bracketCommitContext={key,controller};return controller;
@@ -11510,7 +11510,7 @@ function bracketCommitStatusHtml(inRosterOverview=false){
  const phaseLabels={waiting:'等待前一筆儲存完成…',checking:'核對雲端配對中…',writing:'提交本次配對中…',confirming:'確認雲端儲存結果中…'};
  const title=s.action==='start'?(uploaded?'開賽已確認':s.busy?'正在確認開賽…':uncertain?'開賽結果尚未確認':'開賽未完成'):
   s.busy?(cloud?(phaseLabels[s.phase]||'資料上傳中…'):'儲存中…'):uploaded?(cloud?'上傳成功':'儲存成功'):queued?'等待儲存，尚未送出':preflightTimeout?'雲端核對逾時，尚未送出':uncertain?'儲存結果尚未確認':(cloud?'上傳失敗':'儲存失敗');
- const message=s.busy?'請稍候，本次配對已保留，完成後會自動顯示結果。':uploaded?'對戰表已確認儲存。':queued?'前一筆儲存仍在處理，本次配對尚未重新送出。稍後按重試會沿用相同配對。':preflightTimeout?'送出前未能讀取完整雲端資料，本次配對尚未送出。請保留此頁，稍後按重試會沿用相同配對。':uncertain?'尚未取得完整雲端確認，不能判定上傳失敗。請保留此頁；提交回覆後會自動查證，重試也會沿用相同配對。':s.error==='bracket-version-conflict'?'已同步雲端最新資料，請確認後再抽籤。':'本次配對已保留，重試時不會重新抽籤。';
+ const message=s.rosterConflict?'出賽名單已更新，原配對不得再次送出。請載入雲端名單後重新抽籤。':s.dispatchConflict?'派場版本已更新，原配對不得再次送出。請載入雲端資料後重新核對。':s.busy?'請稍候，本次配對已保留，完成後會自動顯示結果。':uploaded?'對戰表已確認儲存。':queued?'前一筆儲存仍在處理，本次配對尚未重新送出。稍後按重試會沿用相同配對。':preflightTimeout?'送出前未能讀取完整雲端資料，本次配對尚未送出。請保留此頁，稍後按重試會沿用相同配對。':uncertain?'尚未取得完整雲端確認，不能判定上傳失敗。請保留此頁；提交回覆後會自動查證，重試也會沿用相同配對。':s.error==='bracket-version-conflict'?'已同步雲端最新資料，請確認後再抽籤。':'本次配對已保留，重試時不會重新抽籤。';
  const failureDetail=!s.busy&&!uploaded&&s.error?'<p>原因：'+esc(s.error)+'</p>':'';
  const diff=s.difference;
  const diffLines=[];
@@ -11521,14 +11521,15 @@ function bracketCommitStatusHtml(inRosterOverview=false){
   if(diff.revisions?.length)diffLines.push('<li>名單或報到版本已更新：'+diff.revisions.map(x=>esc(x.field)+' '+esc(x.local)+' → '+esc(x.cloud)).join('、')+'</li>');
   if(diff.pairingChanged)diffLines.push('<li>雲端對戰表與本次配對不同。</li>');
  }
- const diffDetail=diffLines.length?'<div class="banner warn" role="alert"><b>雲端資料差異</b><p>本頁 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人；請核對後以雲端名單重新抽籤。原配對不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul></div>':'';
+ const detailed=diff?.details&&!s.busy&&!uploaded&&canOperateCurrentTournament()?'<details><summary>逐筆名單、配對、派場及比分差異</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(JSON.stringify(diff.details,null,2))+'</pre></details>':'';
+ const diffDetail=(diffLines.length||detailed)?'<div class="banner warn" role="alert"><b>雲端資料差異</b><p>本頁 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人；請核對差異。原配對不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul>'+detailed+'</div>':'';
  const detail=c.server?(uploaded?(s.action==='start'?'已讀回正式開賽狀態。':'已核對公私對戰表。'):s.pending?'重試會沿用同一筆操作，並重新核對雲端結果。':'請依下列原因核對名單或對戰表，再重新操作。'):message;
  return rosterUpdate+'<section class="panel" role="status" aria-live="polite" aria-busy="'+s.busy+'"><b>'+title+'</b>'+(s.busy?'<p><progress aria-label="資料上傳中" style="width:100%;max-width:320px"></progress></p>':'')+'<p>'+detail+'</p>'+
  failureDetail+diffDetail+
  (s.pending&&(appPhase==='app'||appPhase==='community-room')?'<button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="confirmed">停止等待，返回管理</button>':'')+
- (s.pending?'<button class="btn btn-primary" data-action="bracket-commit-submit" '+(s.busy?'disabled':'')+'>'+(s.action==='start'?(s.busy?'確認開賽中…':'重試確認開賽'):(s.busy?(cloud?'上傳中…':'儲存中…'):(cloud?'重試上傳':'重試儲存')))+'</button>':'')+
+ (s.pending?'<button class="btn btn-primary" data-action="bracket-commit-submit" '+(s.busy?'disabled':'')+'>'+((s.dispatchConflict||s.rosterConflict)?'載入雲端資料':s.action==='start'?(s.busy?'確認開賽中…':'重試確認開賽'):(s.busy?(cloud?'上傳中…':'儲存中…'):(cloud?'重試上傳':'重試儲存')))+'</button>':'')+
  (cloud&&s.canDiscard?'<button class="btn btn-ghost" data-action="bracket-commit-discard">'+(diffLines.length?'載入雲端名單並解除等待':'取消上傳')+'</button>':'')+
- (s.pending&&!s.busy&&s.result==='failed'&&canOfferAdminOperationalOverride()&&!adminOperationalOverrideBusy?'<button class="btn btn-danger" data-action="admin-force-reconfirm">管理員強制提交原配對</button>':'')+'</section>';
+ (s.pending&&!s.busy&&!s.dispatchConflict&&!s.rosterConflict&&s.result==='failed'&&canOfferAdminOperationalOverride()&&!adminOperationalOverrideBusy?'<button class="btn btn-danger" data-action="admin-force-reconfirm">管理員強制提交原配對</button>':'')+'</section>';
 }
 function bracketDrawButtonHtml(){
  if(bracketCommitController()?.status().pending)return '';
@@ -11537,7 +11538,13 @@ function bracketDrawButtonHtml(){
 }
 async function verifyBracketBeforeStart(){
  const c=bracketCommitController();if(!c)return true;
- const ok=await c.verify(state);if(!ok){if(!offerAdminOperationalOverride('start-tournament','對戰表尚未通過一般開賽驗證'))showToast('對戰表尚未確認上傳，請先重試上傳後再開賽',true);}return ok;
+ const ok=await c.verify(state);
+ if(!ok){
+  const refreshed=await c.refreshPrestart?.();
+  if(refreshed?.ok){render();showToast('已載入雲端最新名單與派場，請核對後重新確認開賽',true);return false;}
+  if(!offerAdminOperationalOverride('start-tournament','對戰表尚未通過一般開賽驗證'))showToast('對戰表尚未確認上傳，請先重試上傳後再開賽',true);
+ }
+ return ok;
 }
 
 function currentRoundLabelForBoard(){
@@ -26929,9 +26936,9 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
               return;
             }
             if(window.BXHBracketCommit&&!(await verifyBracketBeforeStart()))return;
+            if(state.bracketDraw?.id!==confirmedDrawId){showToast('對戰表已更新，請核對後重新確認開賽。',true);return;}
             if(lifecycle?.server){
               if(lifecycle!==bracketCommitController())return;
-              if(state.bracketDraw?.id!==confirmedDrawId){showToast('對戰表已更新，請核對後重新確認開賽。',true);return;}
               await lifecycle.start(isEarly);
               return;
             }
@@ -26946,7 +26953,15 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
             }
 
             const synced=await saveState();
-            if(synced===false){state=beforeStart;await saveRecord(state);noteAdminOperationalFailure('start-tournament',window.__BXH_LAST_CLOUD_ERROR_CODE||'cloud-readback-unconfirmed');render();showToast('雲端未確認開賽，本次未開始，請核對網路與對戰表後重試',true);return;}
+            if(synced===false){
+              state=beforeStart;await saveRecord(state);
+              const failure=window.__BXH_LAST_CLOUD_ERROR_CODE||'cloud-readback-unconfirmed';
+              if(['court-dispatch-stale','court-lifecycle-stale','court-exit-stale','registration-roster-stale','qr-checkin-state-stale','bracket-roster-changed'].includes(failure)){
+                const refreshed=await lifecycle?.refreshPrestart?.();
+                render();showToast(refreshed?.ok?'已載入雲端最新名單與派場，請核對後重新確認開賽':'雲端資料已有異動，本次未開賽，請重新讀取後核對',true);return;
+              }
+              noteAdminOperationalFailure('start-tournament',failure);render();showToast('雲端未確認開賽，本次未開始，請核對網路與對戰表後重試',true);return;
+            }
             publicTournamentsCache=null;
             myRegistrationsCache=null;
             resetAdminRegistrationsCache();
@@ -26999,9 +27014,10 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="reset-bracket"){
-    if(window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(state.cloudCode)){showToast("請使用重新抽籤更新對戰表。",true);return;}
+    if(window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(state.cloudCode)&&!window.BXH_REGISTRATION_LIFECYCLE_V2_CANCEL_ROOMS?.includes(state.cloudCode)){showToast("請使用重新抽籤更新對戰表。",true);return;}
     if(state.startedAt){ showToast("賽事開始後無法重設對戰表", true); return; }
     if(!state.bracketSize && !(state.matches&&state.matches.length)){ showToast("目前尚未產生對戰表"); return; }
+    const controller=bracketCommitController(),roomId=state.id,code=state.cloudCode,drawId=state.bracketDraw?.id;
     openModal({
       type:"generic",
       title:"重設對戰表？",
@@ -27009,6 +27025,9 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       danger:true,
       confirmLabel:"確認重設",
       onConfirm:()=>{
+        if(state.id!==roomId||state.cloudCode!==code||state.bracketDraw?.id!==drawId||!canOperateCurrentTournament())return;
+        if(controller){if(controller===bracketCommitController())void controller.begin({cancelBracket:true});return;}
+        if(state.cloudCode){showToast("無法確認雲端取消抽籤",true);return;}
         if(!resetBracketBeforeStart()){ showToast("賽事開始後無法重設對戰表", true); return; }
         saveState();
         render();

@@ -23,3 +23,10 @@ test('server draw rejection reads cloud roster and explains differences without 
  assert.equal(c.status().difference.onlyCloud.names[0],'乙');
  assert.equal(c.status().error,'registration-roster-stale');
 });
+test('detailed diff separates same-name players, waitlist status, pairing, court and score using IDs only',()=>{
+ const local=state([{id:'a',name:'同名',playerNo:'01',gameId:'one',checkedIn:true},{id:'b',name:'同名',playerNo:'02',gameId:'two',checkedIn:false}]);
+ local.waitlistPlayers=[{id:'c',name:'同名',playerNo:'03',gameId:'three'}];local.updatedAt=10;local.matches=[{id:'m',round:0,a:{playerId:'a'},b:{playerId:'b'},station:1,scoreA:0,scoreB:0}];local.courtAssignments={court1:{currentMatchId:'m'}};
+ const cloud=structuredClone(local);cloud.players=[local.players[0],{...local.waitlistPlayers[0],checkedIn:true}];cloud.waitlistPlayers=[local.players[1]];cloud.updatedAt=11;cloud.matches[0].b.playerId='c';cloud.matches[0].station=2;cloud.matches[0].scoreA=2;cloud.courtAssignments={court2:{currentMatchId:'m'}};
+ const d=rosterDifference(local,cloud).details;assert.deepEqual(d.players.map(x=>x.id).sort(),['b','c']);assert.equal(d.players.find(x=>x.id==='b').cloud.rosterStatus,'waitlist');assert.equal(d.players.find(x=>x.id==='c').cloud.gameId,'three');assert.equal(d.pairings[0].cloud.b,'c');assert.equal(d.dispatch[0].cloud.station,2);assert.equal(d.courts.length,2);assert.equal(d.results[0].cloud.scoreA,2);assert.deepEqual(d.updatedAt,{local:10,cloud:11});
+ const duplicate=structuredClone(local);duplicate.players.push({...duplicate.players[0]});assert.deepEqual(rosterDifference(local,duplicate).details.duplicatePlayerIds.cloud,['a']);
+});
