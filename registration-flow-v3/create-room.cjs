@@ -35,8 +35,10 @@ function normalize(d){
  const ladderMode=d.ladderMode??'general',formatType=d.formatType??'single',battleMode=d.battleMode??'individual',
  playMode=d.playMode??'standard',bronzeMatch=d.bronzeMatch??(ladderMode==='ranked'&&formatType==='single');
  if(!['general','ranked'].includes(ladderMode)||!['single','double','roundrobin'].includes(formatType)||
- battleMode!=='individual'||playMode!=='standard'||typeof bronzeMatch!=='boolean'||
+ !['individual','team'].includes(battleMode)||playMode!=='standard'||typeof bronzeMatch!=='boolean'||
  (bronzeMatch&&formatType!=='single')||(ladderMode==='ranked'&&formatType==='single'&&!bronzeMatch))throw Error('invalid-room-settings');
+ const teamSize=battleMode==='team'?d.teamSize:3;
+ if(!Number.isSafeInteger(teamSize)||teamSize<3||teamSize>192||capacity*teamSize>192&&battleMode==='team')throw Error('invalid-room-settings');
  const participantNameMode=d.participantNameMode??'realName';
  if(!['realName','gameId'].includes(participantNameMode)||(ladderMode==='ranked'&&participantNameMode!=='realName'))throw Error('invalid-room-settings');
  const registrationFee=d.registrationFee??null,eventDescription=d.eventDescription??'',registrationNotes=d.registrationNotes??'',
@@ -47,12 +49,12 @@ function normalize(d){
  typeof checkinRequired!=='boolean'||![30,60].includes(checkinLeadMinutes))throw Error('invalid-room-settings');
  const venue=normalizeVenue(d.venue,location);
  return {name,location,capacity,stations,registrationOpenAt,registrationCloseAt,cancellationDeadline,eventDate,startAt,
- registrationFee,eventDescription,registrationNotes,checkin,checkinRequired,checkinLeadMinutes,ladderMode,formatType,battleMode,playMode,bronzeMatch,participantNameMode,venue};
+ registrationFee,eventDescription,registrationNotes,checkin,checkinRequired,checkinLeadMinutes,ladderMode,formatType,battleMode,playMode,bronzeMatch,participantNameMode,venue,teamSize};
 }
 function documents({input,code,owner,roomId,now}){
  const ledger={capacity:input.capacity,occupiedCount:0,pendingReviewCount:0,confirmedCount:0,sequence:0,revision:0};
  const settings={registrationFee:input.registrationFee,eventDescription:input.eventDescription,registrationNotes:input.registrationNotes,checkin:input.checkin,checkinRequired:input.checkinRequired,checkinLeadMinutes:input.checkinLeadMinutes};
- const competition={participantNameMode:input.participantNameMode,ladderMode:input.ladderMode,formatType:input.formatType,battleMode:input.battleMode,playMode:input.playMode,bronzeMatch:input.bronzeMatch,scoringMode:'standard',teamSize:3};
+ const competition={participantNameMode:input.participantNameMode,ladderMode:input.ladderMode,formatType:input.formatType,battleMode:input.battleMode,playMode:input.playMode,bronzeMatch:input.bronzeMatch,scoringMode:'standard',teamSize:input.teamSize};
  const common={...settings,...competition,fee:input.registrationFee,checkInAt:input.checkin,...summary(ledger),registrationFlowVersion:3,registrationSummaryRevision:0,
  name:input.name,location:input.location,eventDate:input.eventDate,startAt:input.startAt,eventAuthority:'official',tournamentPhase:'waiting',archiveStatus:'ongoing',visibility:'private',
  registrationVisibility:'private',publishedAt:null,registrationEnabled:false,registrationStatus:'draft',
@@ -66,6 +68,7 @@ function documents({input,code,owner,roomId,now}){
  return {ledger,privateRoom:{...common,ownerUid:owner,createdBy:owner,createdByRole:'super_admin',assignedStaffUids:[],
   data:JSON.stringify({...state,ownerUid:owner,createdBy:owner})},publicRoom:{...common,bracketView:JSON.stringify(state)}};
 }
+const battleModeDefault=input=>input.battleMode==='individual';
 function createRoomHandler({db,clock=Date.now,newCode=()=> 'BXH-'+randomBytes(3).toString('hex').toUpperCase(),newId=randomUUID}){
  return async request=>{
   const uid=request.auth?.uid,d=request.data||{};
@@ -73,10 +76,12 @@ function createRoomHandler({db,clock=Date.now,newCode=()=> 'BXH-'+randomBytes(3)
   if(!request.app)throw Error('app-check-required');
   if(typeof d.operationId!=='string'||! /^[A-Za-z0-9_-]{8,100}$/.test(d.operationId))throw Error('invalid-operation');
   const input=normalize(d),fingerprint=hash(input),code=newCode(),roomId=newId();
-  const {venue,...nameInput}=input;
-  const nameFingerprint=venue===null?hash(nameInput):null;
+  const {teamSize,...venueInput}=input;
+  const venueFingerprint=battleModeDefault(venueInput)?hash(venueInput):null;
+  const {venue,...nameInput}=venueInput;
+  const nameFingerprint=venue===null&&battleModeDefault(venueInput)?hash(nameInput):null;
   const {participantNameMode,...competitionInput}=nameInput;
-  const defaultName=venue===null&&participantNameMode==='realName';
+  const defaultName=battleModeDefault(venueInput)&&venue===null&&participantNameMode==='realName';
   const competitionFingerprint=defaultName?hash(competitionInput):null;
   const {ladderMode,formatType,battleMode,playMode,bronzeMatch,...previousInput}=competitionInput;
   const defaultCompetition=defaultName&&ladderMode==='general'&&formatType==='single'&&battleMode==='individual'&&playMode==='standard'&&!bronzeMatch;
@@ -89,7 +94,7 @@ function createRoomHandler({db,clock=Date.now,newCode=()=> 'BXH-'+randomBytes(3)
    const [actor,prior]=await tx.getAll(db.doc('users/'+uid),op);
    if(!active(actor.data()))throw Error('super-admin-required');
    if(prior.exists){
-    if(prior.data().fingerprint!==fingerprint&&prior.data().fingerprint!==legacyFingerprint&&prior.data().fingerprint!==previousFingerprint&&prior.data().fingerprint!==competitionFingerprint&&prior.data().fingerprint!==nameFingerprint)throw Error('operation-conflict');
+    if(prior.data().fingerprint!==fingerprint&&prior.data().fingerprint!==legacyFingerprint&&prior.data().fingerprint!==previousFingerprint&&prior.data().fingerprint!==competitionFingerprint&&prior.data().fingerprint!==nameFingerprint&&prior.data().fingerprint!==venueFingerprint)throw Error('operation-conflict');
     return {...prior.data().result,replayed:true};
    }
    const room=db.doc('tournaments/'+code),pub=db.doc('publicTournaments/'+code),ledger=room.collection('registrationV3State').doc('ledger');

@@ -26,7 +26,7 @@ function fixture({capacity=1,version=3,count=2}={}){
  const service=()=>createHoldService({db,authorizeJoin:c=>c.uid===c.registrationId,
   authorizeReview:c=>c.user.role==='admin',authorizeCancel:c=>c.uid===c.registrationId,observe:m=>metrics.push(m)});
  let handler=service();
- const call=(actor,action,operationId,registrationId=actor,expectedAttemptId)=>handler({auth:{uid:actor},data:{code,action,operationId,registrationId,expectedAttemptId}});
+ const call=(actor,action,operationId,registrationId=actor,expectedAttemptId,extra={})=>handler({auth:{uid:actor},data:{code,action,operationId,registrationId,expectedAttemptId,...extra}});
  return {data,ledger,base,ids,metrics,call,restart:()=>{handler=service();}};
 }
 test('persistent hold, restart and receipt replay; A contains only approved data',async()=>{
@@ -80,4 +80,39 @@ test('general game ID display is chosen only at approval; ranked and blank ID us
   assert.equal(row.displayName,expected);assert.equal(row.publicName,expected);assert.equal(row.realName,'player0');
   assert.equal(f.metrics.at(-1).reads,7);assert.equal(f.metrics.at(-1).committedWrites,4);
  }
+});
+test('team capacity counts teams, stores roster only in private receipt and approves atomically',async()=>{
+ const f=fixture({capacity:1,count:2});
+ Object.assign(f.data.get(f.base),{battleMode:'team',teamSize:3});
+ const first=await f.call('player0','join','join-team-01','player0',undefined,{teamName:'Alpha',members:['A','B','C']});
+ assert.equal(first.summary.occupiedCount,1);
+ const h=f.data.get(f.base+'/registrationV3Holds/player0');
+ assert.deepEqual(Object.keys(h).sort(),['attemptId','sequence','status','submittedAt','uid','updatedAt']);
+ assert.equal(f.data.has(f.base+'/registrations/player0'),false);
+ assert.deepEqual(f.data.get(f.base+'/registrationV3Operations/'+h.attemptId).team,{teamName:'Alpha',members:['A','B','C']});
+ await assert.rejects(f.call('player0','join','join-team-01','player0',undefined,{teamName:'Changed',members:['A','B','C']}),/operation-conflict/);
+ await assert.rejects(f.call('player1','join','join-team-02','player1',undefined,{teamName:'Beta',members:['D','E','F']}),/full/);
+ f.restart();
+ await f.call('manager','approve','approve-team','player0',first.attemptId);
+ const row=f.data.get(f.base+'/registrations/player0');
+ assert.equal(row.registrationKind,'team');assert.equal(row.teamMembers.length,3);assert.equal(row.teamName,'Alpha');
+ assert.equal(f.data.get(f.ledger).confirmedCount,1);
+ await f.call('player0','cancel','cancel-team','player0',first.attemptId);
+ assert.equal(f.data.get(f.ledger).occupiedCount,0);
+ assert.equal((await f.call('player1','join','join-team-02','player1',undefined,{teamName:'Beta',members:['D','E','F']})).summary.occupiedCount,1);
+});
+test('team size mismatch rejects without consuming a seat',async()=>{
+ const f=fixture();Object.assign(f.data.get(f.base),{battleMode:'team',teamSize:3});
+ await assert.rejects(f.call('player0','join','join-team-01','player0',undefined,{teamName:'Alpha',members:['A','B']}),/team-size-mismatch/);
+ assert.equal(f.data.get(f.ledger).occupiedCount,0);
+});
+test('64 three-person teams fill 192 player slots without oversubscription',async()=>{
+ const f=fixture({capacity:64,count:65});Object.assign(f.data.get(f.base),{battleMode:'team',teamSize:3});
+ const submit=uid=>f.call(uid,'join','join-'+uid,uid,undefined,{teamName:'Team '+uid,members:['A '+uid,'B '+uid,'C '+uid]});
+ const results=await Promise.allSettled(f.ids.map(submit));
+ assert.equal(results.filter(r=>r.status==='fulfilled').length,64);
+ assert.equal(results[64].reason.message,'full');
+ assert.equal(f.data.get(f.ledger).occupiedCount,64);
+ await f.call('manager','reject','reject-team','player0',results[0].value.attemptId);
+ assert.equal((await submit('player64')).summary.occupiedCount,64);
 });

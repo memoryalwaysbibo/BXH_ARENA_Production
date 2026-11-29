@@ -19,6 +19,8 @@ test('existing V3 backend contract is not silently weakened by shared form',()=>
  assert.equal(ctx.v3SharedDraftErrors({...valid,formatType:'double'}).length,0);
  assert.equal(ctx.v3SharedDraftErrors({...valid,formatType:'roundrobin'}).length,0);
  assert(ctx.v3SharedDraftErrors({...valid,battleMode:'team'}).length>0);
+ assert.equal(ctx.v3SharedDraftErrors({...valid,battleMode:'team',teamSize:3,registrationCapacity:64}).length,0);
+ assert(ctx.v3SharedDraftErrors({...valid,battleMode:'team',teamSize:3,registrationCapacity:65}).length>0);
  assert.equal(ctx.v3SharedDraftErrors({...valid,participantNameMode:'gameId'}).length,0);
  assert(ctx.v3SharedDraftErrors({...valid,participantNameMode:'gameId',ladderMode:'ranked',bronzeMatch:true}).length>0);
  assert(ctx.v3SharedDraftErrors({...valid,registrationCapacity:320}).length>0);

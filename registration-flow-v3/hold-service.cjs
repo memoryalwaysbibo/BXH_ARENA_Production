@@ -6,6 +6,13 @@ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const active=u=>u?.active===true&&!u.deleted&&!['deleted','disabled','frozen'].includes(u.accountStatus);
 const id=/^[A-Za-z0-9_-]{1,128}$/;
 
+function teamPayload(d,size){
+ const name=typeof d.teamName==='string'?d.teamName.trim():'';
+ const members=Array.isArray(d.members)?d.members.map(v=>typeof v==='string'?v.trim():''):[];
+ if(!Number.isSafeInteger(size)||size<3||size>192||!name||name.length>40||members.length!==size||members.some(v=>!v||v.length>40))throw Error('team-size-mismatch');
+ return {teamName:name,members};
+}
+
 // Persistent Firestore candidate. No new service or schedule is required.
 // The per-room ledger provides a single serialization point for exact capacity.
 function createHoldService({db,authorizeJoin,authorizeReview,authorizeCancel,clock=Date.now,observe=()=>{},admit=sharedAdmission}) {
@@ -20,7 +27,9 @@ function createHoldService({db,authorizeJoin,authorizeReview,authorizeCancel,clo
   const room=db.doc('tournaments/'+d.code), ledger=room.collection('registrationV3State').doc('ledger'),
    hold=room.collection('registrationV3Holds').doc(uid), receipt=room.collection('registrationV3Operations').doc(hash([actor,d.operationId])),
    row=room.collection('registrations').doc(uid), account=db.doc('users/'+actor);
-  const fingerprint=hash([d.action,uid,d.expectedAttemptId??null]);
+  const fingerprintBase=[d.action,uid,d.expectedAttemptId??null];
+  const hasTeam=d.teamName!==undefined||d.members!==undefined;
+  const fingerprint=hash(hasTeam?[...fingerprintBase,d.teamName,d.members]:fingerprintBase);
   const begin=clock();let attempts=0,reads=0,writes=0,committedWrites=0;
   try {
    const result=await admit(d.code,()=>db.runTransaction(async tx=>{
@@ -38,6 +47,10 @@ function createHoldService({db,authorizeJoin,authorizeReview,authorizeCancel,clo
     const now=clock(),context={tx:{getAll:get},uid:actor,user,room:t,registrationId:uid,previous,now,action:d.action,code:d.code};
     const authorize=d.action==='join'?authorizeJoin:d.action==='cancel'?authorizeCancel:authorizeReview;
     if(await authorize(context)!==true)throw Error('permission-denied');
+    const isTeam=t.battleMode==='team';
+    if(d.action==='join'&&isTeam!==hasTeam)throw Error('registration-mode-not-supported');
+    if(d.action!=='join'&&hasTeam)throw Error('invalid-operation');
+    const team=d.action==='join'&&isTeam?teamPayload(d,t.teamSize):null;
     const next=applyHold(l,previous,{action:d.action,uid,operationId:d.operationId,expectedAttemptId:d.expectedAttemptId,now});
     let formal=null;
     if(d.action==='approve'){
@@ -50,13 +63,20 @@ function createHoldService({db,authorizeJoin,authorizeReview,authorizeCancel,clo
      const displayName=mode==='gameId'&&gameId?gameId:name;
      formal={uid,registrationId:uid,displayName,realName:name,publicName:displayName,nameMode:mode,status:'confirmed',
       registrationFlowVersion:3,attemptId:next.hold.attemptId,createdAt:previous.submittedAt,reviewedAt:now,reviewedBy:actor};
+     if(isTeam){
+      const [submission]=await get(room.collection('registrationV3Operations').doc(previous.attemptId));
+      const payload=submission.data()?.team;
+      const accepted=teamPayload(payload||{},t.teamSize),teamId='team_'+uid;
+      Object.assign(formal,{registrationKind:'team',teamId,teamName:accepted.teamName,displayName:accepted.teamName,publicName:accepted.teamName,
+       captainUid:uid,captainName:name,captainDisplayName:name,teamMembers:accepted.members.map((member,i)=>({slot:i+1,name:member,playerId:teamId+'_m'+(i+1)}))});
+     }
     }else if(d.action==='cancel'&&previous.status==='confirmed'){
      const [existing]=await get(row);
      if(existing.data()?.attemptId!==previous.attemptId||existing.data()?.status!=='confirmed')throw Error('registration-state-conflict');
      formal={...existing.data(),status:'cancelled',cancelledAt:now,cancelledBy:actor};
     }
     const result={ok:true,status:next.hold.status,attemptId:next.hold.attemptId,sequence:next.hold.sequence,summary:summary(next.ledger)};
-    tx.set(hold,next.hold);tx.set(ledger,next.ledger);tx.create(receipt,{fingerprint,result,createdAt:now});
+    tx.set(hold,next.hold);tx.set(ledger,next.ledger);tx.create(receipt,{fingerprint,result,createdAt:now,...(team?{team}:{})});
     currentWrites+=3;
     if(formal){tx.set(row,formal);currentWrites++;}
     writes+=currentWrites;committedWrites=currentWrites;

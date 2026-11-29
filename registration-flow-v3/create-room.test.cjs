@@ -87,3 +87,11 @@ test('invalid venue links or mismatched location fail before creation',async()=>
  await assert.rejects(f.call({venue:{name:'Other'}}),/invalid-room-settings/);
  assert.equal(f.data.size,1);
 });
+
+test('team room capacity counts teams within initial 192-player scope',async()=>{
+ const f=fixture(),r=await f.call({battleMode:'team',teamSize:3,capacity:64});
+ const room=f.data.get('tournaments/'+r.code);
+ assert.equal(room.battleMode,'team');assert.equal(room.teamSize,3);assert.equal(room.capacity,64);
+ assert.equal(JSON.parse(room.data).meta.teamSize,3);
+ await assert.rejects(fixture().call({battleMode:'team',teamSize:3,capacity:65}),/invalid-room-settings/);
+});
