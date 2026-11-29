@@ -102,3 +102,8 @@
 - Firestore demo Callable wrapper 6 項交換及 27 項既有 promotion（33/33）通過；涵蓋 160/154→160/155/5、同名、重送、競爭、未啟用與錯綁房間。Firebase CLI 本機更新設定權限使外層非零，實際測試腳本 exit 0。
 - 真 Chromium 候選 UI：兩階段確認、同名 ID、160/155/5、失去回應、名單更新後同 ID 重試、雙快照讀回通過。獨立 zip 連續兩份 byte 相同，SHA-256 `f0ffa9834b5433a367fd444de2dc84196952338c3edc59950d1c4646e2c574d9`，解壓載入僅匯出預期 callable。
 - 正式僅待審閱接線、現行 Rules/真實 Auth/App Check、試點及回滾；仍限定 legacy 官方線上個人房，V2/V3/PTN 所有權整合未完成。未部署或啟用正式房間。
+
+## 第十四批：分批發布及 CI 修正
+- 第一批純前端人員管理、已報到窗口、搜尋排序及 CSV/XLSX 由 main 70a8917 精確拆至 #908（522c61f），不帶入交易、後端、稽核或計分變更。本機四組 Node、真 Chromium 管理介面及社群桌面/手機/窄手機、受信任引擎 50 函式重建 diff=0 均通過，獨立 CI 及發布授權待完成。
+- #906 427a30a CI 發現既有 staff 升正取因前次替換誤走新交換 callable，已恢復原 promoteSeatedRegistration；新交換路徑保持獨立。staff checkin/promotion/seated 相關測試通過。
+- GitHub ubuntu-latest 已為 Playwright 1.55 不支援的 Ubuntu 26.04，promotion CI 固定至其他既有 Playwright workflow 使用的 ubuntu-24.04，保持測試不刪減。正式環境無任何改動。

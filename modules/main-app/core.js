@@ -17278,7 +17278,7 @@ async function staffRosterPromote(target){
       const request={code:context.code,...(registrationId?{registrationId}:{playerId}),expandBy:0};
       const queueRequest=registrationId?{action:'promote',...request}:{action:'promoteLocal',code:context.code,localId:playerId,expandBy:0};
       const queued=await window.engagementService.registrationManagementOperation?.(queueRequest,operationId);
-      const result=queued||await window.engagementService.tournamentOperation('registrationExchangeV1',{...request,operationId});
+      const result=queued||await window.engagementService.tournamentOperation('promoteSeatedRegistration',{...request,operationId});
       if(!current())return;
       if(result?.ok!==true||result.verified!==true)throw Error('promotion-unconfirmed');
       const fresh=await window.cloudSync.readStaffRegistrationRoster(context.code);
