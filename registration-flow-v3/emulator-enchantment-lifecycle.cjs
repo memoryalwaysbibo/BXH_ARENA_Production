@@ -3,6 +3,7 @@
 // The bracket/start is a controlled fixture; no production room, Auth, or browser.
 const assert=require('node:assert/strict');
 const path=require('node:path');
+const fs=require('node:fs'),vm=require('node:vm');
 const {randomBytes}=require('node:crypto');
 const {createRoomHandler}=require('./create-room.cjs');
 const {createApi}=require('./api.cjs');
@@ -18,6 +19,23 @@ assert(source&&qr,'Pinned local source directories required');
 const {createEnchantmentService}=require(path.resolve(source,'enchantment-service.js'));
 const rules=require(path.resolve(source,'enchantment-score-core.js'));
 const {createCheckinHandler}=require(path.resolve(qr,'firebase-callable.cjs'));
+function drawUsingExistingGenerator(state){
+ const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
+ const part=(a,b)=>{const i=core.indexOf(a),j=core.indexOf(b,i+a.length);assert(i>=0&&j>i);return core.slice(i,j);};
+ const ctx={state,window:{},shuffle:players=>players.slice(),showToast:message=>{throw Error(message);},syncMatchStatuses(){},uid:(()=>{let n=0;return ()=> 'match'+(++n);})()};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/match-utils.js'),'utf8'),ctx);
+ Object.assign(ctx,ctx.window.BXHMatchUtils);
+ const source=[
+  part('function singleElimScheduleTier(', 'function singleElimBronzeGatePhase('),
+  part('function getMatch(id){','function resetBracketBeforeStart('),
+  part('function tournamentEligiblePlayers(', 'function isPlayerInBracket('),
+  part('function generateSingleElim(){','function generateDoubleElim(){')
+ ].join('\n');
+ vm.runInNewContext(source,ctx);
+ assert.equal(ctx.generateSingleElim(),true);
+ assert.equal(state.bracketSize,4);assert.equal(state.matches.length,3);
+ return structuredClone(state.matches);
+}
 async function main(){
  const suffix=randomBytes(5).toString('hex'),admin='admin-'+suffix,players=['a','b','c','d'].map(x=>x+'-'+suffix);
  const now=Date.now(),eventDate=new Date(now+86400000).toISOString().slice(0,10);
@@ -42,11 +60,17 @@ async function main(){
  s=JSON.parse((await room.get()).data().data);
  let view=JSON.parse((await pub.get()).data().bracketView);
  assert(s.players.every(p=>p.checkedIn));assert(view.players.every(p=>p.checkedIn));
- // Controlled four-player single-elimination start fixture. Actual scoring,
- // ledger updates, advancement and final result use the pinned service.
- const match=(id,round,index,a,b)=>({id,seq:round?2:index,bracket:'SE',round,indexInRound:index,a:a?{type:'player',playerId:a}:null,b:b?{type:'player',playerId:b}:null,isBye:false,scoreA:0,scoreB:0,log:[],completed:false,station:1});
- const ids=s.players.map(p=>p.id),matches=[match('semi1',0,0,ids[0],ids[1]),match('semi2',0,1,ids[2],ids[3]),match('final',1,0,null,null)];
- for(const target of [s,view]){target.matches=structuredClone(matches);target.bracketSize=4;target.startedAt=now;target.courtAssignments={court1:{currentMatchId:'semi1',nextMatchId:'semi2',status:'in_progress'}};}
+ // Run the production pairing/propagation generator in isolation, with
+ // deterministic shuffle and UI status callbacks omitted. The cloud start
+ // below is a controlled fixture, not the actual browser start transaction.
+ const matches=drawUsingExistingGenerator(s);
+ const expectedChampion=matches[0].a.playerId,expectedRunnerUp=matches[1].a.playerId;
+ assert.equal(new Set(matches.slice(0,2).flatMap(m=>[m.a.playerId,m.b.playerId])).size,4);
+ for(const target of [s,view]){target.matches=structuredClone(matches);target.bracketSize=4;target.courtAssignments={court1:{currentMatchId:matches[0].id,nextMatchId:matches[1].id,status:'in_progress'}};}
+ const drawBatch=db.batch();drawBatch.update(room,{data:JSON.stringify(s)});drawBatch.update(pub,{bracketView:JSON.stringify(view)});await drawBatch.commit();
+ assert.equal((await reg(admin,'syncSummary')).changed,false);
+ await assert.rejects(reg(players[0],'syncSummary'),/permission-denied/);
+ s.startedAt=view.startedAt=now;
  const batch=db.batch();batch.update(room,{data:JSON.stringify(s),tournamentPhase:'live'});batch.update(pub,{bracketView:JSON.stringify(view),tournamentPhase:'live'});await batch.commit();
  const service=createEnchantmentService(db),play=(uid,matchId,action,extra={})=>service({auth:{uid},data:{code,matchId,action,...extra}});
  const scores=[];
@@ -70,8 +94,8 @@ async function main(){
  s=JSON.parse((await room.get()).data().data);view=JSON.parse((await pub.get()).data().bracketView);
  assert(s.matches.every(m=>m.completed));assert(view.matches.every(m=>m.completed));
  assert.equal(s.championId,view.championId);assert.equal(s.runnerUpId,view.runnerUpId);
- assert.equal(s.championId,ids[0]);assert.equal(s.runnerUpId,ids[2]);
+ assert.equal(s.championId,expectedChampion);assert.equal(s.runnerUpId,expectedRunnerUp);
  assert.equal((await room.collection('enchantmentMatches').get()).size,3);
- console.log(JSON.stringify({ok:true,players:4,matches:scores,registration:'V3 actual handlers',checkin:'existing QR manual handler',drawAndStart:'controlled fixture',scoreAndAdvancement:'pinned enchantment service',scope:'Firestore emulator; no production, real Auth/App Check, browser, or automatic archive settlement'},null,2));
+ console.log(JSON.stringify({ok:true,players:4,matches:scores,registration:'V3 actual handlers',checkin:'existing QR manual handler',draw:'existing pairing generator with deterministic shuffle and UI callbacks omitted',start:'controlled fixture',scoreAndAdvancement:'pinned enchantment service',scope:'Firestore emulator; no production, real Auth/App Check, browser, or automatic archive settlement'},null,2));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.terminate());

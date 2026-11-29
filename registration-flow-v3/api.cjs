@@ -28,7 +28,7 @@ function createApi({db,clock=Date.now,observe}){
   if(d.action==='publishRoom')return publish(request);
   if(d.action==='syncSummary')return sync(d.code,{authorize:async(tx,room)=>{
    const [user]=await tx.getAll(db.doc('users/'+uid));
-   return canReview({user:user.data(),uid,room,now:clock()});
+   return canReview({user:user.data(),uid,room,now:clock(),allowDrawn:true});
   }});
   if(!['mine','reviewPage'].includes(d.action))throw Error('invalid-operation');
   const room=db.doc('tournaments/'+d.code),ledger=room.collection('registrationV3State').doc('ledger');

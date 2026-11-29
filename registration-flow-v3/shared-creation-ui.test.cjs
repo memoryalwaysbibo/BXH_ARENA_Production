@@ -41,3 +41,13 @@ test('publishing a local V3 draft uses only V3 create and publish services',asyn
  assert.equal(calls.length,2);assert.equal(calls[0][1].venue.name,'Arena');for(const [key,value] of Object.entries(settings))assert.equal(calls[0][1][key],value);assert.equal(calls[0][1].capacity,128);assert.equal(calls[1][1].action,'publishRoom');
  assert.equal(state.cloudCode,'BXH-TEST01');
 });
+
+test('V3 pre-start roster sync uses server summary and canonical readback, not legacy roster writes',async()=>{
+ const source=fragment('async function syncLatestOnlineRosterBeforeLock(registrationRows){','  if(peopleOnsiteWaitlistManaged()) return refreshBackendRegistrationRoster(context);')+'}';
+ const calls=[],state={id:'draft',cloudCode:'BXH-TEST01',registrationFlowVersion:3,meta:{registrationEnabled:true},players:[],teams:[]};
+ const remote={...state,players:[{id:'online_a'}]};
+ const ctx={state,window:{cloudSync:{connect:async()=>{}},engagementService:{registrationV3Operation:async q=>{calls.push(q);return {ok:true};}}},isCommunityQuickRegistration:()=>false,captureRegistrationRosterContext:()=>({code:state.cloudCode,roomId:state.id}),requireRegistrationRosterContext(){},readVerifiedOnlineRoster:async()=>remote,applyRemoteState:r=>{ctx.state=r;},publicTournamentsCache:null,myRegistrationsCache:null};
+ vm.runInNewContext(source,ctx);
+ const r=await ctx.syncLatestOnlineRosterBeforeLock();
+ assert.equal(r.changed,true);assert.equal(r.confirmed,1);assert.equal(calls[0].action,'syncSummary');
+});

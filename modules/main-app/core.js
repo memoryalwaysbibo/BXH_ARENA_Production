@@ -10138,6 +10138,18 @@ async function syncLatestOnlineRosterBeforeLock(registrationRows){
   requireRegistrationRosterContext(context);
   if(window.cloudSync&&window.cloudSync.connect) await window.cloudSync.connect();
   requireRegistrationRosterContext(context);
+  if(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3){
+    const before=JSON.stringify({players:state.players||[],teams:state.teams||[]});
+    const synced=await window.engagementService.registrationV3Operation({code:context.code,action:"syncSummary"});
+    requireRegistrationRosterContext(context);
+    if(synced?.ok!==true)throw Error("registration-operation-unconfirmed");
+    const remote=await readVerifiedOnlineRoster(context,Number(state.qrCheckinRevision||0));
+    requireRegistrationRosterContext(context);
+    if(remote.startedAt)throw Error("bracket-locked");
+    applyRemoteState(remote,true);
+    publicTournamentsCache=null;myRegistrationsCache=null;
+    return {ok:true,changed:before!==JSON.stringify({players:state.players||[],teams:state.teams||[]}),confirmed:state.meta?.battleMode==="team"?(state.teams||[]).length:(state.players||[]).length};
+  }
   if(peopleOnsiteWaitlistManaged()) return refreshBackendRegistrationRoster(context);
   if(isCommunityQuickRegistration(state)) return refreshBackendRegistrationRoster(context,canCatchUpCommunityRegistrationRoster());
   if(!window.cloudSync||!window.cloudSync.listRegistrationsForAdmin) throw new Error("registration api unavailable");
@@ -14238,7 +14250,7 @@ function renderSettings(){
 
   return `
   ${managedRegistrationSettingsNotice()}
-  ${!state.cloudCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)?'<div class="panel"><p class="hint">V3 沿用此賽事設定頁。現行 V3 支援一般個人單淘汰賽、公開本人線上報名、最多 192 人，不開放備取。</p></div>':''}
+  ${!state.cloudCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)?'<div class="panel"><p class="hint">V3 沿用此賽事設定頁。V3 採先卡位後審核；支援個人及團體賽、備取與既有相容附魔模式，正取驗收範圍最多 192 人。</p></div>':''}
   ${settingsReadOnly?'<div class="panel settings-readonly-banner">賽事已封存，設定與發布已停用。請至賽事紀錄解除封存後編輯；系統關閉者僅最高管理員可恢復。</div>':''}
   <div class="settings-toolbar">
     <div>
