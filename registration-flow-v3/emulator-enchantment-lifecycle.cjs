@@ -1,6 +1,6 @@
 'use strict';
 // Local-only integration against the explicitly pinned existing enchantment source.
-// The bracket/start is a controlled fixture; no production room, Auth, or browser.
+// Uses actual cloud pushUpdate with emulator admin transport, not client Rules/Auth or browser.
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const fs=require('node:fs'),vm=require('node:vm');
@@ -36,6 +36,21 @@ function drawUsingExistingGenerator(state){
  assert.equal(state.bracketSize,4);assert.equal(state.matches.length,3);
  return structuredClone(state.matches);
 }
+function cloudWriter(admin){
+ const cloud=fs.readFileSync(path.join(__dirname,'../modules/cloud/cloud-runtime.js'),'utf8');
+ const slice=(a,b)=>{const i=cloud.indexOf(a),j=cloud.indexOf(b,i+a.length);assert(i>=0&&j>i);return cloud.slice(i,j);};
+ const plain=x=>JSON.parse(JSON.stringify(x));
+ const ctx={window:{BXHBracketCommit:require('../modules/main-app/bracket-commit.js'),BXHQrCheckinFence:require('../modules/main-app/qr-checkin-fence.js')},
+  console,dbHandle:db,cloudEnabled:true,authHandle:{currentUser:{uid:admin}},userProfile:{role:'super_admin',active:true},USERS_COLLECTION:'users',
+  currentUserUidForWrites:()=>admin,currentUserDisplayNameForWrites:()=> 'Synthetic admin',isPartnerOrganizerMode:()=>false,isEventStaffMode:()=>false,
+  buildPublicEventInfo:s=>s.eventInfo||{},fx:{doc:(_db,...parts)=>db.doc(parts.join('/')),
+   runTransaction:(_db,fn)=>db.runTransaction(async tx=>await fn({get:async ref=>{const s=await tx.get(ref);return {exists:()=>s.exists,data:()=>s.data()};},
+    set:(ref,patch,options)=>tx.set(ref,plain(patch),options),update:(ref,patch)=>tx.update(ref,plain(patch))}))}};
+ vm.runInNewContext(slice('  function computeTournamentPhase(', '  function currentUserUidForWrites('),ctx);
+ const a=cloud.indexOf('    async pushUpdate('),b=cloud.indexOf('\n    },',a);
+ vm.runInNewContext('api={'+cloud.slice(a,b+6)+'}',ctx);
+ return {api:ctx.api,context:ctx,bracket:ctx.window.BXHBracketCommit};
+}
 async function main(){
  const suffix=randomBytes(5).toString('hex'),admin='admin-'+suffix,players=['a','b','c','d'].map(x=>x+'-'+suffix);
  const now=Date.now(),eventDate=new Date(now+86400000).toISOString().slice(0,10);
@@ -60,18 +75,25 @@ async function main(){
  s=JSON.parse((await room.get()).data().data);
  let view=JSON.parse((await pub.get()).data().bracketView);
  assert(s.players.every(p=>p.checkedIn));assert(view.players.every(p=>p.checkedIn));
- // Run the production pairing/propagation generator in isolation, with
- // deterministic shuffle and UI status callbacks omitted. The cloud start
- // below is a controlled fixture, not the actual browser start transaction.
+ const writer=cloudWriter(admin),baseSignature=writer.bracket.signature(s);
+ // Pairing generator comes from production core; deterministic shuffle and
+ // UI status callbacks are isolated. Commit and start use real pushUpdate.
  const matches=drawUsingExistingGenerator(s);
  const expectedChampion=matches[0].a.playerId,expectedRunnerUp=matches[1].a.playerId;
  assert.equal(new Set(matches.slice(0,2).flatMap(m=>[m.a.playerId,m.b.playerId])).size,4);
- for(const target of [s,view]){target.matches=structuredClone(matches);target.bracketSize=4;target.courtAssignments={court1:{currentMatchId:matches[0].id,nextMatchId:matches[1].id,status:'in_progress'}};}
- const drawBatch=db.batch();drawBatch.update(room,{data:JSON.stringify(s)});drawBatch.update(pub,{bracketView:JSON.stringify(view)});await drawBatch.commit();
+ s.bracketDraw={id:'draw-'+suffix};
+ const draw=await writer.api.pushUpdate(code,s,{bracketCommit:{baseSignature}});
+ assert.equal(draw?.committed,true,writer.context.window.__BXH_LAST_CLOUD_ERROR_CODE);
  assert.equal((await reg(admin,'syncSummary')).changed,false);
  await assert.rejects(reg(players[0],'syncSummary'),/permission-denied/);
- s.startedAt=view.startedAt=now;
- const batch=db.batch();batch.update(room,{data:JSON.stringify(s),tournamentPhase:'live'});batch.update(pub,{bracketView:JSON.stringify(view),tournamentPhase:'live'});await batch.commit();
+ s=JSON.parse((await room.get()).data().data);
+ const startSignature=writer.bracket.signature(s);
+ s.startedAt=now;s.courtAssignments={court1:{currentMatchId:matches[0].id,nextMatchId:matches[1].id,status:'in_progress'}};
+ s.meta.registrationStatus='started';
+ const stale=structuredClone(s);stale.registrationRosterRevision=0;
+ assert.equal(await writer.api.pushUpdate(code,stale,{bracketStartSignature:startSignature}),false);
+ assert.equal(await writer.api.pushUpdate(code,s,{bracketStartSignature:startSignature}),true,writer.context.window.__BXH_LAST_CLOUD_ERROR_CODE);
+ for(const ref of [room,pub]){const d=(await ref.get()).data();assert.equal(d.tournamentPhase,'live');assert.equal(d.registrationFlowVersion,3);assert.equal(d.waitlistCapacity,0);assert.equal(d.confirmedCount,4);}
  const service=createEnchantmentService(db),play=(uid,matchId,action,extra={})=>service({auth:{uid},data:{code,matchId,action,...extra}});
  const scores=[];
  for(const m of matches){
@@ -96,6 +118,6 @@ async function main(){
  assert.equal(s.championId,view.championId);assert.equal(s.runnerUpId,view.runnerUpId);
  assert.equal(s.championId,expectedChampion);assert.equal(s.runnerUpId,expectedRunnerUp);
  assert.equal((await room.collection('enchantmentMatches').get()).size,3);
- console.log(JSON.stringify({ok:true,players:4,matches:scores,registration:'V3 actual handlers',checkin:'existing QR manual handler',draw:'existing pairing generator with deterministic shuffle and UI callbacks omitted',start:'controlled fixture',scoreAndAdvancement:'pinned enchantment service',scope:'Firestore emulator; no production, real Auth/App Check, browser, or automatic archive settlement'},null,2));
+ console.log(JSON.stringify({ok:true,players:4,matches:scores,registration:'V3 actual handlers',checkin:'existing QR manual handler',draw:'existing pairing generator with deterministic shuffle and UI callbacks omitted',start:'actual pushUpdate transaction with emulator admin transport; UI callbacks omitted',scoreAndAdvancement:'pinned enchantment service',scope:'Firestore emulator; no production, real Auth/App Check, browser, or automatic archive settlement'},null,2));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.terminate());
