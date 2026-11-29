@@ -26,7 +26,7 @@ function createPrestartRecovery({db,enabled=async()=>false,clock=Date.now}){
    const user=u.data(),room=a.data(),pub=b.data();
    if(user?.active!==true||user.role!=='super_admin'||user.deleted||user.isTestAccount||['deleted','disabled','frozen'].includes(user.accountStatus))fail('permission-denied');
    if(!room||!pub)fail('room-missing');
-   if(!await enabled(code,tx))fail('feature-unavailable');
+   if(!await enabled(code,tx,d.roomId))fail('feature-unavailable');
    const s=parse(room.data),p=parse(pub.bracketView);
    if(s.id!==d.roomId)fail('room-changed');
    if([room,pub,s].some(x=>x.startedAt||x.systemClosed||x.eventCancelled||x.testMode||x.deletionStatus||x.ticketAccessV1||x.createdByRole==='partner_organizer'||x.partnerOrganizationCode||x.onsiteWaitlistServerOwned||x.registrationSelection||Object.hasOwn(x,'scoreStorage')||Object.hasOwn(x,'scoreBucketProjection')||['completed','archived'].includes(x.archiveStatus))||room.eventAuthority!=='official'||pub.eventAuthority!=='official'||room.tournamentPhase!=='waiting'||pub.tournamentPhase!=='waiting'||room.registrationFlowVersion===3||pub.registrationFlowVersion===3||s.archiveStatus!=='ongoing'||s.meta?.formatType!=='single'||s.meta?.battleMode!=='individual')fail('recovery-mode-not-supported');
@@ -48,7 +48,7 @@ function createPrestartRecovery({db,enabled=async()=>false,clock=Date.now}){
    if(p.bracketSize||p.matches.length)cancelSnapshot({...p,archiveStatus:'ongoing'});
    else if(Object.keys(p.forcedCourtExits||{}).length||p.courtRetirementPlan&&p.courtRetirementPlan.status!=='completed'||Object.values(p.courtAssignments||{}).some(c=>c.lockedAt||c.lockedBy||!['idle','pending','ready'].includes(c.status||'idle')))fail('court-dispatch-stale');
    const token=digest(JSON.stringify([room.data,pub.bracketView,room.updatedAt??null,pub.updatedAt??null,room.confirmedCount,room.qrCheckinRevision??null,regs.docs.map(r=>r.id).sort()]));
-   if(!apply)return {ok:true,token,eligible:s.players.filter(p=>!s.meta.checkinRequired||p.checkedIn===true).length,details:detailedRoomDifference(s,p),action:'cancelUnusedDraw'};
+   if(!apply)return {ok:true,token,roomId:s.id,code,drawId:s.bracketDraw?.id??null,privateMatchCount:s.matches.length,publicMatchCount:p.matches.length,rosterRevision:s.registrationRosterRevision??null,qrRevision:s.qrCheckinRevision??null,eligible:s.players.filter(p=>!s.meta.checkinRequired||p.checkedIn===true).length,details:detailedRoomDifference(s,p),action:'cancelUnusedDraw'};
    if(token!==d.token)fail('recovery-preview-stale');
    const revision=Number(s.bracketDraw?.revision||0)+1,now=Math.max(clock(),Number(s.updatedAt||0)+1,Number(p.updatedAt||0)+1);
    if(!Number.isSafeInteger(revision)||revision<1||!Number.isSafeInteger(now))fail('invalid-version');

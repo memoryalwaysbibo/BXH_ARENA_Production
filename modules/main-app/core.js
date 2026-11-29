@@ -11494,7 +11494,7 @@ function bracketCommitController(){
  });
  bracketCommitContext={key,controller};return controller;
 }
-function bracketCommitBlocked(){return bracketCommitController()?.blocked()||false;}
+function bracketCommitBlocked(){return bracketCommitController()?.blocked()||(typeof prestartAdminController==='function'&&prestartAdminController()?.blocked())||false;}
 function bracketRosterUpdateHtml(){
  if(state.startedAt||state.archiveStatus==='completed'||!state.bracketSize||!(state.matches||[]).length||bracketRosterIsCurrent())return '';
  const action=canOperateCurrentTournament()?'<button class="btn btn-primary" data-action="draw-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>依最新名單重新抽籤</button>':'<p>請主辦更新對戰表。</p>';
@@ -11550,6 +11550,45 @@ async function openSuperAdminRecovery(){
   else showToast('預覽已過期或公私快照異動，請重新預覽',true);
  }});
 }
+let prestartRecoveryContext=null;
+function canUsePrestartAdminRecovery(){
+ if(!window.BXHPrestartRecovery||!window.cloudSync?.prestartRecovery||!currentAuthUid()||!state.cloudCode||state.startedAt||state.archiveStatus!=='ongoing'||state.meta?.eventAuthority!=='official'||state.meta?.formatType!=='single'||state.meta?.battleMode!=='individual')return false;
+ try{window.BXHExternalBracketImport.requireAdministrator(userProfile);return window.BXH_PRESTART_RECOVERY_ROOMS?.includes(state.cloudCode)===true;}catch{return false;}
+}
+function prestartAdminController(){
+ if(!canUsePrestartAdminRecovery())return null;
+ const uid=currentAuthUid(),code=state.cloudCode,roomId=state.id,key=JSON.stringify([uid,code,roomId]);
+ if(prestartRecoveryContext?.key===key)return prestartRecoveryContext.controller;
+ const current=()=>currentAuthUid()===uid&&state.id===roomId&&state.cloudCode===code&&canUsePrestartAdminRecovery();
+ const controller=window.BXHPrestartRecovery.create({uid,code,roomId,current,storage:sessionStorage,
+  operationId:()=>crypto.randomUUID(),call:payload=>window.cloudSync.prestartRecovery(payload),
+  read:()=>window.cloudSync.readBracketFromServer(code),changed:()=>{if(current())renderPreservingScroll();},
+  apply:snapshot=>{if(!current())return;state=JSON.parse(JSON.stringify(snapshot));state.cloudCode=code;void saveRecord(state).catch(()=>{});}});
+ prestartRecoveryContext={key,controller};return controller;
+}
+function prestartAdminRecoveryButton(){
+ const controller=prestartAdminController();if(!controller)return '';
+ let pending=false;try{pending=!!controller.pending();}catch{}
+ return '<button class="btn btn-ghost" data-action="super-admin-recovery-transaction" '+(controller.busy()?'disabled':'')+'>'+(pending?'重新核對緊急復原':'最高管理員｜緊急復原工具')+'</button>';
+}
+async function openPrestartAdminTransaction(){
+ const controller=prestartAdminController();if(!controller||controller.busy())return;
+ if(bracketCommitController()?.blocked()){showToast('請先確認或停止既有抽籤操作，不可同時提交兩個操作。',true);return;}
+ const current=()=>prestartAdminController()===controller;
+ const finish=async fn=>{try{await fn();if(current()){render();showToast('緊急復原已讀回確認，可重新核對名單及抽籤');}}catch(e){if(current())showToast('復原尚未確認：'+String(e?.details?.reason||e?.message||'未知錯誤')+'。請重新核對，勿重複建立操作。',true);}};
+ try{
+  const pending=controller.pending();
+  if(pending){openModal({type:'generic',title:'核對未確認的復原操作',message:'將使用原操作識別碼重試及讀回核對，不建立另一筆交易。',confirmLabel:'核對原操作',onConfirm:()=>{if(current())void finish(()=>controller.retry());}});return;}
+  const preview=await controller.preview();if(!current())return;
+  const text='房號：'+esc(preview.code)+'｜有效選手：'+esc(preview.eligible)+' 人<br>管理端場次：'+esc(preview.privateMatchCount)+'｜公開端場次：'+esc(preview.publicMatchCount)+'<br>名單版本：'+esc(preview.rosterRevision)+'｜報到版本：'+esc(preview.qrRevision);
+  openModal({type:'generic',title:'最高管理員｜緊急復原',messageIsHtml:true,message:'<p>'+text+'</p><p>只清除已確認未使用的抽籤及派場；保留選手、報到、固定裁判席、歷史賽果及積分。不會自動重抽或開賽。</p><details><summary>檢視公私快照逐筆差異</summary><pre style="max-height:260px;overflow:auto;white-space:pre-wrap">'+esc(JSON.stringify(preview.details,null,2))+'</pre></details><label for="prestart-recovery-reason">復原原因（至少 8 字元）</label><textarea id="prestart-recovery-reason" maxlength="500" rows="3" class="input"></textarea>',danger:true,confirmLabel:'確認備份並清除未使用抽籤',onConfirm:()=>{
+   if(!current()||bracketCommitController()?.blocked())return;
+   const reason=document.getElementById('prestart-recovery-reason')?.value||'';
+   if(reason.trim().length<8){showToast('請填寫至少 8 字元的復原原因，未送出。',true);return;}
+   void finish(()=>controller.apply(preview,reason));
+  }});
+ }catch(e){if(current())showToast('無法取得復原預覽：'+String(e?.details?.reason||e?.message||'未知錯誤'),true);}
+}
 function canOpenAttendanceConflict(){
  return window.BXH_ATTENDANCE_RESOLUTION_ROOMS?.includes(state.cloudCode)===true&&canManageRegistrationRoster()&&!state.startedAt&&state.archiveStatus==='ongoing'&&state.meta?.eventAuthority==='official'&&state.qrCheckinManaged===true&&!!window.engagementService?.tournamentOperation&&!!bracketCommitController()?.inspectPrestart;
 }
@@ -11588,9 +11627,9 @@ async function openAttendanceConflict(){
  }});
 }
 function bracketDrawButtonHtml(){
- if(bracketCommitController()?.status().pending)return '';
+ if(bracketCommitController()?.status().pending)return typeof prestartAdminRecoveryButton==='function'?prestartAdminRecoveryButton():'';
  const groupDrawRequired=window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)===true;
- return (groupDrawRequired?'':adminOverrideButtonsHtml()+(window.BXH_ATTENDANCE_RESOLUTION_ROOMS?.includes(state.cloudCode)&&canOpenAttendanceConflict()?'<button class="btn btn-ghost" data-action="attendance-conflict">報到衝突處理</button>':'')+(canOfferSuperAdminRecovery()?'<button class="btn btn-ghost" data-action="super-admin-prestart-recovery" '+(bracketCommitBlocked()?'disabled':'')+'>緊急復原預覽</button>':''))+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
+ return (groupDrawRequired?'':(typeof prestartAdminRecoveryButton==='function'?prestartAdminRecoveryButton():'')+adminOverrideButtonsHtml()+(window.BXH_ATTENDANCE_RESOLUTION_ROOMS?.includes(state.cloudCode)&&canOpenAttendanceConflict()?'<button class="btn btn-ghost" data-action="attendance-conflict">報到衝突處理</button>':'')+(canOfferSuperAdminRecovery()?'<button class="btn btn-ghost" data-action="super-admin-prestart-recovery" '+(bracketCommitBlocked()?'disabled':'')+'>緊急復原預覽</button>':''))+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
 }
 async function verifyBracketBeforeStart(){
  const c=bracketCommitController();if(!c)return true;
@@ -22537,6 +22576,7 @@ function handleAction(action, target){
     showToast("本場請使用「分組抽籤」",true);return;
   }
   if(action==='attendance-conflict'){void openAttendanceConflict();return;}
+  if(action==='super-admin-recovery-transaction'){void openPrestartAdminTransaction();return;}
   if(action==='super-admin-prestart-recovery'){void openSuperAdminRecovery();return;}
   if(action==='admin-force-reconfirm'){reconfirmPendingAdminOverride();return;}
   if(action==='admin-force-draw'||action==='admin-force-start'){

@@ -90,3 +90,8 @@
 - #907 相容合併後 CI 已重新啟動；三席裁判 candidate 發現 eligibility 反向依賴瀏覽器模組造成受信任引擎產物不一致。
 - 改為已報到窗口及匯出於開賽前呼叫原來的 eligiblePlayers，保持計分引擎源碼與 50 個函式生成產物完全相同。重建後 git diff 為零；相關 Node 測試及正式前端靜態驗證通過。
 - 行政復原候選加強非 BYE 完成時間及公開空籤表的強制退場／退場計畫防護。仍不修改歷史／正式房間。
+
+## 第十二批：P0-06 管理介面及獨立 callable 接線
+- 最高管理員候選介面、逐筆差異預覽、必填原因、原操作重試、公私讀回驗證已接線；未確認操作阻擋新的抽籤。既有正在提交的抽籤必須先完成核對。
+- 新的獨立 `registrationPrestartRecoveryV1` 可封裝，不修改既有報名與計分 entrypoints。App Check、登入身分、交易內房間白名單與版本保護均保留；未啟用正式房間。
+- Firestore demo callable wrapper、客戶端單元測試、真 Chromium 管理介面及可重現 zip 載入測試均通過。正式規則、Auth/App Check、試點房與回滾驗收仍待確認。詳見 `BXH-6SW48P-recovery-integration.md`。
