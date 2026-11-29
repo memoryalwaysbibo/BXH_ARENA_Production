@@ -1,0 +1,124 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "caseName": "legacy-default",
+      "ok": true,
+      "checks": [
+        "create",
+        "publish",
+        "permission",
+        "capacity",
+        "pagination",
+        "restart-replay",
+        "approve",
+        "reject",
+        "release",
+        "summary",
+        "cancel"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    },
+    {
+      "caseName": "general-double-game-id",
+      "ok": true,
+      "checks": [
+        "create",
+        "publish",
+        "permission",
+        "capacity",
+        "pagination",
+        "restart-replay",
+        "approve",
+        "reject",
+        "release",
+        "summary",
+        "cancel"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    },
+    {
+      "caseName": "ranked-single",
+      "ok": true,
+      "checks": [
+        "create",
+        "publish",
+        "permission",
+        "capacity",
+        "pagination",
+        "restart-replay",
+        "approve",
+        "reject",
+        "release",
+        "summary",
+        "cancel"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    },
+    {
+      "caseName": "ranked-roundrobin",
+      "ok": true,
+      "checks": [
+        "create",
+        "publish",
+        "permission",
+        "capacity",
+        "pagination",
+        "restart-replay",
+        "approve",
+        "reject",
+        "release",
+        "summary",
+        "cancel"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    },
+    {
+      "caseName": "general-team-3v3",
+      "ok": true,
+      "checks": [
+        "create",
+        "publish",
+        "permission",
+        "capacity",
+        "pagination",
+        "restart-replay",
+        "approve",
+        "reject",
+        "release",
+        "summary",
+        "cancel"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    },
+    {
+      "caseName": "individual-waitlist-fifo",
+      "ok": true,
+      "checks": [
+        "bounded-waitlist",
+        "fifo-promotion",
+        "approval-required",
+        "reject-release",
+        "cancel-release",
+        "summary"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    },
+    {
+      "caseName": "team-waitlist-fifo",
+      "ok": true,
+      "checks": [
+        "bounded-waitlist",
+        "fifo-promotion",
+        "approval-required",
+        "reject-release",
+        "cancel-release",
+        "summary"
+      ],
+      "scope": "Firestore emulator; direct API factories, no production or browser"
+    }
+  ],
+  "testedCommit": "4d371305b54ac07e64bae3c097adceac365d5592",
+  "emulatorVersion": "1.19.8",
+  "commandExitCode": 0
+}
