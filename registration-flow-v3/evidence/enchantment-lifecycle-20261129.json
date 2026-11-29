@@ -9,7 +9,7 @@
     },
     {
       "matchId": "match2",
-      "scoreA": 5,
+      "scoreA": 6,
       "scoreB": 0
     },
     {
@@ -21,12 +21,13 @@
   "registration": "V3 actual handlers",
   "checkin": "existing QR manual handler",
   "draw": "existing pairing generator with deterministic shuffle and UI callbacks omitted",
-  "start": "actual pushUpdate transaction with emulator admin transport; UI callbacks omitted",
+  "start": "actual pushUpdate with authenticated emulator client and reviewed Rules",
   "scoreAndAdvancement": "pinned enchantment service",
   "scope": "Firestore emulator; no production, real Auth/App Check, browser, or automatic archive settlement",
-  "testedCommit": "0a9e65912033140d537d8248d4f15564d8bd4a5f",
+  "testedCommit": "57ca3eff34a1688c56103d12841580abb1f98798",
   "enchantmentSourceCommit": "500df0ec7c1ab5b16bdce97ca49adf99abecb535",
   "qrSourceCommit": "34ab0edb52eefb05f733eff22219b048cb6f90d1",
   "emulatorVersion": "1.19.8",
-  "commandExitCode": 0
+  "commandExitCode": 0,
+  "rulesSha256": "725a701b7582681e32439c2bb00c945bc6d719e91381f895992be269d85a8bdc"
 }
