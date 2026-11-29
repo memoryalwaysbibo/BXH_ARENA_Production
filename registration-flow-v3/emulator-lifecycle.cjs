@@ -68,6 +68,36 @@ async function runCase(settings,caseName){
  assert.equal((await call(players[0],'mine')).hold.status,'cancelled');
  return {caseName,ok:true,checks:['create','publish','permission','capacity','pagination','restart-replay','approve','reject','release','summary','cancel'],scope:'Firestore emulator; direct API factories, no production or browser'};
 }
+async function waitlistCase(team){
+ const suffix=randomBytes(5).toString('hex'),admin='admin-'+suffix,players=['a','b','c','d'].map(x=>x+'-'+suffix);
+ const now=Date.now(),eventDate=new Date(now+86400000).toISOString().slice(0,10);
+ const b=db.batch();b.set(db.doc('users/'+admin),{active:true,role:'super_admin'});
+ for(const uid of players)b.set(db.doc('users/'+uid),{active:true,role:'player',realName:uid,phone:'000',profileCompleted:true});
+ await b.commit();
+ const created=await createRoomHandler({db})({auth:{uid:admin},app:{},data:{name:'Synthetic waitlist',location:'Emulator',capacity:1,waitlistCapacity:2,stations:1,eventDate,startAt:'23:59',registrationOpenAt:now-1000,registrationCloseAt:now+3600000,cancellationDeadline:now+3600000,operationId:'create-'+suffix,...(team?{battleMode:'team',teamSize:3}:{})}});
+ const code=created.code,room=db.doc('tournaments/'+code),pub=db.doc('publicTournaments/'+code),api=createApi({db});
+ const call=(uid,action,extra={})=>api({auth:{uid},app:{},data:{code,action,...extra}});
+ await call(admin,'publishRoom');
+ const join=uid=>call(uid,'join',{operationId:'join-'+uid,...(team?{teamName:uid,members:['A','B','C']}:{})});
+ const a=await join(players[0]),b1=await join(players[1]),c=await join(players[2]);
+ assert.equal(a.status,'pending_review');assert.equal(b1.status,'waitlist');assert.equal(c.status,'waitlist');
+ await assert.rejects(join(players[3]),/full/);
+ await assert.rejects(call(admin,'approve',{registrationId:players[1],expectedAttemptId:b1.attemptId,operationId:'premature-'+suffix}),/not-pending-review/);
+ await call(admin,'reject',{registrationId:players[0],expectedAttemptId:a.attemptId,operationId:'reject-'+suffix});
+ assert.equal((await call(players[1],'mine')).hold.status,'pending_review');
+ assert.equal((await call(players[2],'mine')).hold.status,'waitlist');
+ assert.equal((await room.collection('registrations').get()).size,0);
+ await call(admin,'approve',{registrationId:players[1],expectedAttemptId:b1.attemptId,operationId:'approve-'+suffix});
+ await createSummarySync({db})(code);
+ const p=(await pub.get()).data();assert.equal(p.confirmedCount,1);assert.equal(p.waitlistCount,1);
+ assert.equal(JSON.parse(p.bracketView).players.length,team?3:1);
+ await call(players[1],'cancel',{expectedAttemptId:b1.attemptId,operationId:'cancel-'+suffix});
+ assert.equal((await call(players[2],'mine')).hold.status,'pending_review');
+ await createSummarySync({db})(code);
+ const end=(await pub.get()).data();assert.equal(end.confirmedCount,0);assert.equal(end.pendingReviewCount,1);assert.equal(end.waitlistCount,0);
+ assert.equal(JSON.parse(end.bracketView).players.length,0);
+ return {caseName:team?'team-waitlist-fifo':'individual-waitlist-fifo',ok:true,checks:['bounded-waitlist','fifo-promotion','approval-required','reject-release','cancel-release','summary'],scope:'Firestore emulator; direct API factories, no production or browser'};
+}
 async function main(){
  const cases=[
   ['legacy-default',{}],
@@ -78,6 +108,7 @@ async function main(){
  ];
  const results=[];
  for(const [name,settings] of cases)results.push(await runCase(settings,name));
+ results.push(await waitlistCase(false),await waitlistCase(true));
  console.log(JSON.stringify({ok:true,results},null,2));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.terminate());

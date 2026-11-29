@@ -1,6 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
-const {applyHold,summary}=require('./hold-core.cjs');
+const {applyHold,promoteHold,summary}=require('./hold-core.cjs');
 const {sharedAdmission}=require('./admission.cjs');
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const active=u=>u?.active===true&&!u.deleted&&!['deleted','disabled','frozen'].includes(u.accountStatus);
@@ -51,7 +51,7 @@ function createHoldService({db,authorizeJoin,authorizeReview,authorizeCancel,clo
     if(d.action==='join'&&isTeam!==hasTeam)throw Error('registration-mode-not-supported');
     if(d.action!=='join'&&hasTeam)throw Error('invalid-operation');
     const team=d.action==='join'&&isTeam?teamPayload(d,t.teamSize):null;
-    const next=applyHold(l,previous,{action:d.action,uid,operationId:d.operationId,expectedAttemptId:d.expectedAttemptId,now});
+    let next=applyHold(l,previous,{action:d.action,uid,operationId:d.operationId,expectedAttemptId:d.expectedAttemptId,now});
     let formal=null;
     if(d.action==='approve'){
      const [participant,existing]=await get(db.doc('users/'+uid),row);
@@ -75,9 +75,19 @@ function createHoldService({db,authorizeJoin,authorizeReview,authorizeCancel,clo
      if(existing.data()?.attemptId!==previous.attemptId||existing.data()?.status!=='confirmed')throw Error('registration-state-conflict');
      formal={...existing.data(),status:'cancelled',cancelledAt:now,cancelledBy:actor};
     }
+    let promoted=null;
+    if(next.ledger.occupiedCount<l.occupiedCount&&(next.ledger.waitlistCount??0)>0){
+     const q=room.collection('registrationV3Holds').where('status','==','waitlist').orderBy('sequence').limit(1);
+     const snapshot=await tx.get(q);reads+=snapshot.size;
+     if(snapshot.docs.length!==1)throw Error('registration-state-conflict');
+     const candidate=snapshot.docs[0].data();
+     const promotion=promoteHold(next.ledger,candidate,now);
+     promoted=promotion.hold;next={...next,ledger:promotion.ledger};
+    }
     const result={ok:true,status:next.hold.status,attemptId:next.hold.attemptId,sequence:next.hold.sequence,summary:summary(next.ledger)};
     tx.set(hold,next.hold);tx.set(ledger,next.ledger);tx.create(receipt,{fingerprint,result,createdAt:now,...(team?{team}:{})});
     currentWrites+=3;
+    if(promoted){tx.set(room.collection('registrationV3Holds').doc(promoted.uid),promoted);currentWrites++;}
     if(formal){tx.set(row,formal);currentWrites++;}
     writes+=currentWrites;committedWrites=currentWrites;
     return result;

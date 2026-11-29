@@ -9969,7 +9969,8 @@ async function saveRegistrationSettingsAndReport(previousMeta,message,resetSetti
 function v3SharedDraftErrors(m){
   const errors=[];
   if(!["general","ranked"].includes(m.ladderMode)||!["individual","team"].includes(m.battleMode)||!["single","double","roundrobin"].includes(m.formatType)||m.playMode!=="standard"||(m.bronzeMatch&&m.formatType!=="single")||(m.ladderMode==="ranked"&&m.formatType==="single"&&!m.bronzeMatch))errors.push("V3 目前支援一般／積分個人及團體賽標準規則；積分單淘汰須設季軍賽。");
-  if(!m.registrationEnabled||m.registrationVisibility!=="public"||m.targetGroup!=="open"||m.waitlistCapacity>0)errors.push("目前 V3 支援公開組、本人線上報名，不開放備取。");
+  if(!m.registrationEnabled||m.registrationVisibility!=="public"||m.targetGroup!=="open")errors.push("目前 V3 支援公開組、本人線上報名。");
+  if(!Number.isSafeInteger(m.waitlistCapacity??0)||(m.waitlistCapacity??0)<0||(m.waitlistCapacity??0)>192)errors.push("V3 備取上限為 192 個人或隊伍名額。");
   if(!["realName","gameId"].includes(m.participantNameMode)||(m.ladderMode==="ranked"&&m.participantNameMode!=="realName"))errors.push("積分賽事固定使用本名。");
   if(m.registrationFee!=null&&(!Number.isSafeInteger(m.registrationFee)||m.registrationFee<0))errors.push("報名費必須為非負整數。");
   if(m.battleMode==="team"&&(!Number.isSafeInteger(m.teamSize)||m.teamSize<3||m.teamSize*m.registrationCapacity>192))errors.push("V3 團體戰初期驗收上限為 192 位隊員，正取名額以隊伍計算。");
@@ -9987,7 +9988,7 @@ async function publishV3SharedDraft(){
   v3SharedPublishBusy=true;
   try{
     await saveRecord(draft);
-    const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime,capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch,participantNameMode:m.participantNameMode,teamSize:m.teamSize,venue:venueForEventState(draft)});
+    const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime,capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch,participantNameMode:m.participantNameMode,teamSize:m.teamSize,waitlistCapacity:m.waitlistCapacity??0,venue:venueForEventState(draft)});
     if(created?.ok!==true||!created.code)throw Error("registration-operation-unconfirmed");
     if(state!==draft||actor!==currentAuthUid())return;
     draft.cloudCode=created.code;
@@ -13265,7 +13266,7 @@ function renderV3ReviewPanel(){
   const rows=page?.rows||[],summary=page?.summary;
   return `<div class="panel"><div class="panel-title">V3 待審核名單</div>
     <p class="hint">先保留名額，通過後正式入列；駁回立即釋位。每頁最多 20 筆。</p>
-    ${summary?`<div class="grid"><div>待審核 ${Number(summary.pendingReviewCount)}</div><div>正式正取 ${Number(summary.confirmedCount)}</div><div>剩餘 ${Number(summary.availableCount)}</div></div>`:''}
+    ${summary?`<div class="grid"><div>待審核 ${Number(summary.pendingReviewCount)}</div><div>正式正取 ${Number(summary.confirmedCount)}</div><div>剩餘 ${Number(summary.availableCount)}</div>${summary.waitlistCapacity?`<div>備取 ${Number(summary.waitlistCount)} / ${Number(summary.waitlistCapacity)}</div>`:''}</div>`:''}
     ${v3ReviewError?`<p role="alert">${esc(v3ReviewError)}</p>`:''}
     <div class="btn-row"><button class="btn btn-primary" data-action="v3-review-refresh" ${v3ReviewBusy?'disabled':''}>讀取待審核</button><button class="btn btn-ghost" data-action="v3-review-sync" ${v3ReviewBusy?'disabled':''}>同步正式名單與摘要</button></div>
     ${page&&!rows.length?'<p class="hint">目前沒有待審核名單。</p>':''}
@@ -17412,7 +17413,7 @@ function renderTeamRegistrationAction(t,code,effStatus,now,isGuestMode,isLoggedI
   if(effStatus==="full"&&!(t.waitlistEnabled&&waitlistRemaining>0))return t.registrationFlowVersion===3?'<div class="hint">隊伍名額已全部保留（含待審核）。</div><button class="btn btn-ghost" disabled>已額滿</button>':'<div class="hint">正取與備取隊伍皆已額滿。</div><button class="btn btn-ghost" disabled>已額滿</button>';
   const willWait=confirmedRemaining<=0;
   const memberFields=Array.from({length:size},(_,i)=>'<div class="field"><label>隊員 '+(i+1)+'</label><input class="team-registration-member" type="text" maxlength="40" autocomplete="off" placeholder="輸入玩家名稱"></div>').join('');
-  return '<div class="team-registration-form"><div class="banner"><span><b>'+size+'V'+size+' 團體戰</b>｜本場每隊必須剛好 '+size+' 人，不接受不同人數隊伍。</span></div><div class="field"><label>隊名</label><input id="team-registration-name" type="text" maxlength="40" autocomplete="off" placeholder="輸入隊伍名稱"></div><div class="settings-mini-title">隊伍成員</div><div class="grid grid-2">'+memberFields+'</div><p class="hint">目前登入帳號會成為本隊「隊長」並負責每場提交出場順序；隊長是否同時出賽，取決於是否有填在上方 '+size+' 名隊員內。</p><button class="btn btn-primary" data-action="submit-team-registration" data-code="'+esc(code)+'" '+(tournamentDetailBusy?'disabled':'')+'>'+(t.registrationFlowVersion===3?'整隊卡位・待審核':willWait?'整隊加入備取':'送出整隊報名')+'</button></div>';
+  return '<div class="team-registration-form"><div class="banner"><span><b>'+size+'V'+size+' 團體戰</b>｜本場每隊必須剛好 '+size+' 人，不接受不同人數隊伍。</span></div><div class="field"><label>隊名</label><input id="team-registration-name" type="text" maxlength="40" autocomplete="off" placeholder="輸入隊伍名稱"></div><div class="settings-mini-title">隊伍成員</div><div class="grid grid-2">'+memberFields+'</div><p class="hint">目前登入帳號會成為本隊「隊長」並負責每場提交出場順序；隊長是否同時出賽，取決於是否有填在上方 '+size+' 名隊員內。</p><button class="btn btn-primary" data-action="submit-team-registration" data-code="'+esc(code)+'" '+(tournamentDetailBusy?'disabled':'')+'>'+(t.registrationFlowVersion===3?(t.availableCount===0?'整隊加入備取':'整隊卡位・待審核'):willWait?'整隊加入備取':'送出整隊報名')+'</button></div>';
 }
 
 function renderTournamentDetailScreen(){
@@ -17520,15 +17521,15 @@ function renderTournamentDetailScreen(){
   }
   if(t.registrationFlowVersion===3&&!isGuestMode&&!publicTournamentRegistrationLocked(t)){
     const mine=tournamentDetailMyReg;
-    const active=mine&&['pending_review','confirmed'].includes(mine.status);
-    const status=({pending_review:'卡位成功・待審核',confirmed:'審核通過・正式正取',rejected:'審核未通過・名額已釋放',cancelled:'已取消報名'})[mine?.status];
-    const canJoin=!active&&isLoggedIn&&!profileIncomplete&&effStatus==='open'&&t.availableCount!==0&&!tournamentDetailError;
+    const active=mine&&['pending_review','confirmed','waitlist'].includes(mine.status);
+    const status=({waitlist:'備取排隊中',pending_review:'卡位成功・待審核',confirmed:'審核通過・正式正取',rejected:'審核未通過・名額已釋放',cancelled:'已取消報名'})[mine?.status];
+    const canJoin=!active&&isLoggedIn&&!profileIncomplete&&['open','full'].includes(effStatus)&&(t.availableCount!==0||t.waitlistEnabled&&Number(t.waitlistCount||0)<Number(t.waitlistCapacity||0))&&!tournamentDetailError;
     const canCancel=active&&t.cancellationDeadline&&now<t.cancellationDeadline;
     actionHtml=`<div class="registration-result-panel" id="registration-result-panel"><div class="registration-result-title">${esc(status||'V3 先卡位後審核')}</div>
-      <p class="hint">${active?(mine.status==='pending_review'?'已為您保留名額，等待主辦方審核。':'已取得正式參賽資格。'):'送出報名後先保留名額，經審核通過才成為正式正取。'}</p>
+      <p class="hint">${active?(mine.status==='waitlist'?'目前排隊備取，名額釋出後依序轉為待審核。':mine.status==='pending_review'?'已為您保留名額，等待主辦方審核。':'已取得正式參賽資格。'):'送出報名後先保留名額，經審核通過才成為正式正取。'}</p>
       ${status&&mine.sequence?'<p>卡位序號：'+esc(String(mine.sequence))+'</p>':''}
       ${tournamentDetailError?'<p role="alert">'+esc(tournamentDetailError)+'</p>':''}
-      ${canJoin?`<button class="btn btn-primary" data-action="v3-join" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>立即卡位</button>`:''}
+      ${canJoin?`<button class="btn btn-primary" data-action="v3-join" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${t.availableCount===0?'加入備取':'立即卡位'}</button>`:''}
       ${canCancel?`<button class="btn btn-ghost" data-action="v3-cancel" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>取消報名</button>`:''}
       <button class="btn btn-ghost" data-action="reload-tournament-detail" data-code="${esc(code)}">重新整理狀態</button></div>`;
   }
@@ -23996,7 +23997,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
         }
         const result=await window.engagementService.registrationV3Operation({action:action==="v3-join"?"join":"cancel",code,...(action==="v3-cancel"?{expectedAttemptId:mine?.attemptId}:{})});
         if(result?.ok!==true)throw Error("registration-operation-unconfirmed");
-        showToast(result.status==="pending_review"?"卡位成功・待審核":"已取消報名");
+        showToast(result.status==="waitlist"?"已加入備取，遞補後待審核":result.status==="pending_review"?"卡位成功・待審核":"已取消報名");
         publicTournamentsCache=null;invalidateMyRegistrationsCache();tournamentDetailBusy=false;
         await loadTournamentDetail(code);
       }catch(e){tournamentDetailBusy=false;showToast(mapRegistrationError(e),true);await loadTournamentDetail(code);}

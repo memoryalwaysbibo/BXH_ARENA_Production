@@ -10,12 +10,16 @@ function fixture({capacity=1,version=3,count=2}={}){
  const ids=Array.from({length:count},(_,i)=>'player'+i);
  for(const uid of ids)data.set('users/'+uid,{active:true,realName:uid,phone:'private'});
  const snap=(path,store)=>({exists:store.has(path),data:()=>structuredClone(store.get(path))});
- const ref=path=>({path,collection:name=>ref(path+'/'+name),doc:name=>ref(path+'/'+name)});
+ const ref=path=>({path,collection:name=>ref(path+'/'+name),doc:name=>ref(path+'/'+name),
+  where(key,op,value){return {...this,filter:[key,op,value]};},orderBy(key){return {...this,sortKey:key};},limit(n){return {...this,max:n};}});
  let tail=Promise.resolve();
  const db={doc:ref,runTransaction(fn){
   const result=tail.then(async()=>{
    const draft=structuredClone(data);
-   const tx={getAll:async(...refs)=>refs.map(r=>snap(r.path,draft)),
+   const tx={getAll:async(...refs)=>refs.map(r=>snap(r.path,draft)),get:async q=>{
+    const docs=[...draft.entries()].filter(([path,v])=>path.startsWith(q.path+'/')&&v[q.filter[0]]===q.filter[2]).sort((a,b)=>a[1][q.sortKey]-b[1][q.sortKey]).slice(0,q.max).map(([path])=>snap(path,draft));
+    return {docs,size:docs.length};
+   },
     set:(r,v)=>draft.set(r.path,structuredClone(v)),
     create:(r,v)=>{assert(!draft.has(r.path));draft.set(r.path,structuredClone(v));}};
    const value=await fn(tx);data.clear();for(const [k,v] of draft)data.set(k,v);return value;
@@ -115,4 +119,36 @@ test('64 three-person teams fill 192 player slots without oversubscription',asyn
  assert.equal(f.data.get(f.ledger).occupiedCount,64);
  await f.call('manager','reject','reject-team','player0',results[0].value.attemptId);
  assert.equal((await submit('player64')).summary.occupiedCount,64);
+});
+
+test('waitlist FIFO promotion is atomic; promoted player still requires approval',async()=>{
+ const f=fixture({capacity:1,count:4});Object.assign(f.data.get(f.ledger),{waitlistCapacity:2,waitlistCount:0});
+ const [a,b,c]=await Promise.all(f.ids.slice(0,3).map(uid=>f.call(uid,'join','join-'+uid)));
+ assert.equal(a.status,'pending_review');assert.equal(b.status,'waitlist');assert.equal(c.status,'waitlist');
+ await assert.rejects(f.call('player3','join','join-full'),/full/);
+ await assert.rejects(f.call('manager','approve','approve-wait','player1',b.attemptId),/not-pending-review/);
+ await f.call('manager','reject','reject-first','player0',a.attemptId);
+ const held=uid=>f.data.get(f.base+'/registrationV3Holds/'+uid);
+ assert.equal(held('player1').status,'pending_review');assert.equal(held('player2').status,'waitlist');
+ assert.equal(held('player1').attemptId,b.attemptId);
+ assert.equal(f.data.has(f.base+'/registrations/player1'),false);
+ assert.equal(f.data.get(f.ledger).occupiedCount,1);assert.equal(f.data.get(f.ledger).waitlistCount,1);
+ await f.call('manager','approve','approve-next','player1',b.attemptId);
+ await f.call('player1','cancel','cancel-next','player1',b.attemptId);
+ assert.equal(held('player2').status,'pending_review');
+ assert.equal(f.data.get(f.ledger).confirmedCount,0);
+ assert.equal(f.data.get(f.ledger).waitlistCount,0);
+});
+test('cancel of waiting team frees only waiting capacity, not a held team slot',async()=>{
+ const f=fixture({capacity:1,count:3});Object.assign(f.data.get(f.ledger),{waitlistCapacity:1,waitlistCount:0});
+ Object.assign(f.data.get(f.base),{battleMode:'team',teamSize:3});
+ const submit=uid=>f.call(uid,'join','join-'+uid,uid,undefined,{teamName:uid,members:['A','B','C']});
+ const a=await submit('player0'),b=await submit('player1');
+ assert.equal(b.status,'waitlist');
+ await f.call('player1','cancel','cancel-wait','player1',b.attemptId);
+ assert.equal(f.data.get(f.ledger).occupiedCount,1);
+ const c=await submit('player2');assert.equal(c.status,'waitlist');
+ await f.call('manager','reject','reject-team','player0',a.attemptId);
+ await f.call('manager','approve','approve-promoted','player2',c.attemptId);
+ assert.equal(f.data.get(f.base+'/registrations/player2').teamMembers.length,3);
 });

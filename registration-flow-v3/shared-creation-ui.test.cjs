@@ -24,7 +24,8 @@ test('existing V3 backend contract is not silently weakened by shared form',()=>
  assert.equal(ctx.v3SharedDraftErrors({...valid,participantNameMode:'gameId'}).length,0);
  assert(ctx.v3SharedDraftErrors({...valid,participantNameMode:'gameId',ladderMode:'ranked',bronzeMatch:true}).length>0);
  assert(ctx.v3SharedDraftErrors({...valid,registrationCapacity:320}).length>0);
- assert(ctx.v3SharedDraftErrors({...valid,waitlistCapacity:8}).length>0);
+ assert.equal(ctx.v3SharedDraftErrors({...valid,waitlistCapacity:8}).length,0);
+ assert(ctx.v3SharedDraftErrors({...valid,waitlistCapacity:193}).length>0);
 });
 test('publishing a local V3 draft uses only V3 create and publish services',async()=>{
  const text=fragment('function v3SharedDraftErrors(m){','async function publishRegistrationConfig(){');

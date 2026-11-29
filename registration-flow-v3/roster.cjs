@@ -16,7 +16,7 @@ function project(room, publicRoom, rows, now) {
       rows.some(row=>(row.registrationKind==='team')!==team) ||
       (team&&rows.some(row=>!Array.isArray(row.teamMembers)||row.teamMembers.length!==state.meta.teamSize)) ||
       state.players.some(p => p.source !== 'online') || state.waitlistPlayers?.length ||
-      room.waitlistEnabled || room.registrationSelection || publicRoom.registrationSelection)
+      room.registrationSelection || publicRoom.registrationSelection)
     throw Error('registration-mode-not-supported');
   const players = projectRoster(state.players, rows, state.meta.checkinRequired === true);
   const teams=team?projectTeams(rows):[];
