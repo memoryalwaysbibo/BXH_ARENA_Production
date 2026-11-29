@@ -3,27 +3,28 @@
   "players": 4,
   "matches": [
     {
-      "matchId": "semi1",
+      "matchId": "match1",
       "scoreA": 5,
       "scoreB": 0
     },
     {
-      "matchId": "semi2",
+      "matchId": "match2",
       "scoreA": 5,
       "scoreB": 0
     },
     {
-      "matchId": "final",
+      "matchId": "match3",
       "scoreA": 5,
       "scoreB": 0
     }
   ],
   "registration": "V3 actual handlers",
   "checkin": "existing QR manual handler",
-  "drawAndStart": "controlled fixture",
+  "draw": "existing pairing generator with deterministic shuffle and UI callbacks omitted",
+  "start": "controlled fixture",
   "scoreAndAdvancement": "pinned enchantment service",
   "scope": "Firestore emulator; no production, real Auth/App Check, browser, or automatic archive settlement",
-  "testedCommit": "bd04ab8b4dacc9e1e4f2cc50570f80f691c94c5a",
+  "testedCommit": "c82cd53de6151456c15c639a9ff4453e990925d8",
   "enchantmentSourceCommit": "500df0ec7c1ab5b16bdce97ca49adf99abecb535",
   "qrSourceCommit": "825c5f6edd5e3aa734a2f057dbd7736eb89308e3",
   "emulatorVersion": "1.19.8",
