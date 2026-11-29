@@ -95,3 +95,10 @@
 - 最高管理員候選介面、逐筆差異預覽、必填原因、原操作重試、公私讀回驗證已接線；未確認操作阻擋新的抽籤。既有正在提交的抽籤必須先完成核對。
 - 新的獨立 `registrationPrestartRecoveryV1` 可封裝，不修改既有報名與計分 entrypoints。App Check、登入身分、交易內房間白名單與版本保護均保留；未啟用正式房間。
 - Firestore demo callable wrapper、客戶端單元測試、真 Chromium 管理介面及可重現 zip 載入測試均通過。正式規則、Auth/App Check、試點房與回滾驗收仍待確認。詳見 `BXH-6SW48P-recovery-integration.md`。
+
+## 第十三批：P0-08 正備取交換獨立後端接線
+- 新增 `registrationExchangeV1` 獨立 Callable；不替換原有 promoteSeatedRegistration、V3 或 S2 服務。直接重用既有 promotion 權限、QR transition 及 audit；服務端同一交易確認 server-only 房號/房間 ID、啟用與 writerGuardsVerified，App Check，預設無效。
+- UI 改走新 Callable，固定每房/帳號之待確認操作 ID；失去回應後即使名單已同步，仍可核對同一操作。讀回公私版本及身份一致才套用；不能同時建立另一筆交換。
+- Firestore demo Callable wrapper 6 項交換及 27 項既有 promotion（33/33）通過；涵蓋 160/154→160/155/5、同名、重送、競爭、未啟用與錯綁房間。Firebase CLI 本機更新設定權限使外層非零，實際測試腳本 exit 0。
+- 真 Chromium 候選 UI：兩階段確認、同名 ID、160/155/5、失去回應、名單更新後同 ID 重試、雙快照讀回通過。獨立 zip 連續兩份 byte 相同，SHA-256 `f0ffa9834b5433a367fd444de2dc84196952338c3edc59950d1c4646e2c574d9`，解壓載入僅匯出預期 callable。
+- 正式僅待審閱接線、現行 Rules/真實 Auth/App Check、試點及回滾；仍限定 legacy 官方線上個人房，V2/V3/PTN 所有權整合未完成。未部署或啟用正式房間。

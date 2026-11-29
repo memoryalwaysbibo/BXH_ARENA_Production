@@ -1,7 +1,7 @@
 name: Seated registration promotion
 on:
   pull_request:
-    paths: ['registration-promotion/**', 'tests/roster-recovery.test.cjs', 'tests/seated-roster-promotion.test.cjs', 'tests/roster-sync-race.test.cjs', 'modules/main-app/roster-recovery.js', 'modules/cloud/cloud-runtime.js', 'modules/main-app/core.js', '.github/workflows/registration-promotion.yml']
+    paths: ['registration-promotion/**', 'tests/roster-recovery.test.cjs', 'tests/seated-roster-promotion.test.cjs', 'tests/roster-exchange.browser.cjs', 'tests/roster-sync-race.test.cjs', 'modules/main-app/roster-recovery.js', 'modules/cloud/cloud-runtime.js', 'modules/main-app/core.js', '.github/workflows/registration-promotion.yml']
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,17 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: node --test tests/roster-recovery.test.cjs tests/seated-roster-promotion.test.cjs tests/roster-sync-race.test.cjs
-      - run: npm install --prefix /tmp/promotion-deps --no-save --ignore-scripts firebase-tools@14 firebase-admin@13.10.0 @firebase/rules-unit-testing@4.0.1 firebase@11.10.0
+      - run: npm install --prefix /tmp/promotion-deps --no-save --ignore-scripts firebase-tools@14 firebase-admin@13.10.0 firebase-functions@6.6.0 @firebase/rules-unit-testing@4.0.1 firebase@11.10.0 playwright@1.55.0
+      - name: Verify exchange source package and management interface
+        env:
+          NODE_PATH: /tmp/promotion-deps/node_modules
+          GCLOUD_PROJECT: demo-seated-promotion
+        run: |
+          python3 -B registration-promotion/tools/assemble-exchange.py "$RUNNER_TEMP/bxh-exchange-source"
+          unzip -q "$RUNNER_TEMP/bxh-exchange-source/function-source.zip" -d "$RUNNER_TEMP/bxh-exchange-source/unpacked"
+          node -e "const e=require(process.env.RUNNER_TEMP+'/bxh-exchange-source/unpacked/index.cjs');require('node:assert/strict').deepEqual(Object.keys(e),['registrationExchangeV1']);"
+          /tmp/promotion-deps/node_modules/.bin/playwright install --with-deps chromium
+          node tests/roster-exchange.browser.cjs
       - name: Verify atomic promotion transactions
         env:
           NODE_PATH: /tmp/promotion-deps/node_modules

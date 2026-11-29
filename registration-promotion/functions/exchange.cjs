@@ -8,7 +8,7 @@ const parse=x=>{try{return JSON.parse(x);}catch{fail('corrupt-state');}};
 const validId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 const safeRevision=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER;
 const publicPlayers=s=>s.players.map(p=>({id:p.id,name:p.name,checkedIn:p.checkedIn===true}));
-function createExchangeHandler(db,{authorized,qrTransition,clock=Date.now,timestamp=()=>clock(),auditTimestamp}){
+function createExchangeHandler(db,{authorized,qrTransition,clock=Date.now,timestamp=()=>clock(),auditTimestamp,enabled=async()=>false}){
  if(typeof authorized!=='function'||typeof qrTransition!=='function'||typeof auditTimestamp!=='function')throw Error('exchange-dependencies-required');
  return async req=>{
   const uid=req.auth?.uid,d=req.data||{};
@@ -22,6 +22,7 @@ function createExchangeHandler(db,{authorized,qrTransition,clock=Date.now,timest
    const t=ts.data(),p=ps.data(),user=us.data(),a=fs.data(),b=ns.data(),s=parse(t.data),mirror=parse(p.bracketView);
    if(!authorized(user,uid,t))fail('permission-denied');
    if(s.id!==d.roomId)fail('room-changed');
+   if(!await enabled(d.code,d.roomId,tx))fail('exchange-feature-unavailable');
    if([t,p].some(x=>x.eventAuthority!=='official'||x.registrationQueueVersion===2||x.registrationFlowVersion===3||x.onsiteWaitlistServerOwned||x.registrationSelection||x.createdByRole==='partner_organizer'||x.partnerOrganizationCode||x.partnerContractOrderCode||x.testMode||Object.hasOwn(x,'scoreStorage')||Object.hasOwn(x,'scoreBucketProjection')||x.systemClosed||x.eventCancelled||x.deletionStatus||x.tournamentPhase!=='waiting'||['completed','archived'].includes(x.archiveStatus))||t.refereeSeatsV1?.version!==1||s.meta?.battleMode==='team'||s.startedAt||['completed','archived'].includes(s.archiveStatus)||s.bracketSize||(s.matches||[]).length||s.rosterLocked||s.ladderPointsAwarded||s.meta?.eventCancelled||s.onsiteWaitlistServerOwned||s.entrySelection?.mode==='registration'||mirror.startedAt||mirror.bracketSize||(mirror.matches||[]).length||Object.values(s.courtAssignments||{}).some(c=>c.currentMatchId||c.nextMatchId||c.lockedAt||c.lockedBy))fail('exchange-route-not-supported');
    if(!Array.isArray(s.players)||!Array.isArray(s.waitlistPlayers)||!Array.isArray(mirror.players))fail('corrupt-state');
    const byRegistration=(rows,id)=>rows.filter(x=>x?.source==='online'&&x.registrationId===id);

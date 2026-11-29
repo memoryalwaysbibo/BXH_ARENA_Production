@@ -13933,10 +13933,38 @@ function peopleExchangePreview(snapshot,fromId,toId,checkIn){
   const checked=players.filter(p=>p.checkedIn===true).length+(checkIn?1:0);
   return {from:from[0],to:to[0],confirmed:players.length,waitlist:waitlist.length,checkedIn:checked,pending:players.length-checked};
 }
+function peopleExchangePendingKey(context){return 'bxh.rosterExchange.pending.'+JSON.stringify([context.uid,context.code,context.roomId]);}
+function peopleExchangePending(context){
+ try{const raw=sessionStorage.getItem(peopleExchangePendingKey(context));if(!raw)return null;const request=JSON.parse(raw);return request?.code===context.code&&request.roomId===context.roomId&&request.action==='exchange'&&request.operationId?request:null;}catch{return null;}
+}
+function peopleExchangePendingHtml(){
+ if(!window.BXH_ATOMIC_ROSTER_EXCHANGE_ROOMS?.includes(state.cloudCode)||!canManageRegistrationRoster())return '';
+ const context={uid:currentAuthUid(),code:state.cloudCode,roomId:state.id};
+ return peopleExchangePending(context)?'<div class="banner warn">正備取交換尚待確認。<button class="btn btn-primary btn-sm" data-action="people-exchange-retry" '+(peopleRosterBusy?'disabled':'')+'>核對原交換操作</button></div>':'';
+}
+async function peopleSubmitExchange(context,request){
+ if(!peoplePromotionContextCurrent(context)||peopleRosterBusy||!canManageRegistrationRoster())return;
+ peopleRosterBusy=true;render();
+ try{
+  const result=await window.engagementService.tournamentOperation('registrationExchangeV1',request);
+  if(!peoplePromotionContextCurrent(context))return;
+  if(result?.ok!==true||result.verified!==true)throw Error('exchange-unconfirmed');
+  const latest=await window.cloudSync.readBracketFromServer(context.code);
+  if(!peoplePromotionContextCurrent(context))return;
+  if(!peopleExchangeReadback(request,result,latest))throw Error('exchange-readback-failed');
+  await peopleApplyCloudRosterResult({...result,state:latest.data},'正備取交換及報到已確認');
+  try{sessionStorage.removeItem(peopleExchangePendingKey(context));}catch{}
+ }catch(e){if(peoplePromotionContextCurrent(context))showToast('交換結果待確認：'+String(e?.details?.reason||e?.message||'同步待確認')+'。請核對原交換操作，不建立另一筆。',true);}
+ finally{if(peoplePromotionContextCurrent(context)){peopleRosterBusy=false;render();}}
+}
+function peopleRetryExchange(){
+ const context={uid:currentAuthUid(),code:state.cloudCode,roomId:state.id},request=peopleExchangePending(context);
+ if(!request||!window.BXH_ATOMIC_ROSTER_EXCHANGE_ROOMS?.includes(context.code)||!canManageRegistrationRoster()||peopleRosterBusy)return;
+ openModal({type:'generic',title:'核對原正備取交換',message:'將沿用原操作識別碼並核對公私快照，不建立另一筆交換。',confirmLabel:'核對原操作',onConfirm:()=>{void peopleSubmitExchange(context,request);}});
+}
 function peopleExchangeAvailable(){
-  // The existing promotion endpoint has no exchange integration in production
-  // yet. Only a separately verified release may enable this room capability.
-  return window.BXH_ATOMIC_ROSTER_EXCHANGE_ROOMS?.includes(state.cloudCode)===true&&canManageRegistrationRoster()&&!peopleRosterMutationLocked()&&!peopleRegistrationSelectionManaged()&&!peopleOnsiteWaitlistManaged()&&!peopleRosterBusy&&state.meta?.eventAuthority==='official'&&state.meta?.checkinRequired===true&&state.qrCheckinManaged===true&&!!window.engagementService?.tournamentOperation;
+  // Independent exchange endpoint; only a verified release may enable room capability.
+  return window.BXH_ATOMIC_ROSTER_EXCHANGE_ROOMS?.includes(state.cloudCode)===true&&canManageRegistrationRoster()&&!peopleRosterMutationLocked()&&!peopleRegistrationSelectionManaged()&&!peopleOnsiteWaitlistManaged()&&!peopleRosterBusy&&state.meta?.eventAuthority==='official'&&state.meta?.checkinRequired===true&&state.qrCheckinManaged===true&&!!window.engagementService?.tournamentOperation&&!peopleExchangePending({uid:currentAuthUid(),code:state.cloudCode,roomId:state.id});
 }
 function peopleExchangeReadback(request,result,latest){
   const a=latest?.data,b=latest?.publicData;if(latest?.ok!==true||!a||!b||a.id!==request.roomId||a.startedAt||a.bracketSize||a.registrationRosterRevision!==result.registrationRosterRevision||b.registrationRosterRevision!==result.registrationRosterRevision||a.qrCheckinRevision!==request.expectedQrRevision+1||b.qrCheckinRevision!==a.qrCheckinRevision)return false;
@@ -13959,20 +13987,9 @@ function openPeopleExchange(fromRegistrationId){
     openModal({type:'generic',title:'確認原子交換',message:'移出：'+label(preview.from)+'\n遞補：'+label(preview.to)+'\n正取 '+preview.confirmed+'／備取 '+preview.waitlist+'／已報到 '+preview.checkedIn+'／待報到 '+preview.pending+'\n確認後以同一交易完成，不重新抽籤。',confirmLabel:'確認交換',onConfirm:async()=>{
       if(!current())return;
       const request={action:'exchange',code:context.code,roomId:context.roomId,fromRegistrationId,toRegistrationId,checkIn,expectedRosterRevision:context.expectedRosterRevision,expectedQrRevision:context.expectedQrRevision};
-      const key='bxh.rosterExchange.'+JSON.stringify([context.uid,request]);let operationId;
-      try{operationId=sessionStorage.getItem(key)||crypto.randomUUID();sessionStorage.setItem(key,operationId);}catch{showToast('無法保存操作識別碼，尚未送出',true);return;}
-      peopleRosterBusy=true;render();
-      try{
-        const result=await window.engagementService.tournamentOperation('promoteSeatedRegistration',{...request,operationId});
-        if(!peoplePromotionContextCurrent(context))return;
-        if(result?.ok!==true||result.verified!==true)throw Error('exchange-unconfirmed');
-        const latest=await window.cloudSync.readBracketFromServer(context.code);
-        if(!peoplePromotionContextCurrent(context))return;
-        if(!peopleExchangeReadback(request,result,latest))throw Error('exchange-readback-failed');
-        try{sessionStorage.removeItem(key);}catch{}
-        await peopleApplyCloudRosterResult({...result,state:latest.data},'正備取交換及報到已確認');
-      }catch(e){if(peoplePromotionContextCurrent(context))showToast('交換結果待確認，請同步名單核對；相同版本的重試沿用原操作識別碼。',true);}
-      finally{if(peoplePromotionContextCurrent(context)){peopleRosterBusy=false;render();}}
+      const key=peopleExchangePendingKey(context);
+      try{if(sessionStorage.getItem(key))throw Error('exchange-pending');request.operationId=crypto.randomUUID();sessionStorage.setItem(key,JSON.stringify(request));}catch{showToast('無法保存操作識別碼或已有待確認操作，尚未送出',true);return;}
+      await peopleSubmitExchange(context,request);
     }});
   }});
 }
@@ -14332,7 +14349,7 @@ function renderPeopleManagement(){
   const rosterTools=window.BXHRosterView?.controls({contextKey:(firebaseUser?.uid||"")+":"+(state.cloudCode||state.id||"local"),section:peopleRosterSection,enabled:peopleRosterSection!=="waitlist"||!peopleOnsiteWaitlistManaged()})||"";
   const waitlistShortcut=peopleOnsiteWaitlistAvailable()&&peopleRosterSection!=="waitlist"
     ?'<div class="panel"><div class="people-section-summary"><div><div class="panel-title">備取／現場抽籤</div><p class="hint">備取名單、抽選名額與加開名額，統一從這裡操作。</p></div><button class="btn btn-primary" data-action="people-section" data-section="waitlist">'+(state.onsiteWaitlistFinalized===true?'查看抽籤紀錄':'前往備取／抽籤')+'</button></div></div>':"";
-  return (peopleRosterSection==="bracket"?"":bracketCommitStatusHtml(true))+syncError+pendingBanner+(typeof adminRosterPendingHtml==='function'?adminRosterPendingHtml():'')+adminCheckinPendingHtml()+subnav+'<div class="btn-row" style="margin-bottom:10px"><button class="btn btn-ghost btn-sm" data-action="people-section" data-section="staff">工作人員與裁判設定</button></div>'+waitlistShortcut+(state.cloudCode&&needsCheckin&&canManageRegistrationRoster()?window.BXHQrCheckin?.button()||"":"")+'<div id="people-roster-view">'+rosterTools+(panels[peopleRosterSection]||confirmedPanel)+'</div>';
+  return (peopleRosterSection==="bracket"?"":bracketCommitStatusHtml(true))+syncError+pendingBanner+(typeof adminRosterPendingHtml==='function'?adminRosterPendingHtml():'')+adminCheckinPendingHtml()+(typeof peopleExchangePendingHtml==='function'?peopleExchangePendingHtml():'')+subnav+'<div class="btn-row" style="margin-bottom:10px"><button class="btn btn-ghost btn-sm" data-action="people-section" data-section="staff">工作人員與裁判設定</button></div>'+waitlistShortcut+(state.cloudCode&&needsCheckin&&canManageRegistrationRoster()?window.BXHQrCheckin?.button()||"":"")+'<div id="people-roster-view">'+rosterTools+(panels[peopleRosterSection]||confirmedPanel)+'</div>';
 }
 
 function renderBxhEventTemplateSettingsSection(readOnly){
@@ -17261,7 +17278,7 @@ async function staffRosterPromote(target){
       const request={code:context.code,...(registrationId?{registrationId}:{playerId}),expandBy:0};
       const queueRequest=registrationId?{action:'promote',...request}:{action:'promoteLocal',code:context.code,localId:playerId,expandBy:0};
       const queued=await window.engagementService.registrationManagementOperation?.(queueRequest,operationId);
-      const result=queued||await window.engagementService.tournamentOperation('promoteSeatedRegistration',{...request,operationId});
+      const result=queued||await window.engagementService.tournamentOperation('registrationExchangeV1',{...request,operationId});
       if(!current())return;
       if(result?.ok!==true||result.verified!==true)throw Error('promotion-unconfirmed');
       const fresh=await window.cloudSync.readStaffRegistrationRoster(context.code);
@@ -22924,6 +22941,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     if(peopleRosterSection!=="checked"||!canManageRegistrationRoster())return;
     const kind=target.getAttribute("data-kind");window.BXHRosterView?.downloadAttendance(state.meta.checkinRequired&&!state.startedAt?eligiblePlayers():state.players,!!state.meta.checkinRequired,kind,"BXH-"+String(state.cloudCode||state.id||"roster").replace(/[^A-Za-z0-9_-]/g,"")+"-attendance");return;
   }
+  if(action==="people-exchange-retry"){peopleRetryExchange();return;}
   if(action==="people-exchange"){openPeopleExchange(target.getAttribute("data-registration-id"));return;}
   if(action==="people-promote-waitlist"){
     if(peopleRosterMutationLocked()){showToast("已產生對戰表或賽事已開始，請先重設對戰表後再調整名單",true);return;}

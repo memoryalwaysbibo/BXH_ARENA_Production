@@ -8,10 +8,10 @@ function authorized(user,uid,room){
  if(['admin','super_admin'].includes(user.role))return true;
  return user.role==='staff'&&(!Object.hasOwn(room,'assignedStaffUids')||Array.isArray(room.assignedStaffUids)&&(room.assignedStaffUids.length===0||room.assignedStaffUids.includes(uid)));
 }
-function createPromotionHandler(db,{clock=Date.now,timestamp=()=>clock(),allowUnseatedOfficial=false,rejectV2OwnedRoom=false,exchangeCheckin=null,auditTimestamp}={}){return async req=>{
+function createPromotionHandler(db,{clock=Date.now,timestamp=()=>clock(),allowUnseatedOfficial=false,rejectV2OwnedRoom=false,exchangeCheckin=null,auditTimestamp,exchangeEnabled}={}){return async req=>{
  if(req.data?.action==='exchange'){
   if(typeof exchangeCheckin!=='function'||typeof auditTimestamp!=='function')fail('exchange-integration-required');
-  return require('./exchange.cjs').createExchangeHandler(db,{authorized,qrTransition:exchangeCheckin,clock,timestamp,auditTimestamp})(req);
+  return require('./exchange.cjs').createExchangeHandler(db,{authorized,qrTransition:exchangeCheckin,clock,timestamp,auditTimestamp,enabled:exchangeEnabled})(req);
  }
  const uid=req.auth?.uid,d=req.data||{};
  if(!uid)fail('unauthenticated');

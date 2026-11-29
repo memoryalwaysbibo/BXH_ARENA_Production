@@ -1,7 +1,9 @@
 'use strict';
 const {test,before,after}=require('node:test'),assert=require('node:assert/strict');
 const {initializeApp,deleteApp}=require('firebase-admin/app'),{getFirestore,FieldValue,Timestamp}=require('firebase-admin/firestore');
-const {createPromotionHandler}=require('./functions/service.cjs'),{transition}=require('../qr-checkin/backend/core.cjs');
+const {createPromotionHandler}=require('./functions/service.cjs');
+const {createExchangeBinding}=require('./functions/exchange-binding.cjs');
+const {onCall,HttpsError}=require('firebase-functions/v2/https');
 if(process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8091'||process.env.GCLOUD_PROJECT!=='demo-seated-promotion')throw Error('Dedicated local emulator required');
 let app,db,n=0;
 before(()=>{app=initializeApp({projectId:'demo-seated-promotion'},'exchange-regression');db=getFirestore(app);});
@@ -15,10 +17,12 @@ async function fixture(){
  const seats={version:1,revision:7,courts:{1:{main:{uid:'ref'},backup1:{uid:'backup1'},backup2:{uid:'backup2'}}}};
  const batch=db.batch();batch.set(tr,{...common,refereeSeatsV1:seats,courtLifecycleEpoch:1,courtLifecycleWriteSeq:9,data:JSON.stringify(state),qrCheckin:{enabled:true,session:'synthetic'}});batch.set(pr,{...common,bracketView:JSON.stringify({meta:{name:'Public'},players:players.map(x=>({id:x.id,name:x.name,checkedIn:x.checkedIn})),matches:[],registrationRosterRevision:5})});
  for(const p of players)batch.set(tr.collection('registrations').doc(p.registrationId),{uid:p.registrationUid,status:'confirmed',displayName:p.name});batch.set(to,{status:'waitlist',waitRank:1,uid:'reserve'});batch.set(db.doc('users/'+actor),{active:true,role:'staff',realName:'Fixture Staff'});batch.set(db.doc('systemConfig/qrCheckin'),{enabled:true,writerGuardsVerified:true,roomCodes:[code]});await batch.commit();
- const handler=createPromotionHandler(db,{clock:()=>1000,timestamp:()=>FieldValue.serverTimestamp(),exchangeCheckin:transition,auditTimestamp:now=>Timestamp.fromMillis(now)});
+ const gate=db.doc('systemSettings/registrationExchangeV1');
+ await gate.set({enabled:true,writerGuardsVerified:true,rooms:{[code]:code}});
+ const handler=createExchangeBinding({db,FieldValue,Timestamp,onCall,HttpsError,clock:()=>1000});
  const request={auth:{uid:actor},data:{code,roomId:code,action:'exchange',fromRegistrationId:'r154',toRegistrationId:'reserve',checkIn:true,expectedRosterRevision:5,expectedQrRevision:3,operationId:'exchange-operation-123'}};
- const run=patch=>handler({...request,data:{...request.data,...patch}});const snapshot=async()=>Promise.all([tr,pr,from,to].map(async r=>(await r.get()).data()));
- return {tr,pr,from,to,actor,run,request,snapshot,seats};
+ const run=patch=>handler.run({...request,data:{...request.data,...patch}});const snapshot=async()=>Promise.all([tr,pr,from,to].map(async r=>(await r.get()).data()));
+ return {tr,pr,from,to,actor,run,request,snapshot,seats,gate};
 }
 test('160/154 → atomic 160/155 exchange, same-name identity, existing attendance receipt and idempotence',async()=>{
  const h=await fixture(),out=await h.run(),[t,p,a,b]=await h.snapshot(),s=JSON.parse(t.data),m=JSON.parse(p.bracketView);
@@ -45,4 +49,13 @@ test('stale room, revoked role or QR feature rejects the whole exchange',async()
  const h=await fixture(),before=await h.snapshot();await assert.rejects(h.run({roomId:'other'}),/room-changed/);assert.deepEqual(await h.snapshot(),before);
  await db.doc('systemConfig/qrCheckin').update({enabled:false});await assert.rejects(h.run(),/feature-unavailable/);assert.deepEqual(await h.snapshot(),before);
  await db.doc('users/'+h.actor).update({active:false});await assert.rejects(h.run(),/permission-denied/);assert.deepEqual(await h.snapshot(),before);
+});
+
+test('independent endpoint denies missing, disabled and mismatched room configuration without writes',async()=>{
+ const h=await fixture(),before=await h.snapshot();
+ await h.gate.delete();await assert.rejects(h.run(),/exchange-feature-unavailable/);
+ await h.gate.set({enabled:true,writerGuardsVerified:true,rooms:{[h.request.data.code]:'different'}});
+ await assert.rejects(h.run(),/exchange-feature-unavailable/);assert.deepEqual(await h.snapshot(),before);
+ const closed=createExchangeBinding({db,FieldValue,Timestamp,onCall,HttpsError,stagedOnly:true});
+ await assert.rejects(closed.run(h.request),/exchange-feature-unavailable/);assert.deepEqual(await h.snapshot(),before);
 });
