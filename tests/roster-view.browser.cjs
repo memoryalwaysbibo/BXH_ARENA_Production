@@ -8,12 +8,14 @@ const {chromium}=require(runtime?runtime+'/playwright':'playwright');
  const start=core.indexOf('function renderPeopleManagement(){'),end=core.indexOf('\nfunction renderBxhEventTemplateSettingsSection',start);
  assert.ok(start>=0&&end>start);const renderPeople=core.slice(start,end);
  const attendanceHelpers=['eligiblePlayers','canOfferAdminCheckin','adminCheckinButtonHtml','adminCheckinPendingHtml'].map(name=>{const a=core.indexOf('function '+name+'('),b=core.indexOf('\n}',a);assert(a>0&&b>a);return core.slice(a,b+2);}).join('\n');
+ const exportStart=core.indexOf('  if(action==="attendance-export"){'),exportEnd=core.indexOf('\n  }',exportStart)+4;assert(exportStart>0&&exportEnd>exportStart);const exportAction=core.slice(exportStart,exportEnd);
  const module=fs.readFileSync(__dirname+'/../modules/main-app/roster-view.js','utf8');
  const page=await browser.newPage({viewport:{width:390,height:844}});
  await page.setContent('<!doctype html><meta charset="utf-8"><style>input,select{max-width:100%;box-sizing:border-box}.people-col-source{display:none}table{width:100%}</style><div id="app"></div>');
+ await page.addStyleTag({content:fs.readFileSync(__dirname+'/../modules/mobile-overrides/styles.css','utf8')});
  await page.addScriptTag({content:module});
  await page.addScriptTag({content:`
- window.state={id:'local',cloudCode:'BXH-TEST12',meta:{checkinRequired:true,registrationCapacity:160},players:[{id:'xie',name:'謝一',checkedIn:false},{id:'wang',name:'王一',checkedIn:false},{id:'chen',name:'陳一',checkedIn:true}]};
+ window.state={id:'local',cloudCode:'BXH-TEST12',meta:{checkinRequired:true,registrationCapacity:160},players:[{id:'xie',name:'謝一',checkedIn:false},{id:'wang',name:'王一',checkedIn:false},{id:'chen',name:'陳一',playerNo:'A-003',gameId:'GAME-CHEN',checkedIn:true}]};
  let firebaseUser={uid:'manager'},peopleRosterSection='pending',peopleRosterBusy=false,adminRosterCode='BXH-TEST12',adminRegistrationsError='',adminRegistrationsCache=[],adminRegistrationsLoading=false;
  const onlineRows=[{registrationId:'online-wait',displayName:'謝候補'}],localRows=[{id:'local-wait',name:'王候補',source:'manual'}];
  function bracketCommitStatusHtml(){return '';}function bracketDrawButtonHtml(){return '';}function bracketCommitBlocked(){return false;}
@@ -25,14 +27,23 @@ const {chromium}=require(runtime?runtime+'/playwright':'playwright');
  const BATTLE_MODE_LABELS={},FORMAT_LABELS={};
  ${attendanceHelpers}\n ${renderPeople}
  function renderPreservingScroll(){document.querySelector('#app').innerHTML=renderPeopleManagement();}
+ document.addEventListener('click',e=>{const target=e.target.closest('[data-action]');const action=target?.dataset.action;
+ ${exportAction}});
  renderPreservingScroll();
  `});
  const names=()=>page.locator('tbody tr:visible .people-col-name').allTextContents();
  assert.deepEqual((await names()).map(s=>s.trim()),['謝一','王一']);
  const original=await page.evaluate(()=>JSON.stringify(state));
+ assert.deepEqual(await page.locator('.people-subnav button').evaluateAll(nodes=>nodes.map(n=>n.dataset.section)),['confirmed','pending','checked','waitlist','tools','bracket']);
+ assert.equal(await page.locator('.people-subnav').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),3);
+ await page.setViewportSize({width:1200,height:900});assert.equal(await page.locator('.people-subnav').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),3);await page.setViewportSize({width:390,height:844});
  await page.evaluate(()=>{peopleRosterSection='checked';renderPreservingScroll();});
  assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
  assert.deepEqual(await page.evaluate(()=>eligiblePlayers().map(p=>p.id)),['chen']);
+ await page.getByLabel('姓名／編號／遊戲ID 搜尋',{exact:true}).fill('GAME-CHEN');assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
+ await page.getByLabel('姓名／編號／遊戲ID 搜尋',{exact:true}).fill('A-003');assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
+ await page.getByRole('button',{name:'清除搜尋',exact:true}).click();
+ for(const [label,extension] of [['匯出 CSV','csv'],['匯出 Excel','xlsx']]){const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:label,exact:true}).click()]);assert(download.suggestedFilename().endsWith('.'+extension));const data=fs.readFileSync(await download.path());assert(extension==='csv'?data.toString().includes('GAME-CHEN')&&!data.toString().includes('謝一'):data.subarray(0,2).toString()==='PK');}
  await page.evaluate(()=>{peopleRosterSection='pending';renderPreservingScroll();});
  await page.getByLabel('名單排序',{exact:true}).selectOption('stroke');
  assert.deepEqual((await names()).map(s=>s.trim()),['王一','謝一']);
