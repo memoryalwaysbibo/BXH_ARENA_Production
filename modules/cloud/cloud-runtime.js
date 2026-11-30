@@ -1648,12 +1648,27 @@
     restoreRegistrationFeedback(){getPlayerRegistrationFeedback()?.restore();},
     hasPendingRegistrationCancellation(code){return getPlayerRegistrationFeedback()?.cancellationPending(code)===true;},
 
-    async cancelRegistrationAsPlayer(code){
+    async cancelRegistrationAsPlayer(code,expectedAttemptId){
       const uid = (authReady && authHandle && authHandle.currentUser) ? authHandle.currentUser.uid : null;
       if(!uid) throw { code: "auth-required" };
       const feedback=getPlayerRegistrationFeedback();
       if(feedback?.cancellationPending(code)){void feedback.recheck(code);throw Error('registration-cancellation-pending');}
       const selectionDoc=await fx.getDoc(fx.doc(dbHandle,"publicTournaments",code));
+      if(selectionDoc.exists()&&selectionDoc.data().registrationFlowVersion===3){
+        if(authHandle?.currentUser?.uid!==uid)throw Error('auth-required');
+        // A card's attempt ID identifies the exact signup being cancelled.
+        // Older membership cards may omit it; read only this player's hold.
+        let attemptId=expectedAttemptId;
+        if(!attemptId){
+          const mine=await registrationV3Operation({action:'mine',code});
+          if(mine?.ok!==true||!mine.hold?.attemptId||!['pending_review','confirmed','waitlist'].includes(mine.hold.status))throw Error('not-active-registration');
+          attemptId=mine.hold.attemptId;
+        }
+        if(authHandle?.currentUser?.uid!==uid)throw Error('auth-required');
+        const result=await registrationV3Operation({action:'cancel',code,expectedAttemptId:attemptId});
+        if(result?.ok!==true||result.status!=='cancelled')throw Error('registration-operation-unconfirmed');
+        return {...result,v3Cancellation:true};
+      }
       if(selectionDoc.exists()&&selectionDoc.data().registrationSelection)return window.engagementService.lotteryRegistration({code,action:'cancel'});
       const mine=await window.engagementService.familyRegistration({action:'mine',code});
       if(!mine?.ok)throw Error('unavailable');
@@ -2829,6 +2844,7 @@
         const view=Object.assign({code},d,{parsedData});
         return {
           systemClosed:d.systemClosed===true, eventCancelled:d.eventCancelled===true, registrationSelection:d.registrationSelection||null,
+          ...(d.registrationFlowVersion===3?{registrationFlowVersion:3,cancellationDeadline:d.cancellationDeadline}:{}),
           name: d.name||"", date: d.eventDate||"", startAt: d.startAt||"",
           location: d.location||"", battleMode:(d.battleMode||(parsedData&&parsedData.meta&&parsedData.meta.battleMode))==="team"?"team":"individual",
           teamSize:Math.max(3,Number(d.teamSize||(parsedData&&parsedData.meta&&parsedData.meta.teamSize))||3),
@@ -3894,6 +3910,19 @@ if(testerSession){
             for(const key of ['createdBy','createdByName','ownerUid','createdByRole','eventAuthority','visibility','hostName',
               'assignedStaffUids','refereeStationAssignments','refereeStationNames','refereeStationUids','refereeStationRestrictionEnabled'])delete privatePayload[key];
             for(const key of ['ownerUid','eventAuthority','visibility','hostName'])delete publicPayload[key];
+            // Drawing matches does not edit the event's descriptive settings.
+            // Keep the authoritative metadata in the state projection and leave
+            // the existing root fields untouched, including absent legacy fields.
+            const canonical=typeof fencedDoc.data==="string"?JSON.parse(fencedDoc.data):fencedDoc.data;
+            const canonicalMeta=canonical?.meta||{};
+            for(const [root,meta] of [['name','name'],['eventDate','date'],['checkInAt','checkin'],
+              ['startAt','startTime'],['location','location'],['fee','registrationFee'],
+              ['publishedAt','publishedAt'],['eventDescription','eventDescription'],['registrationNotes','registrationNotes']]){
+              delete privatePayload[root];delete publicPayload[root];
+              if(Object.prototype.hasOwnProperty.call(canonicalMeta,meta))data.meta[meta]=canonicalMeta[meta];
+              else delete data.meta[meta];
+            }
+            delete privatePayload.timezone;delete publicPayload.timezone;
           }
           const onsiteFence=advanceOnsiteWriteFence(snap.exists()?snap.data():{},data,onsiteInputRevision,qrInputRevision);
           Object.assign(privatePayload,onsiteFence,courtLifecycleWritePatch(snap.exists()?snap.data():{},data));

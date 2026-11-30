@@ -1,18 +1,29 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const runtime=process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES;
-const {chromium}=require(runtime?runtime+'/playwright':'playwright');
+const playwright=require(runtime?runtime+'/playwright':'playwright');
+const engine=process.env.ROSTER_BROWSER||'chromium';
+assert(['chromium','webkit'].includes(engine));
 (async()=>{
- const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
+ const browser=await playwright[engine].launch({headless:true,...(engine==='chromium'?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']}: {})});
  const core=fs.readFileSync(process.env.ROSTER_CORE_PATH||__dirname+'/../modules/main-app/core.js','utf8');
  const start=core.indexOf('function renderPeopleManagement(){'),end=core.indexOf('\nfunction renderBxhEventTemplateSettingsSection',start);
  assert.ok(start>=0&&end>start);const renderPeople=core.slice(start,end);
  const attendanceHelpers=['eligiblePlayers','canOfferAdminCheckin','adminCheckinButtonHtml','adminCheckinPendingHtml'].map(name=>{const a=core.indexOf('function '+name+'('),b=core.indexOf('\n}',a);assert(a>0&&b>a);return core.slice(a,b+2);}).join('\n');
  const exportStart=core.indexOf('  if(action==="attendance-export"){'),exportEnd=core.indexOf('\n  }',exportStart)+4;assert(exportStart>0&&exportEnd>exportStart);const exportAction=core.slice(exportStart,exportEnd);
  const module=fs.readFileSync(__dirname+'/../modules/main-app/roster-view.js','utf8');
- const page=await browser.newPage({viewport:{width:390,height:844}});
- await page.setContent('<!doctype html><meta charset="utf-8"><style>input,select{max-width:100%;box-sizing:border-box}.people-col-source{display:none}table{width:100%}</style><div id="app"></div>');
- await page.addStyleTag({content:fs.readFileSync(__dirname+'/../modules/mobile-overrides/styles.css','utf8')});
+ const page=await browser.newPage({...(engine==='webkit'?playwright.devices['iPhone 15 Pro Max']:{}),viewport:{width:390,height:844}});
+ await page.setContent('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div>');
+ // Load the real stylesheet cascade in production HTML order, not a reduced
+ // fixture that could conceal an iPhone/Safari-specific override.
+ const path=require('node:path'),root=path.resolve(__dirname,'..');
+ const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
+ for(const match of index.matchAll(/<link\b[^>]*>/g)){
+  if(!/rel="stylesheet"/.test(match[0]))continue;
+  const href=match[0].match(/href="([^"?#]+)(?:[?#][^"]*)?"/);
+  if(!href||/^https?:|^\/\//.test(href[1]))continue;
+  const file=path.join(root,href[1]);if(fs.existsSync(file))await page.addStyleTag({content:fs.readFileSync(file,'utf8')});
+ }
  await page.addScriptTag({content:module});
  await page.addScriptTag({content:`
  window.state={id:'local',cloudCode:'BXH-TEST12',meta:{checkinRequired:true,registrationCapacity:160},players:[{id:'xie',name:'謝一',checkedIn:false},{id:'wang',name:'王一',checkedIn:false},{id:'chen',name:'陳一',playerNo:'A-003',gameId:'GAME-CHEN',checkedIn:true}]};
@@ -31,7 +42,7 @@ const {chromium}=require(runtime?runtime+'/playwright':'playwright');
  ${exportAction}});
  renderPreservingScroll();
  `});
- const names=()=>page.locator('tbody tr:visible .people-col-name').allTextContents();
+ const names=()=>page.locator('tbody tr:visible .people-col-name').evaluateAll(nodes=>nodes.map(n=>(n.querySelector('.people-attendance-name')||n).textContent));
  assert.deepEqual((await names()).map(s=>s.trim()),['謝一','王一']);
  const original=await page.evaluate(()=>JSON.stringify(state));
  assert.deepEqual(await page.locator('.people-subnav button').evaluateAll(nodes=>nodes.map(n=>n.dataset.section)),['confirmed','pending','checked','waitlist','tools','bracket']);
@@ -40,6 +51,31 @@ const {chromium}=require(runtime?runtime+'/playwright':'playwright');
  await page.evaluate(()=>{peopleRosterSection='checked';renderPreservingScroll();});
  assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
  assert.deepEqual(await page.evaluate(()=>eligiblePlayers().map(p=>p.id)),['chen']);
+ // The attendance table has extra ID columns on desktop; on narrow screens
+ // the status and more menu must still occupy the same four-column grid.
+ for(const width of [320,375,390,430,760]){
+  await page.setViewportSize({width,height:width===430?932:844});
+  const row=page.locator('tbody tr:visible').first();
+  const status=row.locator('.people-checkin-toggle'),more=row.locator('summary');
+  assert.equal(await row.locator('.people-attendance-desktop-meta:visible').count(),0);
+  assert.match(await row.locator('.people-attendance-mobile-meta').innerText(),/A-003.*GAME-CHEN/);
+  const a=await status.boundingBox(),b=await more.boundingBox();
+  assert(a&&b&&a.x+a.width<=b.x+1&&Math.abs(a.y-b.y)<12,`status and menu must not overlap at ${width}px`);
+  await more.click();
+  const box=await row.locator('.people-more-popover').boundingBox();
+  assert(box&&box.x>=0&&box.x+box.width<=width+1,`popover must fit at ${width}px`);
+  await more.click();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+ }
+ await page.setViewportSize({width:1200,height:900});
+ assert.equal(await page.locator('.people-attendance-desktop-meta:visible').count(),2);
+ assert.equal(await page.locator('.people-attendance-mobile-meta:visible').count(),0);
+ await page.setViewportSize({width:430,height:932});
+ await page.evaluate(()=>{const p=state.players.find(x=>x.id==='chen');delete p.playerNo;delete p.gameId;renderPreservingScroll();});
+ assert.equal(await page.locator('.people-attendance-mobile-meta').count(),0);
+ assert(!await page.locator('tbody tr:visible').first().innerText().then(t=>t.includes('未記錄')));
+ await page.evaluate(original=>{state.players=JSON.parse(original).players;renderPreservingScroll();},original);
+
  await page.getByLabel('姓名／編號／遊戲ID 搜尋',{exact:true}).fill('GAME-CHEN');assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
  await page.getByLabel('姓名／編號／遊戲ID 搜尋',{exact:true}).fill('A-003');assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
  await page.getByRole('button',{name:'清除搜尋',exact:true}).click();
@@ -68,6 +104,6 @@ const {chromium}=require(runtime?runtime+'/playwright':'playwright');
  assert.equal(await page.getByLabel('姓名搜尋',{exact:true}).inputValue(),'');assert.equal(await page.getByLabel('名單排序',{exact:true}).inputValue(),'original');
  assert.equal(await page.evaluate(()=>{const copy=JSON.parse(JSON.stringify(state));copy.cloudCode='BXH-TEST12';return JSON.stringify(copy)}),original);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
- await browser.close();console.log('PASS actual personnel renderer: pending, confirmed, mixed waitlist, IDs/ranks, search, reset and mobile width');
+ await browser.close();console.log('PASS '+engine+' actual personnel renderer: pending, confirmed, mixed waitlist, IDs/ranks, search, reset and mobile width');
 })().catch(e=>{console.error(e);process.exit(1)});
 

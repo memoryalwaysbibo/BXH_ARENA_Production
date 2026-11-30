@@ -62,7 +62,11 @@
       'ambiguous-player':'帳號對應多位選手，請洽工作人員人工報到。',
       'qr-expired':'報到 QR 已過期，請重新掃描現場 QR。',
       'invalid-qr':'報到 QR 無效，請重新掃描現場 QR。',
-      'checkin-closed':'目前未開放報到，請洽現場工作人員。',
+      'checkin-closed':'目前未開放報到，請確認賽事尚未開賽且已啟用報到。',
+      'roster-readback-failed':'正式名單尚未確認同步，請先重新同步名單再開啟 QR。',
+      'registration-operation-unconfirmed':'正式名單同步尚未確認，請稍後重試。',
+      'checkin-state-stale':'報到資料已變更，請重新整理後再開啟。',
+      'deadline-exceeded':'雲端報到服務回應逾時，請更新紀錄確認目前狀態。',
       'feature-unavailable':'本場 QR 報到尚未啟用。',
       'onsite-integration-required':'本場使用現場抽籤，請由工作人員人工報到。',
       'permission-denied':'您沒有本場報到管理權限。'
@@ -100,22 +104,24 @@
   async function refresh(loadHistory=true){
     const k=key(),code=ctx.state().cloudCode;
     const s=await call({action:'status',code});
-    const history=loadHistory?await call({action:'history',code}):null;
     if(!modal||key()!==k)return;
-    settings=s;if(history)rows=history.records||[];
+    if(s?.ok===false||typeof s?.enabled!=='boolean'||(s.enabled&&!s.token))throw Error('checkin-unavailable');
+    settings=s;message='';
     ctx.render();
     setTimeout(()=>{if(modal&&key()===k&&settings===s)drawDisplays();},0);
     clearTimeout(timer);
     timer=setTimeout(()=>{if(modal&&key()===k)refresh(false).catch(e=>{settings=null;message=errorText(e);ctx.render();});},45000);
+    // A slow or failed audit read must not hide a successfully enabled QR.
+    if(loadHistory){try{const history=await call({action:'history',code});if(modal&&key()===k){rows=history.records||[];ctx.render();}}catch(e){if(modal&&key()===k){message='報到狀態已讀取，但異動紀錄尚未確認。';ctx.render();}}}
   }
   async function open(){
     modal=true;settings=null;rows=[];message='正在讀取報到資料…';ctx.render();
-    try{await refresh();message='';}catch(e){message=errorText(e);}
+    try{await refresh();}catch(e){message=errorText(e);}
     ctx.render();
   }
   async function configure(enabled){
-    const k=key();busy=true;ctx.render();
-    try{await call({action:'configure',code:ctx.state().cloudCode,enabled});if(key()!==k)return;await refresh();message='';}
+    const k=key();if(busy||!settings)return;busy=true;message=enabled?'正在確認正式名單並開啟報到…':'正在停止報到…';ctx.render();
+    try{if(enabled&&ctx.prepareRoster)await ctx.prepareRoster();if(key()!==k||!modal)return;message=enabled?'正在開啟 QR 報到，請稍候…':'正在停止報到…';ctx.render();const result=await call({action:'configure',code:ctx.state().cloudCode,enabled});if(key()!==k||!modal)return;if(result?.ok===false)throw Error('checkin-unavailable');await refresh(false);if(settings?.enabled!==enabled)throw Error('checkin-state-stale');}
     catch(e){if(key()===k)message=errorText(e);}
     finally{busy=false;ctx.render();}
   }

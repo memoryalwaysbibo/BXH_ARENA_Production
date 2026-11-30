@@ -114,6 +114,22 @@ async function privateOptionalStartCase(){
  assert.equal((await call(player,'join',{operationId:'join-'+suffix})).status,'pending_review');
  return {caseName:'ranked-private-optional-start',ok:true,checks:['create','publish-private','private-admission-denied','owner-visibility','public-admission'],scope:'Firestore emulator; direct API factories'};
 }
+async function scheduleRepublishCase(){
+ const suffix=randomBytes(5).toString('hex'),admin='admin-'+suffix,a='a-'+suffix,b='b-'+suffix;let now=Date.now();
+ const eventDate=new Date(now+86400000).toISOString().slice(0,10),batch=db.batch();batch.set(db.doc('users/'+admin),{active:true,role:'super_admin'});
+ for(const uid of [a,b])batch.set(db.doc('users/'+uid),{active:true,role:'player',realName:uid,phone:'000',profileCompleted:true});await batch.commit();
+ const created=await createRoomHandler({db,clock:()=>now})({auth:{uid:admin},app:{},data:{name:'Synthetic schedule update',location:'Emulator',capacity:2,stations:1,eventDate,startAt:'13:00',registrationOpenAt:now-1000,registrationCloseAt:now+60000,cancellationDeadline:now+10860000,operationId:'create-'+suffix}});
+ const code=created.code,room=db.doc('tournaments/'+code),pub=db.doc('publicTournaments/'+code),ledger=room.collection('registrationV3State').doc('ledger'),api=createApi({db,clock:()=>now});
+ const call=(uid,action,extra={})=>api({auth:{uid},app:{},data:{code,action,...extra}});
+ await call(admin,'publishRoom');const initial=await call(a,'join',{operationId:'join-a-'+suffix});await call(admin,'approve',{registrationId:a,expectedAttemptId:initial.attemptId,operationId:'approve-a-'+suffix});await createSummarySync({db,clock:()=>now})(code);
+ const before=(await ledger.get()).data();now+=120000;await assert.rejects(call(b,'join',{operationId:'join-b-'+suffix}),/permission-denied/);
+ const next={eventDate,startAt:'20:00',checkin:'19:00',registrationOpenAt:now-180000,registrationCloseAt:now+3600000};
+ await assert.rejects(call(b,'updateSchedule',next),/permission-denied/);
+ assert.equal((await call(admin,'updateSchedule',next)).registrationStatus,'open');
+ for(const [ref,key] of [[room,'data'],[pub,'bracketView']]){const d=(await ref.get()).data(),r=JSON.parse(d[key]);assert.equal(d.registrationCloseAt,next.registrationCloseAt);assert.equal(r.meta.registrationCloseAt,next.registrationCloseAt);assert.equal(r.meta.startTime,'20:00');assert.equal(r.players.length,1);}
+ assert.deepEqual((await ledger.get()).data(),before);assert.equal((await call(b,'join',{operationId:'join-b-'+suffix})).status,'pending_review');
+ return {caseName:'reopen-after-cutoff',ok:true,checks:['closed-admission','atomic-schedule-update','preserve-confirmed-and-ledger','reopened-admission']};
+}
 async function main(){
  const cases=[
   ['legacy-default',{}],
@@ -125,7 +141,7 @@ async function main(){
  ];
  const results=[];
  for(const [name,settings] of cases)results.push(await runCase(settings,name));
- results.push(await waitlistCase(false),await waitlistCase(true),await privateOptionalStartCase());
+ results.push(await waitlistCase(false),await waitlistCase(true),await privateOptionalStartCase(),await scheduleRepublishCase());
  console.log(JSON.stringify({ok:true,results},null,2));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.terminate());
