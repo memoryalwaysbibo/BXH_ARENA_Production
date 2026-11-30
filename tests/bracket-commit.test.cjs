@@ -585,3 +585,12 @@ test('bracket status renders an explicit authorization explanation in both manag
   }
  }
 });
+
+test('draw diagnostics and write fixes share a fresh browser asset version',()=>{
+ const index=fs.readFileSync('index.html','utf8');
+ for(const asset of ['modules/main-app/bracket-commit.js','modules/main-app/core.js','modules/cloud/cloud-runtime.js']){
+  const sources=[...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map(m=>new URL(m[1],'https://fixture.invalid/')).filter(u=>u.pathname===`/${asset}`);
+  assert.equal(sources.length,1,asset);
+  assert.equal(sources[0].searchParams.get('draw-permission'),'20261130.1',asset);
+ }
+});
