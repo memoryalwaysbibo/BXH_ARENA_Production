@@ -22447,14 +22447,17 @@ function bindDynamicInputs(){
       reader.onload = async ()=>{
         try{
           let data = JSON.parse(reader.result);
-          if(data.type==='bxh-single-elimination-start-preview-v1'||data.type==='challonge-reviewed-slots-v1'){
+          if(data.type==='bxh-single-elimination-start-preview-v1'||data.type==='challonge-reviewed-slots-v1'||data.type==='challonge-reviewed-export-v1'){
             if(userProfile?.role!=='super_admin'||!currentAuthUid()||!state.cloudCode||!window.BXHExternalBracketImport)throw Error('external-import-admin-required');
             const roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
+            let exportReview=null;
+            if(data.type==='challonge-reviewed-export-v1'){exportReview=window.BXHExternalBracketImport.fromChallongeExport(data,state);data=exportReview.plan;}
             if(data.type==='challonge-reviewed-slots-v1')data=window.BXHExternalBracketImport.fromChallongeSlots(data,state);
             const placement=window.BXHExternalBracketImport.validatePlan(data,state);
             const controller=bracketCommitController();
             if(!controller||controller.server||controller.blocked())throw Error('external-import-requires-compatible-commit');
-            openModal({type:'generic',title:'確認匯入指定對戰表',message:'將以檔案指定配對替換未開賽對戰表，參賽 '+placement.participants+' 人；不修改報到、不開賽、不匯入比分。',danger:true,confirmLabel:'提交指定配對',onConfirm:()=>{
+            const reviewHtml=exportReview?'<details><summary>外部賽果唯讀核對（'+exportReview.completedCount+' 場已完成）</summary><p>原始比分文字尚未轉換為 ARENA 計分規則；不匯入任何賽果。</p><div style="max-height:260px;overflow:auto"><table style="width:100%;text-align:left"><thead><tr><th>外部場次／輪次</th><th>選手 ID</th><th>勝方 ID／原比分</th></tr></thead><tbody>'+exportReview.results.map(m=>'<tr><td>'+esc(m.externalMatchId)+'／'+esc(m.round)+'</td><td>'+esc(m.player1Id??'待定')+'／'+esc(m.player2Id??'待定')+'</td><td>'+esc(m.winnerId??'待定')+'／'+esc(m.originalScores??'未記錄')+'</td></tr>').join('')+'</tbody></table></div></details>':'';
+            openModal({type:'generic',title:'確認匯入指定對戰表',messageIsHtml:true,message:'<p>將以檔案指定配對替換未開賽對戰表，參賽 '+esc(placement.participants)+' 人；不修改報到、不開賽、不匯入比分。</p>'+reviewHtml,danger:true,confirmLabel:'提交指定配對',onConfirm:()=>{
               if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||userProfile?.role!=='super_admin')return;
               try{window.BXHExternalBracketImport.validatePlan(data,state);void controller.begin({externalBracketPlan:data});}
               catch(e){showToast('匯入未提交：'+(e.code||e.message),true);}

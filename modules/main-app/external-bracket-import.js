@@ -64,6 +64,44 @@ function fromChallongeSlots(input,state){
  const plan={type:'bxh-single-elimination-start-preview-v1',previewOnly:true,roomCode:input.roomCode,roomId:input.roomId,registrationRosterRevision:input.registrationRosterRevision,qrCheckinRevision:input.qrCheckinRevision,expectedExistingDrawId:input.expectedExistingDrawId,bracketSize:input.bracketSize,participantCount:seen.size,matches};
  validatePlan(plan,state);return plan;
 }
+// Reviewed wrapper of Challonge v1 participant/match JSON exports. The
+// prerequisite graph, not names, seeds or CSV row ordering, defines positions.
+// Outcomes are preview-only; historical correction remains a separate workflow.
+function fromChallongeExport(input,state){
+ const fields=['type','previewOnly','roomCode','roomId','registrationRosterRevision','qrCheckinRevision','expectedExistingDrawId','bracketSize','participants','matches','mapping','byeSlots'];
+ requireValue(input?.type==='challonge-reviewed-export-v1'&&input.previewOnly===true&&Object.keys(input).every(k=>fields.includes(k)),'challonge-export-format');
+ const size=input.bracketSize,depth=Math.log2(size);
+ requireValue(Number.isInteger(depth)&&depth>=1&&depth<=11&&Array.isArray(input.participants)&&Array.isArray(input.matches)&&Array.isArray(input.mapping)&&input.participants.length<=size&&input.matches.length<=size-1,'challonge-export-size');
+ const id=x=>{requireValue((typeof x==='string'&&x.length>0&&x.length<=128)||(Number.isSafeInteger(x)&&x>0),'challonge-export-id');return String(x);};
+ const optional=x=>x==null?null:id(x);
+ const entrants=new Set(),by=new Map(),children=new Set();
+ for(const wrapper of input.participants){const p=wrapper?.participant;requireValue(p&&p.id!=null,'challonge-export-participant');const key=id(p.id);requireValue(!entrants.has(key),'challonge-export-participant');entrants.add(key);}
+ for(const wrapper of input.matches){const m=wrapper?.match;requireValue(m&&Number.isInteger(m.round)&&m.round>=1&&m.round<=depth,'challonge-export-round');const key=id(m.id);requireValue(!by.has(key),'challonge-export-match');by.set(key,m);for(const side of [1,2]){const child=optional(m['player'+side+'_prereq_match_id']);if(child!==null){requireValue(!children.has(child)&&m['player'+side+'_is_prereq_match_loser']!==true,'challonge-export-graph');children.add(child);}}}
+ const roots=[...by.keys()].filter(k=>!children.has(k));requireValue(roots.length===1&&by.get(roots[0]).round===depth,'challonge-export-graph');
+ const visited=new Set(),slots=Array(size).fill(null),results=[],usedByeSlots=new Set();
+ requireValue(input.byeSlots&&typeof input.byeSlots==='object'&&!Array.isArray(input.byeSlots),'challonge-export-bye');
+ function walk(key,round,offset){
+  const m=by.get(key);requireValue(m&&m.round===round&&!visited.has(key),'challonge-export-graph');visited.add(key);
+  const actual=[optional(m.player1_id),optional(m.player2_id)];
+  for(let side=0;side<2;side++){
+   const child=optional(m['player'+(side+1)+'_prereq_match_id']),pos=offset+side*2**(round-1),player=actual[side];
+   if(child!==null){requireValue(round>1,'challonge-export-graph');const winner=walk(child,round-1,pos);requireValue(player===winner,'challonge-export-propagation');}
+   else{requireValue((round===1||round===2)&&player!==null&&entrants.has(player),'challonge-export-slot');if(round===2){const reviewKey=key+':'+(side+1),leaf=input.byeSlots[reviewKey];requireValue(Object.hasOwn(input.byeSlots,reviewKey)&&(leaf===0||leaf===1),'challonge-export-bye');usedByeSlots.add(reviewKey);slots[pos+leaf]=player;}else slots[pos]=player;}
+  }
+  const winner=optional(m.winner_id);requireValue(winner===null||actual.includes(winner),'challonge-export-winner');
+  if(winner!==null)requireValue(actual.every(x=>x!==null)&&actual[0]!==actual[1]&&m.state==='complete','challonge-export-winner');
+  requireValue(m.state!=='complete'||winner!==null,'challonge-export-winner');
+  const scores=m.scores_csv??null;requireValue(scores===null||(typeof scores==='string'&&scores.length<=512),'challonge-export-score');
+  results.push({externalMatchId:key,round,indexInRound:offset/2**round,player1Id:actual[0],player2Id:actual[1],winnerId:winner,originalScores:scores});
+  return winner;
+ }
+ walk(roots[0],depth,0);
+ requireValue(usedByeSlots.size===Object.keys(input.byeSlots).length,'challonge-export-bye');
+ const occupied=slots.filter(x=>x!==null);requireValue(visited.size===by.size&&occupied.length===entrants.size&&new Set(occupied).size===entrants.size&&occupied.every(x=>entrants.has(x)),'challonge-export-roster');
+ const normalized={type:'challonge-reviewed-slots-v1',previewOnly:true,roomCode:input.roomCode,roomId:input.roomId,registrationRosterRevision:input.registrationRosterRevision,qrCheckinRevision:input.qrCheckinRevision,expectedExistingDrawId:input.expectedExistingDrawId,bracketSize:size,slots,mapping:input.mapping};
+ const plan=fromChallongeSlots(normalized,state);
+ return {plan,results,completedCount:results.filter(x=>x.winnerId!==null).length,sourceParticipantCount:entrants.size};
+}
 // An explicit administrator import is a new, versioned draw, never a score
 // write. A quiescent pre-start court plan can be retained while its forecasts
 // are rebuilt. Active dispatch or retirement must use their normal workflow.
@@ -123,6 +161,6 @@ function applyPlacement(state,placement){
  // Forecasts belong to the freshly generated draw, not to actual play.
  state.courtAssignments={};
 }
-const api={validatePlan,fromChallongeSlots,requireAdministrator,played,checkPrestartCourtReplacement,checkForecastReplacement,applyPlacement};
+const api={validatePlan,fromChallongeSlots,fromChallongeExport,requireAdministrator,played,checkPrestartCourtReplacement,checkForecastReplacement,applyPlacement};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHExternalBracketImport=api;
 })(typeof window==='object'?window:null);

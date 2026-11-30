@@ -97,3 +97,29 @@ test('external-import role gate is fail-closed even without a court retirement p
  a.doesNotThrow(()=>requireAdministrator({role:'super_admin',active:true}));
  for(const profile of [null,{role:'admin',active:true},{role:'super_admin',active:false},{role:'super_admin',active:true,isTestAccount:true},{role:'super_admin',active:true,accountStatus:'frozen'}])a.throws(()=>requireAdministrator(profile),{code:'external-import-admin-required'});
 });
+const {fromChallongeExport}=require('../modules/main-app/external-bracket-import.js');
+function graphFixture(n){
+ const {input,state,placement}=challongeFixture(n);const participants=input.mapping.map(x=>({participant:{id:x.challongeId,name:'同名'}})),matches=[],byeSlots={};
+ let seq=0;
+ function build(round,offset){
+  if(round===0)return {player:input.slots[offset],match:null};
+  const left=build(round-1,offset),right=build(round-1,offset+2**(round-1));
+  if(!left.player||!right.player)return {player:left.player||right.player,match:null,byeSide:left.player?0:1};
+  const key='match-'+(++seq),winner=left.player;
+  const m={id:key,round,player1_id:left.player,player2_id:right.player,player1_prereq_match_id:left.match,player2_prereq_match_id:right.match,winner_id:winner,state:'complete',scores_csv:'4-2'};
+  if(round===2)for(const [i,x] of [left,right].entries())if(!x.match)byeSlots[key+':'+(i+1)]=x.byeSide;
+  matches.push({match:m});return {player:winner,match:key};
+ }
+ build(Math.log2(input.bracketSize),0);
+ const source={...input,type:'challonge-reviewed-export-v1',participants,matches,mapping:input.mapping,byeSlots};delete source.slots;
+ return {source,state,placement};
+}
+for(const n of [155,160,192])test(`reviewed Challonge export graph ${n} participants and ${n-1} outcomes preserves exact leaves`,()=>{
+ const {source,state,placement}=graphFixture(n),before=JSON.stringify([source,state]);source.matches.reverse();const sorted=JSON.stringify([source,state]);
+ const r=fromChallongeExport(source,state);a.deepEqual(validatePlan(r.plan,state),placement);a.equal(r.completedCount,n-1);a.equal(r.results.length,n-1);a.ok(r.results.every(x=>x.originalScores==='4-2'));a.equal(JSON.stringify([source,state]),sorted);a.notEqual(before,sorted);
+ a.ok(r.plan.matches.every(m=>!('scoreA' in m)&&!('winnerId' in m)));
+});
+test('reviewed export rejects missing bye side, incorrect advancement, duplicate graph, stale roster',()=>{
+ for(const [mutate,code] of [[x=>delete x.byeSlots[Object.keys(x.byeSlots)[0]],'challonge-export-bye'],[x=>x.matches.at(-1).match.player1_id='wrong','challonge-export-propagation'],[x=>x.matches.push(x.matches[0]),'challonge-export-match'],[x=>x.qrCheckinRevision++,'external-import-stale']]){
+ const {source,state}=graphFixture(155);mutate(source);a.throws(()=>fromChallongeExport(source,state),{code});}
+});
