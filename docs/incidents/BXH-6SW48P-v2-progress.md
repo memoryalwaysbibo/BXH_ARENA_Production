@@ -117,3 +117,4 @@
 
 - 第五批 #913 `ca22db7`：將實際行政復原 helper 納入社群房瀏覽器 fixture；桌面／手機／窄手機通過。修正兩項 CI 共同的缺少依賴問題，重新 CI 待驗。
 - 主分支 `5d81840`（V3 #905、#915 等）使 #906、#912 的 cloud-runtime App Check 段落衝突；兩個候選以主分支為基礎保留 V3 錯誤處理及 P0 原有驗證，各自 5 組 V3／配對／社群回歸通過。未合併入 main 或部署。
+- 第五批私有 Functions [#471](https://github.com/memoryalwaysbibo/BXH_ARENA_Functions_Production/pull/471) `558c2fb`：基於最新 main `5d29a26`，獨立來源、demo 與 PR-only CI。Firestore demo exit 0、兩次封裝位元組一致、獨立 callable 匯出通過；與 #913 封裝 SHA-256 完全相同 `2daa9c4f858af8c6542485c60c652a38bab91094513c0e157a712e982ff02fe9`。正式來源、Rules、Auth/App Check、writer guards、試點及回滾仍待驗。未部署。
