@@ -33,4 +33,21 @@ jobs:
       - run: python3 operator/PTN_expansion_package_syntax_review.py --self-test
       - run: python3 -m py_compile operator/PTN_expansion_isolated_load.py
       - run: python3 operator/PTN_expansion_isolated_load.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_container_smoke.py
       - run: bash -n operator/PTN_expansion_cloudshell_review.sh
+  container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare public synthetic-test image
+        run: |
+          set -euo pipefail
+          docker pull node:22-bookworm-slim
+          IMAGE_ID=$(docker image inspect node:22-bookworm-slim --format '{{.Id}}')
+          docker image inspect "$IMAGE_ID" --format '{{json .RepoDigests}}'
+          echo "PTN_SMOKE_IMAGE_ID=$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Exercise actual container isolation
+        run: python3 operator/PTN_expansion_container_smoke.py --image-id "$PTN_SMOKE_IMAGE_ID"
