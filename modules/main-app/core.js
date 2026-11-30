@@ -16111,7 +16111,6 @@ function ladderLocationFilterHtml(){
 let ladderAdminLogs=[];
 let ladderAdminLogsLoaded=false;
 let ladderSelectedUid=null;
-let ladderAdjustmentUid=null;
 let myLadderProfileCache=null;
 let myLadderProfileLoading=false;
 
@@ -16304,7 +16303,6 @@ function renderLadderLeaderboardPage(adminMode=false){
   const allRows=rankLadderRows(ladderPublicData.players||[]);
   const rows=rankLadderRows(ladderLocationRows(allRows.filter(p=>Number(p.seasonPoints||0)>0)));
   const selected=ladderSelectedUid ? allRows.find(x=>x.uid===ladderSelectedUid) : null;
-  const adjustment=ladderAdjustmentUid ? allRows.find(x=>x.uid===ladderAdjustmentUid) : null;
   const now=Date.now();
   const ended=control&&control.endAt&&now>=control.endAt;
   const isTrialSeason=String(control&&control.currentSeason||"").toUpperCase()==="S0"||control&&control.isTrialSeason===true;
@@ -16342,17 +16340,56 @@ function renderLadderLeaderboardPage(adminMode=false){
       <div class="panel-title">${esc((control&&control.currentSeason)||"S1")}｜${esc(ladderLocationLabel())}</div>
       ${ladderPublicLoading?'<div class="empty-state">正在讀取天梯資料…</div>':ladderLeaderboardTable(rows,adminMode)}
     </div>
-    ${adminMode&&adjustment?`<div class="panel" style="border-color:var(--gold-dim);">
-      <div class="panel-title">手動更正積分｜${esc(adjustment.playerName||"")}</div>
-      <div class="grid grid-2"><div class="stat-box"><div class="label">目前賽季積分</div><div class="value small">${Number(adjustment.seasonPoints||0)} PT</div></div><div class="stat-box"><div class="label">目前生涯積分</div><div class="value small">${Number(adjustment.careerPoints||0)} PT</div></div></div>
-      <div class="field" style="margin-top:12px;"><label>更正後賽季積分</label><input id="ladder-adjust-points" type="number" min="0" value="${Number(adjustment.seasonPoints||0)}"></div>
-      <div class="field"><label>更正原因（必填）</label><textarea id="ladder-adjust-reason" style="min-height:90px;" placeholder="例如：S1 第 12 場名次更正"></textarea></div>
-      <div class="hint">${isTrialSeason?"S0 更正只影響體驗賽季分，不會變更生涯積分；操作仍會完整留存。":"更正差額會同步套用至生涯積分，並寫入不可省略的操作紀錄。"}</div>
-      <div class="btn-row" style="margin-top:10px;"><button class="btn btn-primary" data-action="ladder-adjust-submit" data-uid="${esc(adjustment.uid)}">確認更正</button><button class="btn btn-ghost" data-action="ladder-adjust-cancel">取消</button></div>
-    </div>`:""}
     ${adminMode&&selected?`<div class="panel"><div class="panel-title">${esc(selected.playerName||"")}｜賽季歷史</div>${renderLadderSeasonHistory(selected)}</div>`:""}
     ${adminMode&&isAdminTierOrAbove()?`<div class="panel"><div class="panel-title">最近積分紀錄</div>${renderLadderTransactionList(ladderAdminLogs)}</div>`:""}
   `;
+}
+function ladderAdjustmentValue(raw){
+  const text=String(raw??"").trim();
+  if(!/^\d+$/.test(text))return null;
+  const value=Number(text);return Number.isSafeInteger(value)&&value>=0?value:null;
+}
+function ladderAdjustmentDeltaText(mm){
+  const value=ladderAdjustmentValue(mm.points);
+  if(value===null)return "請輸入有效的非負整數積分";
+  const delta=value-mm.before;
+  return "本次異動："+(delta>0?"+":"")+delta+" PT";
+}
+function renderLadderAdjustmentBody(mm){
+  const disabled=mm.confirmBusy?'disabled':'';
+  return `<div class="grid grid-2"><div class="stat-box"><div class="label">目前賽季積分</div><div class="value small">${mm.before} PT</div></div><div class="stat-box"><div class="label">目前生涯積分</div><div class="value small">${mm.career} PT</div></div></div>
+    <p class="hint">賽季：${esc(mm.seasonId)}｜請輸入扣除或增加後的總積分，不是異動分數。</p>
+    <div class="field"><label for="ladder-adjust-points">更正後賽季積分</label><input id="ladder-adjust-points" type="number" inputmode="numeric" min="0" step="1" value="${esc(mm.points)}" ${disabled}></div>
+    <p id="ladder-adjust-delta" role="status">${esc(ladderAdjustmentDeltaText(mm))}</p>
+    <div class="field"><label for="ladder-adjust-reason">更正原因（必填）</label><textarea id="ladder-adjust-reason" rows="3" ${disabled}>${esc(mm.reason)}</textarea></div>
+    <p class="hint">${mm.isTrialSeason?'S0 只影響體驗賽季分，不影響生涯積分。':'更正差額同步套用至生涯積分。'}所有更正均留下稽核紀錄。</p>${mm.error?`<p class="auth-error" role="alert">${esc(mm.error)}</p>`:''}`;
+}
+function openLadderAdjustment(uid){
+  if(!isAdminTierOrAbove()){showToast("只有管理員以上可以更正積分",true);return;}
+  const player=(ladderPublicData.players||[]).find(p=>p.uid===uid),control=ladderPublicData.control,actor=currentAuthUid();
+  if(!player||!control?.currentSeason||!actor){showToast("尚未確認玩家或賽季資料，請重新整理排行榜。",true);return;}
+  const before=Number(player.seasonPoints||0),career=Number(player.careerPoints||0);
+  if(!Number.isSafeInteger(before)||before<0){showToast("目前積分資料異常，請重新整理。",true);return;}
+  ladderSelectedUid=null;
+  openModal({type:"ladder-adjust",title:"手動更正積分｜"+(player.playerName||player.publicName||"玩家"),confirmLabel:"確認更正",uid,actor,before,career,seasonId:String(control.currentSeason),isTrialSeason:String(control.currentSeason).toUpperCase()==="S0"||control.isTrialSeason===true,points:String(before),reason:"",error:"",confirmBusy:false});
+}
+async function submitLadderAdjustment(mm){
+  if(pendingModal!==mm||mm.confirmBusy)return;
+  if(!isAdminTierOrAbove()||currentAuthUid()!==mm.actor){closeModal();showToast("登入或管理權限已變更。",true);return;}
+  mm.points=document.getElementById("ladder-adjust-points")?.value??mm.points;
+  mm.reason=document.getElementById("ladder-adjust-reason")?.value??mm.reason;
+  const pts=ladderAdjustmentValue(mm.points),reason=mm.reason.trim();
+  if(pts===null||pts===mm.before||!reason){mm.error=pts===null?"請輸入有效的非負整數積分。":pts===mm.before?"更正後積分與目前積分相同。":"請填寫更正原因。";render();return;}
+  mm.confirmBusy=true;mm.error="";render();
+  try{
+    const result=await window.cloudSync.adjustLadderPoints(mm.uid,pts,reason,adminDisplayName||userProfile?.displayName||"",{seasonId:mm.seasonId,seasonPoints:mm.before});
+    if(pendingModal!==mm||currentAuthUid()!==mm.actor)return;
+    if(result?.ok!==true){mm.error=result?.reason==="points-changed"||result?.reason==="season-changed"?"積分或賽季已變更，請取消並重新整理排行榜後再次確認。":"積分更正未完成，請確認連線後再試。";return;}
+    pendingModal=null;ladderPublicLoaded=false;ladderAdminLogsLoaded=false;myLadderProfileCache=null;
+    showToast("積分更正完成，已留下稽核紀錄");
+    await Promise.allSettled([loadLadderPublic(true),loadLadderAdminLogs(true)]);
+  }catch(e){if(pendingModal===mm)mm.error="積分更正結果尚未確認，請先重新整理榜單及積分紀錄，避免重複更正。";}
+  finally{mm.confirmBusy=false;render();}
 }
 function renderLadderSeasonHistory(p){
   const h=p&&p.seasonHistory||{};
@@ -19871,6 +19908,7 @@ function renderModal(){
   let body = mm.messageIsHtml ? `<div class="modal-rich-content">${mm.message||""}</div>` : `<p>${esc(mm.message).replace(/\n/g,"<br>")}</p>`;
   if(mm.showNewTournamentRegistrationVersion===true)body+=renderNewTournamentRegistrationVersion();
   mm.confirmDisabled = false;
+  if(mm.type==="ladder-adjust")body=renderLadderAdjustmentBody(mm);
   if(mm.type==='court-force-exit'){
     mm.confirmDisabled=mm.acknowledged!==true;
     body+=`<label class="ref-force-exit-ack"><input type="checkbox" id="court-force-exit-ack" ${mm.acknowledged?'checked':''}>我確認讓台${Number(mm.station)}裁判台退場，停止接收賽事自動指派／編排。</label>`;
@@ -19971,7 +20009,7 @@ function renderModal(){
       <h3>${esc(mm.title)}</h3>
       ${body}
       <div class="btn-row ${(mm.type==="confirm-result"||mm.type==="confirm-quick")?"result-confirm-actions":""}">
-        <button id="modal-cancel-btn" class="btn btn-ghost btn-block" data-action="modal-cancel" type="button">${esc(mm.cancelLabel||"取消")}</button>
+        <button id="modal-cancel-btn" class="btn btn-ghost btn-block" data-action="modal-cancel" type="button" ${mm.type==="ladder-adjust"&&mm.confirmBusy?'disabled':''}>${esc(mm.cancelLabel||"取消")}</button>
         <button id="modal-confirm-btn" class="btn ${mm.danger?'btn-danger-solid':'btn-primary'} btn-block" data-action="modal-confirm" type="button" ${mm.type==="registration-publish-preview"?'style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none"':""} ${(mm.confirmDisabled||mm.confirmBusy)?'disabled':''}>${mm.confirmBusy?(["confirm-result","confirm-quick"].includes(mm.type)?"分數上傳中…請勿重複操作":"處理中……"):esc(mm.confirmLabel||"確認")}</button>
       </div>
     </div>
@@ -22364,6 +22402,13 @@ function bindDynamicInputs(){
     }
   }catch(e){ /* no-op outside a real browser DOM */ }
 
+  if(pendingModal?.type==="ladder-adjust"){
+    const mm=pendingModal;
+    for(const [id,key] of [["ladder-adjust-points","points"],["ladder-adjust-reason","reason"]]){
+      const field=document.getElementById(id);
+      if(field&&shouldBindLobbyInput(field,"ladder-adjust-"+key))field.addEventListener("input",()=>{if(pendingModal!==mm)return;mm[key]=field.value;const delta=document.getElementById("ladder-adjust-delta");if(delta)delta.textContent=ladderAdjustmentDeltaText(mm);});
+    }
+  }
   const modalConfirmBtn = document.getElementById("modal-confirm-btn");
   const forceExitAck=document.getElementById('court-force-exit-ack');
   const retainedRefereeControls=refereeCourtFocusActive();
@@ -23361,29 +23406,10 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     loadLadderPublic(true); if(isAdminTierOrAbove()) loadLadderAdminLogs(true); return;
   }
   if(action==="ladder-player-history"){
-    ladderSelectedUid=target.getAttribute("data-uid")||null; ladderAdjustmentUid=null; render(); return;
+    ladderSelectedUid=target.getAttribute("data-uid")||null;render();return;
   }
   if(action==="ladder-adjust-select"){
-    if(!isAdminTierOrAbove()){ showToast("只有管理員以上可以更正積分",true); return; }
-    ladderAdjustmentUid=target.getAttribute("data-uid")||null; ladderSelectedUid=null; render(); return;
-  }
-  if(action==="ladder-adjust-cancel"){ ladderAdjustmentUid=null; render(); return; }
-  if(action==="ladder-adjust-submit"){
-    if(!isAdminTierOrAbove()){ showToast("只有管理員以上可以更正積分",true); return; }
-    const uid=target.getAttribute("data-uid");
-    const pts=Math.max(0,parseInt(document.getElementById("ladder-adjust-points")?.value||"0",10)||0);
-    const reason=(document.getElementById("ladder-adjust-reason")?.value||"").trim();
-    if(!reason){ showToast("請填寫更正原因",true); return; }
-    (async()=>{
-      try{
-        const r=await window.cloudSync.adjustLadderPoints(uid,pts,reason,adminDisplayName||userProfile?.displayName||"");
-        if(!r||!r.ok) throw new Error((r&&r.reason)||"adjust-failed");
-        ladderAdjustmentUid=null; ladderPublicLoaded=false; ladderAdminLogsLoaded=false; myLadderProfileCache=null;
-        await loadLadderPublic(true); await loadLadderAdminLogs(true);
-        showToast("積分更正完成，已留下稽核紀錄");
-      }catch(e){ console.warn(e); showToast("積分更正失敗，資料未修改",true); }
-    })();
-    return;
+    openLadderAdjustment(target.getAttribute("data-uid"));return;
   }
   if(action==="ladder-new-season"){
     if(!isSuperAdmin()){ showToast("只有最高管理員可以開啟新賽季",true); return; }
@@ -27376,12 +27402,13 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="modal-overlay" || action==="modal-cancel"){
-    if(pendingModal?.type==="player-password-change"&&pendingModal.confirmBusy)return;
+    if(["player-password-change","ladder-adjust"].includes(pendingModal?.type)&&pendingModal.confirmBusy)return;
     closeModal(); return;
   }
   if(action==="modal-confirm"){
     const mm = pendingModal;
     if(!mm){ return; }
+    if(mm.type==="ladder-adjust"){void submitLadderAdjustment(mm);return;}
     if(mm.type==="player-password-change"){
       const stillSame=()=>isCurrentPlayerPasswordModal(mm);
       if(mm.confirmBusy)return;

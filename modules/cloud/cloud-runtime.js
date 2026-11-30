@@ -2327,8 +2327,8 @@
 
     },
 
-    async adjustLadderPoints(uid,newSeasonPoints,reason,actorName){
-      if(!cloudEnabled||!uid||!reason) return {ok:false,reason:"invalid"};
+    async adjustLadderPoints(uid,newSeasonPoints,reason,actorName,expected){
+      if(!cloudEnabled||!uid||!reason||!Number.isSafeInteger(newSeasonPoints)||newSeasonPoints<0) return {ok:false,reason:"invalid"};
       const actorUid=authHandle&&authHandle.currentUser&&authHandle.currentUser.uid;
       if(!actorUid) return {ok:false,reason:"auth-required"};
       const playerRef=fx.doc(dbHandle,"ladderPlayers",uid);
@@ -2339,7 +2339,11 @@
         if(!ps.exists()) return {ok:false,reason:"not-found"};
         if(!cs.exists()||cs.data().rolloverInProgress===true) return {ok:false,reason:"season-unavailable"};
         const control=cs.data(); const isTrialSeason=String(control.currentSeason||"").toUpperCase()==="S0"||control.isTrialSeason===true;
-        const old=ps.data(); const before=Math.max(0,Number(old.seasonPoints||0)); const after=Math.max(0,Number(newSeasonPoints)||0); const delta=after-before;
+        const old=ps.data(); const before=Math.max(0,Number(old.seasonPoints||0));
+        if(expected&&(String(control.currentSeason||"S1")!==expected.seasonId||String(old.currentSeason||control.currentSeason||"S1")!==expected.seasonId))return {ok:false,reason:"season-changed"};
+        if(expected&&before!==expected.seasonPoints)return {ok:false,reason:"points-changed"};
+        const after=newSeasonPoints;const delta=after-before;
+        if(!delta)return {ok:false,reason:"no-change"};
         const beforeCareer=Math.max(0,Number(old.careerPoints||0)); const afterCareer=isTrialSeason?beforeCareer:Math.max(0,beforeCareer+delta);
         const rankTier=cloudLadderTier(after); const oldHigh=old.highestRankTier||"黑鐵"; const highest=isTrialSeason?oldHigh:(cloudLadderTierIndex(rankTier)>cloudLadderTierIndex(oldHigh)?rankTier:oldHigh);
         tx.update(playerRef,{seasonPoints:after,careerPoints:afterCareer,rankTier,highestRankTier:highest,lastPointsUpdatedAt:fx.serverTimestamp()});
