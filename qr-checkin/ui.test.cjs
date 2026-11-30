@@ -3,14 +3,14 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
-function setup(url='https://arena.bxh.com.tw/?checkin=BXH-ABC123&checkinToken=test',players=[{id:'p1',name:'選手一',family:false}]) {
+function setup(url='https://arena.bxh.com.tw/?checkin=BXH-ABC123&checkinToken=test',players=[{id:'p1',name:'選手一',family:false}],prepareRoster) {
  let uid='u1',handler,resolve,reject;
  const tasks=[],calls=[],location={href:url},loginNotice={hidden:true};
  const qrDraws=[],box={clientWidth:720,dataset:{},style:{}},manager={style:{}},preferences={};
  const sandbox={URL,Date,crypto:require('node:crypto').webcrypto,location,history:{replaceState(a,b,url){location.href=url;}},document:{getElementById(id){return id==='qr-checkin-login-notice'?loginNotice:id==='qr-checkin-code'?box:id==='qr-checkin-manager'?manager:null;},querySelectorAll(){return []; },addEventListener(type,fn){handler=fn;}},setTimeout(fn){tasks.push(fn);return tasks.length;},clearTimeout(){},window:{localStorage:{getItem:k=>preferences[k],setItem:(k,v)=>{preferences[k]=v;}},engagementService:{tournamentOperation(name,data){calls.push({name,data});if(data.action==='candidates')return Promise.resolve({ok:true,players});return new Promise((r,j)=>{resolve=r;reject=j;});}}}};
  vm.createContext(sandbox);vm.runInContext(fs.readFileSync(__dirname+'/../modules/main-app/qr-checkin.js','utf8'),sandbox);
  const feature=sandbox.window.BXHQrCheckin;
- function bind(){feature.bind({state:()=>({cloudCode:'BXH-ABC123'}),uid:()=>uid,render(){},toast(){},qr(id,url,size){qrDraws.push({id,url,size});}});}
+ function bind(){feature.bind({state:()=>({cloudCode:'BXH-ABC123'}),uid:()=>uid,prepareRoster,render(){},toast(){},qr(id,url,size){qrDraws.push({id,url,size});}});}
  bind();
  return {feature,calls,tasks,location,loginNotice,qrDraws,preferences,box,setUid(value){uid=value;bind();},complete(result){resolve(result);},fail(error){reject(error);},handler:()=>handler};
 }
@@ -142,4 +142,24 @@ test('family server rejection never marks selected child checked in',async()=>{
  assert.match(x.feature.renderModal(),/zoom-200" aria-pressed="true/);
  await click(x,'zoom-200');assert.match(x.qrDraws.at(-1).url,/test-replacement/);
  assert.deepEqual(x.calls.map(c=>c.data.action),['status','history','status','history']);
+});
+
+test('manager displays an enabled QR even while audit history is slow or fails',async()=>{
+ const x=setup('https://arena.bxh.com.tw/');const pending=click(x,'open');x.complete({ok:true,enabled:true,token:'confirmed-token'});await flush();
+ assert.equal(x.calls.at(-1).data.action,'history');assert.match(x.feature.renderModal(),/qr-checkin-code/);assert.match(x.feature.renderModal(),/停止報到/);
+ x.fail(Error('unavailable'));await pending;assert.match(x.feature.renderModal(),/qr-checkin-code/);assert.match(x.feature.renderModal(),/異動紀錄尚未確認/);
+});
+test('opening QR explains pending work and only displays QR after status confirmation',async()=>{
+ const x=setup('https://arena.bxh.com.tw/');const pending=click(x,'open');x.complete({ok:true,enabled:false});await flush();x.complete({records:[]});await pending;
+ const start=click(x,'start');await flush();assert.match(x.feature.renderModal(),/正在開啟 QR 報到/);assert.doesNotMatch(x.feature.renderModal(),/id="qr-checkin-code"/);
+ await click(x,'start');assert.equal(x.calls.filter(c=>c.data.action==='configure').length,1);
+ x.complete({ok:true,enabled:true});await flush();assert.equal(x.calls.at(-1).data.action,'status');x.complete({ok:true,enabled:true,token:'confirmed-token'});await start;
+ assert.match(x.feature.renderModal(),/id="qr-checkin-code"/);
+});
+
+test('QR configure waits for verified roster and never opens after reconciliation failure',async()=>{
+ let fail;const roster=new Promise((_,reject)=>fail=reject);const x=setup('https://arena.bxh.com.tw/',[],()=>roster);
+ const open=click(x,'open');x.complete({enabled:false});await flush();x.complete({records:[]});await open;
+ const pending=click(x,'start');await flush();assert.match(x.feature.renderModal(),/正在確認正式名單/);assert.equal(x.calls.filter(c=>c.data.action==='configure').length,0);
+ fail(Error('roster-readback-failed'));await pending;assert.match(x.feature.renderModal(),/正式名單尚未確認同步/);assert.equal(x.calls.filter(c=>c.data.action==='configure').length,0);
 });
