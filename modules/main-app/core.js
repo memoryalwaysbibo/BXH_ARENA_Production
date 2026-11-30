@@ -5343,6 +5343,9 @@ const PUBLIC_TOURNAMENTS_ERROR_MESSAGES = {
 // 不再籠統翻譯成單一句話。
 const REGISTRATION_ERROR_MESSAGES = {
   "registration-result-pending":"報名結果尚未確認，請使用畫面上的「查詢報名結果」，不要重新送出。",
+  "registration-attempt-changed":"報名受理紀錄已變更，請重新讀取最新報名後再取消。",
+  "not-active-registration":"目前沒有可取消的報名，請重新整理狀態。",
+  "registration-operation-unconfirmed":"尚未確認報名操作結果，請重新整理狀態，不要重複送出。",
   "registration-cancellation-pending":"取消結果尚未確認，請使用畫面上的「查詢取消報名結果」。",
   "registration-preparation-timeout":"報名前置確認等候過久，尚未送出報名，請稍後重試。",
   "registration-state-conflict": "報名設定或人數尚未同步，請聯絡主辦重新儲存設定。",
@@ -5519,7 +5522,7 @@ function markLobbySourceUnknown(){
 }
 function invalidateMyRegistrationsCache(result){
   if(window.BXH_MY_EVENTS_PLAYER_READ_SLICE===true){
-    if(result?.queueCancellation===true)myEventsPlayerSlice?.invalidateConfirmedCancellation();
+    if(result?.queueCancellation===true||(result?.v3Cancellation===true&&result.ok===true&&result.status==="cancelled"))myEventsPlayerSlice?.invalidateConfirmedCancellation();
     else myEventsPlayerSlice?.invalidate(result);
   }
   myRegistrationsRequest++;myRegistrationsCache=null;myRegistrationsLoading=false;
@@ -13375,7 +13378,7 @@ function renderV3ReviewPanel(){
   const page=v3ReviewPage?.key===v3ReviewKey()?v3ReviewPage:null;
   const rows=page?.rows||[],summary=page?.summary;
   return `<div class="panel"><div class="panel-title">V3 待審核名單</div>
-    <p class="hint">先保留名額，通過後正式入列；駁回立即釋位。每頁最多 20 筆。</p>
+    <p class="hint">先保留名額，通過後正式入列；駁回立即釋位。# 為報名受理序號，非目前順位。每頁最多 20 筆。</p>
     ${summary?`<div class="grid"><div>待審核 ${Number(summary.pendingReviewCount)}</div><div>正式正取 ${Number(summary.confirmedCount)}</div><div>剩餘 ${Number(summary.availableCount)}</div>${summary.waitlistCapacity?`<div>備取 ${Number(summary.waitlistCount)} / ${Number(summary.waitlistCapacity)}</div>`:''}</div>`:''}
     ${v3ReviewError?`<p role="alert">${esc(v3ReviewError)}</p>`:''}
     <div class="btn-row"><button class="btn btn-primary" data-action="v3-review-refresh" ${v3ReviewBusy?'disabled':''}>讀取待審核</button><button class="btn btn-ghost" data-action="v3-review-sync" ${v3ReviewBusy?'disabled':''}>同步正式名單與摘要</button></div>
@@ -16663,7 +16666,7 @@ function lobbyRegistrationButtons(t, loggedIn){
   if(reg){
     const label=reg.status==="confirmed"?"已報名（正取）":reg.status==="pending_draw"?"待抽籤":"已報名（備取）";
     const canCancel=window.BXH_MY_EVENTS_PLAYER_READ_SLICE===true?!!currentMyEventsPlayerSlice()?.cancellationContext(t.code)&&!!t.cancellationDeadline&&now<t.cancellationDeadline:!!t.cancellationDeadline&&now<t.cancellationDeadline;
-    return `<span class="fe-status-chip status-${esc(reg.status)}">${label}</span>${infoButton(t.registrationSelection?"查看賽事資訊":"查看／新增兒童報名")}${canCancel?`<button class="btn btn-danger btn-sm" data-action="cancel-my-registration" data-code="${esc(t.code)}">取消報名</button>`:""}`;
+    return `<span class="fe-status-chip status-${esc(reg.status)}">${label}</span>${infoButton(t.registrationSelection?"查看賽事資訊":"查看／新增兒童報名")}${canCancel?`<button class="btn btn-danger btn-sm" data-action="cancel-my-registration" data-code="${esc(t.code)}" ${reg.registrationFlowVersion===3&&reg.attemptId?`data-attempt-id="${esc(reg.attemptId)}"`:""}>取消報名</button>`:""}`;
   }
   if(t.regStatus==="scheduled"){
     return `<div class="lobby-registration-action-stack">${renderRegistrationCountdown(t.code,t.openAt)}${infoButton("查看賽事資訊")}</div>`;
@@ -17661,7 +17664,7 @@ function renderTournamentDetailScreen(){
     const canCancel=active&&t.cancellationDeadline&&now<t.cancellationDeadline;
     actionHtml=`<div class="registration-result-panel" id="registration-result-panel"><div class="registration-result-title">${esc(status||'V3 先卡位後審核')}</div>
       <p class="hint">${active?(mine.status==='waitlist'?'目前排隊備取，名額釋出後依序轉為待審核。':mine.status==='pending_review'?'已為您保留名額，等待主辦方審核。':'已取得正式參賽資格。'):'送出報名後先保留名額，經審核通過才成為正式正取。'}</p>
-      ${status&&mine.sequence?'<p>卡位序號：'+esc(String(mine.sequence))+'</p>':''}
+      ${status&&mine.sequence?'<p>報名受理序號：'+esc(String(mine.sequence))+'</p><p class="hint">此序號為歷史受理順序，並非目前排隊順位。</p>':''}
       ${tournamentDetailError?'<p role="alert">'+esc(tournamentDetailError)+'</p>':''}
       ${v3Entry}
       ${canCancel?`<button class="btn btn-ghost" data-action="v3-cancel" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>取消報名</button>`:''}
@@ -17877,7 +17880,7 @@ function renderPlayerRegistrationCard(r,info,options={}){
           ? `<button class="btn btn-primary btn-sm" data-action="switch-to-player-watch" data-view="bracket" data-return="registered" data-code="${esc(r.tournamentCode)}">查看樹狀圖</button>`
           : `<button class="btn btn-ghost btn-sm" disabled aria-disabled="true">樹狀圖尚未產生</button>`}
         ${options.allowCancel!==false&&(['confirmed','waitlist','pending_draw'].includes(r.status)) && (isCommunityQuickRegistration(info)?canCancelCommunityRegistration(info):!publicTournamentRegistrationLocked(info))
-          ? `<button class="btn btn-danger btn-sm" data-action="cancel-my-registration" data-code="${esc(r.tournamentCode)}">取消報名</button>`
+          ? `<button class="btn btn-danger btn-sm" data-action="cancel-my-registration" data-code="${esc(r.tournamentCode)}" ${r.registrationFlowVersion===3&&r.attemptId?`data-attempt-id="${esc(r.attemptId)}"`:""}>取消報名</button>`
           : ""}
         ${options.allowCancel===false?'<button class="btn btn-ghost btn-sm" disabled aria-disabled="true">取消條件尚未確認，請先查看詳情</button>':''}
       </div>
@@ -24160,7 +24163,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
         const result=await window.engagementService.registrationV3Operation({action:action==="v3-join"?"join":"cancel",code,...(action==="v3-cancel"?{expectedAttemptId:mine?.attemptId}:{})});
         if(result?.ok!==true)throw Error("registration-operation-unconfirmed");
         showToast(result.status==="waitlist"?"已加入備取，遞補後待審核":result.status==="pending_review"?"卡位成功・待審核":"已取消報名");
-        publicTournamentsCache=null;invalidateMyRegistrationsCache();tournamentDetailBusy=false;
+        publicTournamentsCache=null;invalidateMyRegistrationsCache(action==="v3-cancel"&&result.status==="cancelled"?{...result,v3Cancellation:true}:undefined);tournamentDetailBusy=false;
         await loadTournamentDetail(code);
       }catch(e){tournamentDetailBusy=false;showToast(mapRegistrationError(e),true);await loadTournamentDetail(code);}
     })();return;
@@ -24304,12 +24307,14 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     const uidFirstCancel=window.BXH_MY_EVENTS_PLAYER_READ_SLICE===true&&appPhase!=='tournament-detail';
     const cancelContext=uidFirstCancel?currentMyEventsPlayerSlice()?.cancellationContext(code):null;
     const cancelOwner=lobbyAuthKey();
+    const expectedAttemptId=target.getAttribute("data-attempt-id")||undefined;
     if(uidFirstCancel&&!cancelContext){showToast("報名或取消條件尚未確認，請重新讀取此場資料",true);return;}
     const cancelSummary=uidFirstCancel?cancelContext.info:myRegistrationsTournamentInfo[code];
     const detailLock=(tournamentDetailCode===code && tournamentDetailData && (publicTournamentRegistrationLocked(tournamentDetailData)||(isCommunityQuickRegistration(tournamentDetailData)&&communityRegistrationLocked(tournamentDetailData))));
     const summaryLock=uidFirstCancel?(publicTournamentRegistrationLocked(cancelSummary)||(isCommunityQuickRegistration(cancelSummary)&&!canCancelCommunityRegistration(cancelSummary))):(myRegistrationsTournamentInfo[code] && (publicTournamentRegistrationLocked(myRegistrationsTournamentInfo[code])||(isCommunityQuickRegistration(myRegistrationsTournamentInfo[code])&&communityRegistrationLocked(myRegistrationsTournamentInfo[code]))));
     if(detailLock || summaryLock){ showToast("賽事已開始，取消報名功能已鎖定",true); return; }
     openModal({ type:"generic", title:"取消報名？", message:"確定要取消這場賽事的報名嗎？取消後紀錄會保留；若本場開啟自動補位，會依備取順序遞補一位。", danger:true, confirmLabel:"確定取消", onConfirm:()=>{
+      if(cancelOwner!==lobbyAuthKey()){showToast("登入狀態已變更，請重新讀取",true);return;}
       if(uidFirstCancel){
         const fresh=currentMyEventsPlayerSlice()?.cancellationContext(code);
         if(cancelOwner!==lobbyAuthKey()||!fresh||publicTournamentRegistrationLocked(fresh.info)||(isCommunityQuickRegistration(fresh.info)&&!canCancelCommunityRegistration(fresh.info))){showToast("登入或取消條件已變更，請重新讀取",true);return;}
@@ -24319,7 +24324,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       (async ()=>{
         try{
           if(!window.cloudSync || !window.cloudSync.cancelRegistrationAsPlayer) throw { code:"network" };
-          const result=await window.cloudSync.cancelRegistrationAsPlayer(code);
+          const result=await window.cloudSync.cancelRegistrationAsPlayer(code,expectedAttemptId);
           showToast(result?.autoPromoted?"已取消報名；備取已自動遞補":"已取消報名");
           publicTournamentsCache = null;
           invalidateMyRegistrationsCache(result);
