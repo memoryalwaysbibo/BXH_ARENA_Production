@@ -112,3 +112,8 @@
 
 - 前端及可封裝後端候選 [#913](https://github.com/memoryalwaysbibo/BXH_ARENA_Production/pull/913) `307de93`，堆疊於第三批 #911 `d4a1697`；未納入第二、第四批，第三批正式發布後須重新核對 base。新增 14 個檔案變更，未合併、未部署。
 - Node 兩組回歸、Chromium 合成管理介面、Firestore demo 復原交易（exit 0）、獨立封裝載入通過；CI 待確認。正式 Functions 儲存庫配套、現行 Rules、真實 Auth/App Check、房型、試點及回滾尚待驗收。
+
+### 2026-11-30 整合修正
+
+- 第五批 #913 `ca22db7`：將實際行政復原 helper 納入社群房瀏覽器 fixture；桌面／手機／窄手機通過。修正兩項 CI 共同的缺少依賴問題，重新 CI 待驗。
+- 主分支 `5d81840`（V3 #905、#915 等）使 #906、#912 的 cloud-runtime App Check 段落衝突；兩個候選以主分支為基礎保留 V3 錯誤處理及 P0 原有驗證，各自 5 組 V3／配對／社群回歸通過。未合併入 main 或部署。
