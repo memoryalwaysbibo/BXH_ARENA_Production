@@ -11707,13 +11707,20 @@ function bracketCommitStatusHtml(inRosterOverview=false){
  const diff=s.difference;
  const diffLines=[];
  if(diff&&!s.busy&&!uploaded){
-  for(const [key,label] of [['onlyCloud','雲端新增、本頁未有'],['onlyLocal','本頁有、雲端未有'],['checkin','報到狀態已變更']]){
-   const item=diff[key];if(item?.count)diffLines.push('<li>'+label+' '+item.count+' 人：'+item.names.map(esc).join('、')+(item.count>item.names.length?' 等':'')+'</li>');
+  for(const [scope,group] of [['正取',diff],['備取',diff.waitlist]]){
+   if(!group)continue;
+   for(const [key,label] of [['onlyCloud','雲端有、現場未有'],['onlyLocal','現場有、雲端未有'],['checkin','報到狀態不同']]){
+    const item=group[key];if(!item?.count)continue;
+    const rows=Array.isArray(item.rows)?item.rows:[];
+    const rowHtml=rows.map(row=>'<li>'+esc(row.name)+'（現場 '+esc(row.localPosition??'—')+'／雲端 '+esc(row.cloudPosition??'—')+'）'+(key==='checkin'?'：'+(row.localCheckedIn?'已報到':'未報到')+' → '+(row.cloudCheckedIn?'已報到':'未報到'):'')+'</li>').join('');
+    diffLines.push('<li>'+scope+'｜'+label+' '+item.count+' 人：'+item.names.map(esc).join('、')+(item.count>item.names.length?' 等':'')+(rowHtml?'<details><summary>展開完整差異（含名單順序）</summary><ol>'+rowHtml+'</ol></details>':'')+'</li>');
+   }
+   if(group.identityUncertain)diffLines.push('<li>'+scope+'名單有重複或缺少識別碼，需人工核對。</li>');
   }
   if(diff.revisions?.length)diffLines.push('<li>名單或報到版本已更新：'+diff.revisions.map(x=>esc(x.field)+' '+esc(x.local)+' → '+esc(x.cloud)).join('、')+'</li>');
   if(diff.pairingChanged)diffLines.push('<li>雲端對戰表與本次配對不同。</li>');
  }
- const diffDetail=diffLines.length?'<div class="banner warn" role="alert"><b>雲端資料差異</b><p>本頁 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人；請核對後以雲端名單重新抽籤。原配對不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul></div>':'';
+ const diffDetail=diffLines.length?'<div class="banner warn" role="alert"><b>現場與雲端資料差異</b><p>正取：現場 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人'+(diff.waitlist?'；備取：現場 '+esc(diff.waitlist.localCount)+' 人，雲端 '+esc(diff.waitlist.cloudCount)+' 人':'')+'。請核對名單差異；目前保留既有同步流程，不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul></div>':'';
  const detail=accessDenied?accessMessage+(s.pending?(s.action==='start'?' 本次開賽操作已保留；重試會沿用同一筆操作。':' 本次抽籤操作已保留；重試不會重新產生新的配對操作。'):''):c.server?(uploaded?(s.action==='start'?'已讀回正式開賽狀態。':'已核對公私對戰表。'):s.pending?'重試會沿用同一筆操作，並重新核對雲端結果。':'請依下列原因核對名單或對戰表，再重新操作。'):message;
  return rosterUpdate+'<section class="panel" role="status" aria-live="polite" aria-busy="'+s.busy+'"><b>'+title+'</b>'+(s.busy?'<p><progress aria-label="資料上傳中" style="width:100%;max-width:320px"></progress></p>':'')+'<p>'+detail+'</p>'+
  failureDetail+diffDetail+

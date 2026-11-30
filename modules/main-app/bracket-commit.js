@@ -8,16 +8,25 @@ function signature(s={}){
 // Compare the pending client roster with a fresh private server read. Never
 // decide that a rejected draw can commit merely because its counts match.
 function rosterDifference(local={},remote={}){
- const byId=players=>new Map((players||[]).filter(p=>p&&p.id!=null).map(p=>[String(p.id),p]));
- const a=byId(local.players),b=byId(remote.players),names=items=>items.slice(0,8).map(p=>String(p.name||p.id||'未知選手'));
- const onlyCloud=[...b].filter(([id])=>!a.has(id)).map(([,p])=>p);
- const onlyLocal=[...a].filter(([id])=>!b.has(id)).map(([,p])=>p);
- const checkin=[...b].filter(([id,p])=>a.has(id)&&Boolean(a.get(id).checkedIn)!==Boolean(p.checkedIn)).map(([,p])=>p);
+ const byId=players=>new Map((players||[]).map((p,i)=>[p,i+1]).filter(([p])=>p&&p.id!=null).map(([p,position])=>[String(p.id),{p,position}]));
+ const name=x=>String(x?.p?.name||'未命名選手');
+ const describe=(left,right)=>({name:name(right||left),localPosition:left?.position??null,cloudPosition:right?.position??null,localCheckedIn:left?Boolean(left.p.checkedIn):null,cloudCheckedIn:right?Boolean(right.p.checkedIn):null});
+ const summarize=rows=>({count:rows.length,names:rows.slice(0,8).map(x=>x.name),rows});
+ const compare=(left,right)=>{
+  const a=byId(left),b=byId(right);
+  return {localCount:(left||[]).length,cloudCount:(right||[]).length,
+   onlyCloud:summarize([...b].filter(([id])=>!a.has(id)).map(([,x])=>describe(null,x))),
+   onlyLocal:summarize([...a].filter(([id])=>!b.has(id)).map(([,x])=>describe(x,null))),
+   checkin:summarize([...b].filter(([id,x])=>a.has(id)&&Boolean(a.get(id).p.checkedIn)!==Boolean(x.p.checkedIn)).map(([id,x])=>describe(a.get(id),x))),
+   identityUncertain:(left||[]).length!==a.size||(right||[]).length!==b.size};
+ };
+ const confirmed=compare(local.players,remote.players),waitlist=compare(local.waitlistPlayers,remote.waitlistPlayers);
  const fields=['registrationRosterRevision','qrCheckinRevision','onsiteWaitlistRuntimeRevision','entrySelectionRevision'];
  const revisions=fields.filter(k=>Number(local[k]||0)!==Number(remote[k]||0)).map(k=>({field:k,local:Number(local[k]||0),cloud:Number(remote[k]||0)}));
  const pairingChanged=!!(local.bracketDraw?.id&&remote.bracketDraw?.id&&signature(local)!==signature(remote));
- if(!onlyCloud.length&&!onlyLocal.length&&!checkin.length&&!revisions.length&&!pairingChanged)return null;
- return {localCount:a.size,cloudCount:b.size,onlyCloud:{count:onlyCloud.length,names:names(onlyCloud)},onlyLocal:{count:onlyLocal.length,names:names(onlyLocal)},checkin:{count:checkin.length,names:names(checkin)},revisions,pairingChanged};
+ const changed=x=>x.onlyCloud.count||x.onlyLocal.count||x.checkin.count||x.identityUncertain;
+ if(!changed(confirmed)&&!changed(waitlist)&&!revisions.length&&!pairingChanged)return null;
+ return {...confirmed,waitlist,revisions,pairingChanged};
 }
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;

@@ -23,3 +23,32 @@ test('server draw rejection reads cloud roster and explains differences without 
  assert.equal(c.status().difference.onlyCloud.names[0],'乙');
  assert.equal(c.status().error,'registration-roster-stale');
 });
+
+test('compares same-name players by ID, shows all differences and waitlist changes',()=>{
+ const same=Array.from({length:12},(_,i)=>({id:'l'+i,name:'同名'}));
+ const local={...state(same),waitlistPlayers:[{id:'w1',name:'候補甲'}]};
+ const cloud={...state([{id:'l1',name:'同名'},{id:'c1',name:'同名'}]),waitlistPlayers:[{id:'w2',name:'候補乙'}]};
+ const d=rosterDifference(local,cloud);
+ assert.equal(d.onlyLocal.count,11);assert.equal(d.onlyLocal.names.length,8);assert.equal(d.onlyLocal.rows.length,11);
+ assert.equal(d.onlyLocal.rows[0].localPosition,1);assert.equal(d.onlyCloud.rows[0].cloudPosition,2);
+ assert.deepEqual(d.waitlist.onlyCloud.names,['候補乙']);assert.deepEqual(d.waitlist.onlyLocal.names,['候補甲']);
+ assert(!JSON.stringify(d).includes('l0'));
+});
+test('missing or duplicate IDs are surfaced as uncertain rather than matched by name',()=>{
+ const local=state([{name:'甲'},{id:'b',name:'乙'},{id:'b',name:'丙'}]);
+ const d=rosterDifference(local,state([{id:'b',name:'乙'}]));
+ assert.equal(d.localCount,3);assert.equal(d.identityUncertain,true);
+});
+
+test('management notice expands full differences without triggering any write',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const source=fs.readFileSync('modules/main-app/core.js','utf8');
+ const fn=source.slice(source.indexOf('function bracketCommitStatusHtml('),source.indexOf('function bracketDrawButtonHtml('));
+ const local=state(Array.from({length:10},(_,i)=>({id:'local-'+i,name:'現場'+i}))),cloud=state([{id:'remote',name:'遠端選手'}]);
+ const difference=rosterDifference(local,cloud);
+ const ctx={state:local,appPhase:'app',bracketRosterUpdateHtml:()=>'',bracketCommitController:()=>({status:()=>({pending:true,busy:false,result:'failed',error:'registration-roster-stale',canDiscard:true,difference})}),esc:x=>String(x),canOfferAdminOperationalOverride:()=>false};
+ vm.createContext(ctx);vm.runInContext(fn,ctx);
+ const html=ctx.bracketCommitStatusHtml();
+ assert.match(html,/現場與雲端資料差異/);assert.match(html,/展開完整差異/);assert.match(html,/現場9（現場 10／雲端 —）/);
+ assert.match(html,/載入雲端名單並解除等待/);assert(!html.includes('local-9'));
+});
