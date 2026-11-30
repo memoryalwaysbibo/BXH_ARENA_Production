@@ -107,7 +107,80 @@ def self_test():
             pass
         else:
             raise AssertionError('invalid report accepted')
-    print('Manifest fail-closed input assertions passed')
+    from copy import deepcopy
+    from unittest.mock import patch
+    import io
+    import zipfile
+    refs = {'frontBase':review.FRONT_BASE,'frontHead':review.FRONT_HEAD,
+            'backendBase':review.BACK_BASE,'backendHead':review.BACK_HEAD,
+            'settlementHead':review.SETTLEMENT_HEAD}
+    report = {'status':'THREEWAY_REVIEW_ONLY_NOT_DEPLOYABLE',
+              'productionWrites':0,'reviewRefs':refs,'functions':{}}
+    decisions = {'status':'CONFLICT_DECISIONS_ONLY_NOT_DEPLOYABLE',
+                 'productionWrites':0,'resolvedDecisionCount':15,'functions':{}}
+    inventory = {'status':'SOURCE_REFERENCES_ONLY_NOT_ROLLBACK_VALIDATED',
+                 'productionWrites':0,'functions':{}}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name, paths in audit.TARGETS.items():
+            expected = resolution.expected(name) if name in resolution.TARGETS else {}
+            if expected:
+                decisions['functions'][name] = {
+                    p:{'decision':'preserve-live' if d else 'preserve-absent-static-scan',
+                       'liveSha256':d} for p,d in expected.items()}
+            rows = {}
+            for path in paths:
+                if path in expected:
+                    rows[path] = {'status':'conflict','liveSha256':expected[path]}
+                elif path == audit.ROOM+'ticket-expansion.cjs':
+                    rows[path] = {'status':'new-module-review','liveSha256':None,
+                                  'reviewSha256':review.sha(b'new')}
+                else:
+                    rows[path] = {'status':'merged-review','liveSha256':review.sha(b'old'),
+                                  'reviewSha256':review.sha(b'new')}
+                if 'reviewSha256' in rows[path]:
+                    target = root/name/path
+                    target.parent.mkdir(parents=True,exist_ok=True)
+                    target.write_bytes(b'new')
+            report['functions'][name] = rows
+            inventory['functions'][name] = {'bucket':'fixture','object':name,
+                 'generation':'123','archiveSha256':review.sha(b'archive')}
+        plans = plan(report,decisions,inventory,root)
+        assert len(plans)==8
+        assert audit.ROOM+'ticket-expansion.cjs' in plans['registrationRosterQueueV2']['overlays']
+        for name in resolution.TARGETS:
+            assert not set(resolution.expected(name)) & set(plans[name]['overlays'])
+            assert audit.ROOM+'ticket-expansion.cjs' not in plans[name]['overlays']
+        def rejected(r,d,i):
+            try:
+                plan(r,d,i,root)
+            except RuntimeError:
+                return
+            raise AssertionError('invalid overlay plan accepted')
+        changed = deepcopy(decisions)
+        name = resolution.TARGETS[0]
+        changed['functions'][name][audit.ROOM+'bindings.cjs']['decision']='replace'
+        rejected(report,changed,inventory)
+        changed = deepcopy(report)
+        changed['reviewRefs']['frontHead']='wrong'
+        rejected(changed,decisions,inventory)
+        changed = deepcopy(inventory)
+        del changed['functions'][name]
+        rejected(report,decisions,changed)
+        target = root/'registrationRosterQueueV2'/(audit.ROOM+'ticket-expansion.cjs')
+        target.write_bytes(b'tampered')
+        rejected(report,decisions,inventory)
+        target.write_bytes(b'new')
+        with patch.object(audit,'binding',return_value=('wrong','wrong','0')), \
+             patch.object(review,'reviewed_archives',side_effect=AssertionError('unexpected archive access')):
+            try:
+                verify_live(plans,report,decisions,root)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError('source generation drift accepted')
+    print('Eight-function overlay plan, conflict preservation, tamper and generation tests passed')
+
 
 
 def main():
