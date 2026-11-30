@@ -24,3 +24,10 @@ test('confirmation dialog describes preservation and waiting at same station',()
  assert.match(dialog.message,/裁判不需要重新入席/);
  assert.match(dialog.message,/重新抽籤才能再次開賽/);
 });
+test('renders the existing BXH red-outline button class, without replacing the live badge',()=>{
+ const {buttonHtml}=require('../modules/main-app/revert-match-start.js');
+ assert.match(buttonHtml(ready),/class="btn btn-danger"/);
+ assert.match(buttonHtml(ready),/data-action="revert-match-start"/);
+ assert.match(buttonHtml({...ready,scoreEvidence:'recorded'}),/disabled.*已有比賽紀錄，不可撤銷開賽/);
+ assert.equal(buttonHtml({...ready,status:'waiting'}),'');
+});
