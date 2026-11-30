@@ -83,3 +83,20 @@ test('V3 failure identifies phase and preserves a confirmed cloud draft code',as
  assert.equal(state.cloudCode,'BXH-TEST01');
  assert.match(toasts[0],/V3 正式發布失敗.*invalid-room-settings.*BXH-TEST01/);
 });
+
+test('ordinary V3 ranked private draft can omit scheduled start; missing required fields are reported individually',()=>{
+ const ctx={};vm.runInNewContext(fragment('function v3SharedDraftErrors(m){','let v3SharedPublishBusy'),ctx);
+ assert.equal(ctx.v3SharedDraftErrors({...valid,ladderMode:'ranked',bronzeMatch:true,startTime:'',registrationVisibility:'private'}).length,0);
+ assert.equal(ctx.v3SharedDraftErrors({...valid,targetGroup:undefined,registrationVisibility:undefined}).length,0);
+ assert.match(ctx.v3SharedDraftErrors({...valid,registrationCloseAt:null}).join(' '),/報名截止時間/);
+ assert.match(ctx.v3SharedDraftErrors({...valid,targetGroup:'children'}).join(' '),/活動組別/);
+});
+test('V3 reads current visible registration picker values rather than stale hidden values',()=>{
+ const source=fragment('function syncRegistrationDraftFromDom(){','let legacyPublicDocsPreview');
+ const values={'.half-hour-date':{value:'2099-01-01'},'.half-hour-hour':{value:'19'},'.half-hour-minute':{value:'00'}};
+ const hidden={value:'2099-01-01T10:00',getAttribute:k=>k==='data-draft-field'?'registrationCloseAt':'datetime',closest:()=>({querySelector:k=>values[k]})};
+ const ctx={state:{registrationFlowVersion:3},registrationFormDraft:{},document:{querySelectorAll:()=>[hidden]},datetimeLocalToEpoch:v=>v};
+ vm.runInNewContext(source,ctx);ctx.syncRegistrationDraftFromDom();
+ assert.equal(ctx.registrationFormDraft.registrationCloseAt,'2099-01-01T19:00');
+ values['.half-hour-hour'].value='';ctx.syncRegistrationDraftFromDom();assert.equal(ctx.registrationFormDraft.registrationCloseAt,'');
+});

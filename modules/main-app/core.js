@@ -5050,8 +5050,13 @@ function syncSettingsDraftFromDom(){
   const nav=document.getElementById("f-navigation-enabled");
   if(nav)settingsFormDraft.navigationEnabled=!!nav.checked;
   settingsFormDraft.location=buildLegacyVenueText({name:settingsFormDraft.venueName,address:settingsFormDraft.venueAddress});
-  settingsFormDraft.checkin=val("f-checkin",settingsFormDraft.checkin);
-  settingsFormDraft.startTime=val("f-start",settingsFormDraft.startTime);
+  const readTime=(id,fallback)=>{
+    const hidden=document.getElementById(id),box=(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)?hidden?.closest?.(".half-hour-time"):null;
+    if(box){const h=box.querySelector(".half-hour-hour")?.value,m=box.querySelector(".half-hour-minute")?.value;return h&&m?h+":"+m:"";}
+    return val(id,fallback);
+  };
+  settingsFormDraft.checkin=readTime("f-checkin",settingsFormDraft.checkin);
+  settingsFormDraft.startTime=readTime("f-start",settingsFormDraft.startTime);
   settingsFormDraft.battleMode=val("f-battle-mode",settingsFormDraft.battleMode)==="team"?"team":"individual";
   const teamSizeEl=document.getElementById("f-team-size");
   if(teamSizeEl) settingsFormDraft.teamSize=Math.max(3,parseInt(teamSizeEl.value,10)||3);
@@ -5117,7 +5122,14 @@ function syncRegistrationDraftFromDom(){
     const field = el.getAttribute("data-draft-field");
     const type = el.getAttribute("data-draft-type");
     let value;
-    if(type==="datetime"){ value = datetimeLocalToEpoch(el.value); }
+    if(type==="datetime"){
+      const box=(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)?el.closest?.(".half-hour-datetime"):null;
+      if(box){
+        const date=box.querySelector(".half-hour-date")?.value,hour=box.querySelector(".half-hour-hour")?.value,minute=box.querySelector(".half-hour-minute")?.value;
+        el.value=date&&hour&&minute?date+"T"+hour+":"+minute:"";
+      }
+      value = datetimeLocalToEpoch(el.value);
+    }
     else if(type==="int"){ const n = parseInt(el.value,10); value = isNaN(n) ? null : n; }
     else if(type==="int-or-null"){ value = (el.value==="" ) ? null : (isNaN(parseInt(el.value,10)) ? null : parseInt(el.value,10)); }
     else { value = el.value; }
@@ -9996,19 +10008,23 @@ function v3PublishError(e,stage,code){
 function v3SharedDraftErrors(m){
   const errors=[];
   if(!["general","ranked"].includes(m.ladderMode)||!["individual","team"].includes(m.battleMode)||!["single","double","roundrobin"].includes(m.formatType)||!["standard","enchantment"].includes(m.playMode)||(m.playMode==="enchantment"&&(m.battleMode!=="individual"||m.formatType!=="single"||m.ladderMode!=="general"||m.bronzeMatch))||(m.bronzeMatch&&m.formatType!=="single")||(m.ladderMode==="ranked"&&m.formatType==="single"&&!m.bronzeMatch))errors.push("V3 支援標準規則；附魔限一般個人單淘汰且不設季軍賽。積分單淘汰須設季軍賽。");
-  if(!m.registrationEnabled||m.registrationVisibility!=="public"||m.targetGroup!=="open")errors.push("目前 V3 支援公開組、本人線上報名。");
+  if(!m.registrationEnabled)errors.push("報名方式：請選擇線上報名。");
+  if(!["public","private"].includes(m.registrationVisibility??"public"))errors.push("公開狀態：請選擇公開或不公開。");
+  if((m.targetGroup??"open")!=="open")errors.push("活動組別：兒童組的家庭代報名尚未接入 V3；請選公開組，或使用 V1 建立兒童賽事。");
   if(!Number.isSafeInteger(m.waitlistCapacity??0)||(m.waitlistCapacity??0)<0||(m.waitlistCapacity??0)>192)errors.push("V3 備取上限為 192 個人或隊伍名額。");
   if(!["realName","gameId"].includes(m.participantNameMode)||(m.ladderMode==="ranked"&&m.participantNameMode!=="realName"))errors.push("積分賽事固定使用本名。");
   if(m.registrationFee!=null&&(!Number.isSafeInteger(m.registrationFee)||m.registrationFee<0))errors.push("報名費必須為非負整數。");
   if(m.battleMode==="team"&&(!Number.isSafeInteger(m.teamSize)||m.teamSize<3||m.teamSize*m.registrationCapacity>192))errors.push("V3 團體戰初期驗收上限為 192 位隊員，正取名額以隊伍計算。");
   if(!Number.isSafeInteger(m.registrationCapacity)||m.registrationCapacity<1||m.registrationCapacity>192||!Number.isSafeInteger(m.stations)||m.stations<1||m.stations>12)errors.push("V3 名額需為 1–192 人、裁判台 1–12 台。");
-  if(!m.date||!m.startTime||!m.name||!m.location||![m.registrationOpenAt,m.registrationCloseAt,m.cancellationDeadline].every(Number.isSafeInteger))errors.push("請填寫完整活動資訊、開賽與報名時間。");
-  else{
-    const starts=Date.parse(m.date+"T"+m.startTime+"+08:00");
-    if(!Number.isFinite(starts))errors.push("活動日期或開賽時間格式不正確。");
-    if(m.registrationOpenAt>=m.registrationCloseAt)errors.push("報名截止必須晚於報名開放。");
-    if(m.registrationCloseAt<=Date.now())errors.push("報名截止時間必須晚於現在。");
-  }
+  if(!String(m.name||"").trim())errors.push("賽事名稱未填寫。");
+  if(!String(m.location||"").trim())errors.push("活動地點未填寫。");
+  if(!m.date||!Number.isFinite(Date.parse(m.date+"T00:00+08:00")))errors.push("活動日期未填寫或格式不正確。");
+  if(m.startTime&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(m.startTime))errors.push("開賽時間格式不正確。");
+  if(!Number.isSafeInteger(m.registrationOpenAt)||m.registrationOpenAt<=0)errors.push("報名開放時間：請填完整日期、時及分。");
+  if(!Number.isSafeInteger(m.registrationCloseAt)||m.registrationCloseAt<=0)errors.push("報名截止時間：請填完整日期、時及分。");
+  if(Number.isSafeInteger(m.registrationOpenAt)&&Number.isSafeInteger(m.registrationCloseAt)&&m.registrationOpenAt>=m.registrationCloseAt)errors.push("報名截止必須晚於報名開放。");
+  if(Number.isSafeInteger(m.registrationCloseAt)&&m.registrationCloseAt<=Date.now())errors.push("報名截止時間必須晚於現在。");
+  if(Number.isSafeInteger(m.registrationCloseAt)&&!Number.isSafeInteger(m.cancellationDeadline))errors.push("取消期限尚未正確產生，請重新填寫報名截止時間。");
   return errors;
 }
 let v3SharedPublishBusy=false;
@@ -10022,7 +10038,7 @@ async function publishV3SharedDraft(){
   let stage="建立草稿";
   try{
     await saveRecord(draft);
-    const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime,capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch,participantNameMode:m.participantNameMode,teamSize:m.teamSize,waitlistCapacity:m.waitlistCapacity??0,venue:venueForEventState(draft)});
+    const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime||"",registrationVisibility:m.registrationVisibility??"public",capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch,participantNameMode:m.participantNameMode,teamSize:m.teamSize,waitlistCapacity:m.waitlistCapacity??0,venue:venueForEventState(draft)});
     if(created?.ok!==true||!created.code)throw Error("registration-operation-unconfirmed");
     if(state!==draft||actor!==currentAuthUid())return;
     draft.cloudCode=created.code;
@@ -13525,9 +13541,9 @@ function renderRegistrationSettingsPanel(showModeSelector=true){
       <label>活動組別</label>
       <div class="btn-row">
         <button class="btn ${d.targetGroup==='open'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-target-group" data-value="open">公開組</button>
-        <button class="btn ${d.targetGroup==='children'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-target-group" data-value="children">兒童組</button>
+        <button class="btn ${d.targetGroup==='children'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-target-group" data-value="children" ${isV3ManagementRoom()?'disabled title="V3 家庭代報名尚未接入"':''}>兒童組</button>
       </div>
-      <p class="hint" style="margin-top:6px;">${d.targetGroup==='children' ? "限 6 歲以上、13 歲以下參加。" : "不限年齡，符合活動規則者皆可參加。"}</p>
+      <p class="hint" style="margin-top:6px;">${d.targetGroup==='children' ? "限 6 歲以上、13 歲以下參加。" : "不限年齡，符合活動規則者皆可參加。"}${isV3ManagementRoom()?" V3 兒童組請暫用 V1 建房。":""}</p>
     </div>`}
     <fieldset style="border:0;padding:0;margin:0;min-width:0;${onsiteLocked?'opacity:.5;cursor:not-allowed':''}" ${onsiteLocked?'disabled aria-describedby="onsite-registration-lock-notice"':''}><div class="grid grid-2" style="margin-top:14px;">
       <div class="field"><label>報名開放時間</label>${renderHalfHourDatetimeDraft("reg-open-at","registrationOpenAt",d.registrationOpenAt)}</div>
@@ -26183,7 +26199,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
           await saveRecord(cloneStateForSave(state));
           if(window.cloudSync&&window.cloudSync.connect) await window.cloudSync.connect();
           if(cloudAvailable()&&window.cloudSync&&window.cloudSync.syncTournamentVisibility){
-            result=await window.cloudSync.syncTournamentVisibility(state.cloudCode,nextVisibility);
+            result=isV3ManagementRoom()?await window.engagementService.registrationV3Operation({code:state.cloudCode,action:"setVisibility",registrationVisibility:nextVisibility}):await window.cloudSync.syncTournamentVisibility(state.cloudCode,nextVisibility);
           }
         }catch(e){
           result={ok:false,reason:(e&&e.code)||"unknown"};
@@ -26615,17 +26631,17 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     sm.cancellationDeadline=onsiteRegistrationSettingsLocked()?state.meta.cancellationDeadline:(rd.registrationCloseAt ? rd.registrationCloseAt+3*60*60*1000 : null);
     sm.registrationCapacity=rd.registrationCapacity;
     sm.registrationFee=rd.registrationFee;
-    sm.targetGroup=rd.targetGroup;
+    sm.targetGroup=rd.targetGroup??"open";
     sm.participantNameMode=registrationParticipantNameMode(rd.participantNameMode);
     sm.waitlistCapacity=Math.max(0,parseInt(rd.waitlistCapacity,10)||0);
     sm.waitlistEnabled=sm.waitlistCapacity>0;
     sm.eventDescription=rd.eventDescription;
     sm.registrationNotes="";
-    sm.registrationVisibility=rd.registrationVisibility;
+    sm.registrationVisibility=rd.registrationVisibility??"public";
 
     if(!roomCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)){
       const issues=v3SharedDraftErrors(sm);
-      if(issues.length){openModal({type:"generic",title:"V3 設定尚未支援",message:issues.join("\n"),confirmLabel:"返回設定",onConfirm:()=>{}});return;}
+      if(issues.length){openModal({type:"generic",title:"請確認 V3 賽事設定",message:issues.join("\n"),confirmLabel:"返回設定",onConfirm:()=>{}});return;}
     }
     const errs=publicationValidationErrors(sm);
     if(errs.length>0){

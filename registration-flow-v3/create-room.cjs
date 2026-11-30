@@ -27,8 +27,9 @@ function normalizeVenue(value,location){
 function normalize(d){
  const text=(v,max)=>typeof v==='string'&&v.trim()&&v.trim().length<=max?v.trim():null;
  const name=text(d.name,80),location=text(d.location,160);
- const {capacity,stations,registrationOpenAt,registrationCloseAt,cancellationDeadline,eventDate,startAt}=d;
- if(!name||!location||!/^\d{4}-\d{2}-\d{2}$/.test(eventDate||'')||!/^\d{2}:\d{2}$/.test(startAt||'')||!Number.isFinite(Date.parse(eventDate+'T'+startAt+'+08:00'))||!Number.isSafeInteger(capacity)||capacity<1||capacity>192||
+ const {capacity,stations,registrationOpenAt,registrationCloseAt,cancellationDeadline,eventDate}=d;
+ const startAt=d.startAt??"",registrationVisibility=d.registrationVisibility??"public";
+ if(!name||!location||!/^\d{4}-\d{2}-\d{2}$/.test(eventDate||'')||typeof startAt!=='string'||(startAt!==''&&(!/^\d{2}:\d{2}$/.test(startAt)||!Number.isFinite(Date.parse(eventDate+'T'+startAt+'+08:00'))))||!Number.isFinite(Date.parse(eventDate+'T00:00+08:00'))||!['public','private'].includes(registrationVisibility)||!Number.isSafeInteger(capacity)||capacity<1||capacity>192||
  !Number.isSafeInteger(stations)||stations<1||stations>12||
  ![registrationOpenAt,registrationCloseAt,cancellationDeadline].every(x=>Number.isSafeInteger(x)&&x>0)||
  registrationOpenAt>=registrationCloseAt)throw Error('invalid-room-settings');
@@ -52,7 +53,7 @@ function normalize(d){
  typeof checkinRequired!=='boolean'||![30,60].includes(checkinLeadMinutes))throw Error('invalid-room-settings');
  const venue=normalizeVenue(d.venue,location);
  return {name,location,capacity,stations,registrationOpenAt,registrationCloseAt,cancellationDeadline,eventDate,startAt,
- registrationFee,eventDescription,registrationNotes,checkin,checkinRequired,checkinLeadMinutes,ladderMode,formatType,battleMode,playMode,bronzeMatch,participantNameMode,venue,teamSize,waitlistCapacity};
+ registrationFee,eventDescription,registrationNotes,checkin,checkinRequired,checkinLeadMinutes,ladderMode,formatType,battleMode,playMode,bronzeMatch,participantNameMode,venue,teamSize,waitlistCapacity,registrationVisibility};
 }
 function documents({input,code,owner,roomId,now}){
  const ledger={capacity:input.capacity,occupiedCount:0,pendingReviewCount:0,confirmedCount:0,sequence:0,revision:0,...(input.waitlistCapacity?{waitlistCapacity:input.waitlistCapacity,waitlistCount:0}:{})};
@@ -68,7 +69,7 @@ function documents({input,code,owner,roomId,now}){
  cancellationDeadline:input.cancellationDeadline,registrationVisibility:'private'};
  const state={...(input.venue?{eventInfo:{schemaVersion:2,venue:input.venue}}:{}),registrationFlowVersion:3,id:roomId,cloudCode:code,meta,archiveStatus:'ongoing',players:[],waitlistPlayers:[],matches:[],teams:[],
  bracketSize:0,registrationRosterRevision:0,updatedAt:now};
- return {ledger,privateRoom:{...common,ownerUid:owner,createdBy:owner,createdByRole:'super_admin',assignedStaffUids:[],
+ return {ledger,privateRoom:{...common,registrationV3PublishVisibility:input.registrationVisibility??'public',ownerUid:owner,createdBy:owner,createdByRole:'super_admin',assignedStaffUids:[],
   data:JSON.stringify({...state,ownerUid:owner,createdBy:owner})},publicRoom:{...common,bracketView:JSON.stringify(state)}};
 }
 const battleModeDefault=input=>input.battleMode==='individual';
@@ -79,14 +80,16 @@ function createRoomHandler({db,clock=Date.now,newCode=()=> 'BXH-'+randomBytes(3)
   if(!request.app)throw Error('app-check-required');
   if(typeof d.operationId!=='string'||! /^[A-Za-z0-9_-]{8,100}$/.test(d.operationId))throw Error('invalid-operation');
   const input=normalize(d),fingerprint=hash(input),code=newCode(),roomId=newId();
-  const {waitlistCapacity,...teamInput}=input;
-  const teamFingerprint=waitlistCapacity===0?hash(teamInput):null;
+  const {registrationVisibility,...visibilityInput}=input;
+  const visibilityFingerprint=registrationVisibility==='public'?hash(visibilityInput):null;
+  const {waitlistCapacity,...teamInput}=visibilityInput;
+  const teamFingerprint=registrationVisibility==='public'&&waitlistCapacity===0?hash(teamInput):null;
   const {teamSize,...venueInput}=teamInput;
-  const venueFingerprint=waitlistCapacity===0&&battleModeDefault(venueInput)?hash(venueInput):null;
+  const venueFingerprint=registrationVisibility==='public'&&waitlistCapacity===0&&battleModeDefault(venueInput)?hash(venueInput):null;
   const {venue,...nameInput}=venueInput;
-  const nameFingerprint=waitlistCapacity===0&&venue===null&&battleModeDefault(venueInput)?hash(nameInput):null;
+  const nameFingerprint=registrationVisibility==='public'&&waitlistCapacity===0&&venue===null&&battleModeDefault(venueInput)?hash(nameInput):null;
   const {participantNameMode,...competitionInput}=nameInput;
-  const defaultName=waitlistCapacity===0&&battleModeDefault(venueInput)&&venue===null&&participantNameMode==='realName';
+  const defaultName=registrationVisibility==='public'&&waitlistCapacity===0&&battleModeDefault(venueInput)&&venue===null&&participantNameMode==='realName';
   const competitionFingerprint=defaultName?hash(competitionInput):null;
   const {ladderMode,formatType,battleMode,playMode,bronzeMatch,...previousInput}=competitionInput;
   const defaultCompetition=defaultName&&ladderMode==='general'&&formatType==='single'&&battleMode==='individual'&&playMode==='standard'&&!bronzeMatch;
@@ -99,13 +102,15 @@ function createRoomHandler({db,clock=Date.now,newCode=()=> 'BXH-'+randomBytes(3)
    const [actor,prior]=await tx.getAll(db.doc('users/'+uid),op);
    if(!active(actor.data()))throw Error('super-admin-required');
    if(prior.exists){
-    if(prior.data().fingerprint!==fingerprint&&prior.data().fingerprint!==legacyFingerprint&&prior.data().fingerprint!==previousFingerprint&&prior.data().fingerprint!==competitionFingerprint&&prior.data().fingerprint!==nameFingerprint&&prior.data().fingerprint!==venueFingerprint&&prior.data().fingerprint!==teamFingerprint)throw Error('operation-conflict');
+    if(prior.data().fingerprint!==fingerprint&&prior.data().fingerprint!==legacyFingerprint&&prior.data().fingerprint!==previousFingerprint&&prior.data().fingerprint!==competitionFingerprint&&prior.data().fingerprint!==nameFingerprint&&prior.data().fingerprint!==venueFingerprint&&prior.data().fingerprint!==teamFingerprint&&prior.data().fingerprint!==visibilityFingerprint)throw Error('operation-conflict');
     return {...prior.data().result,replayed:true};
    }
    const room=db.doc('tournaments/'+code),pub=db.doc('publicTournaments/'+code),ledger=room.collection('registrationV3State').doc('ledger');
    const existing=await tx.getAll(room,pub,ledger);
    if(existing.some(s=>s.exists))throw Error('room-code-conflict');
-   const now=clock(),docs=documents({input,code,owner:uid,roomId,now});
+   const now=clock();
+   if(input.registrationCloseAt<=now)throw Error('invalid-room-settings');
+   const docs=documents({input,code,owner:uid,roomId,now});
    const result={ok:true,code,roomId,registrationFlowVersion:3};
    tx.create(room,docs.privateRoom);tx.create(pub,docs.publicRoom);tx.create(ledger,docs.ledger);
    tx.create(op,{fingerprint,result,createdAt:now});

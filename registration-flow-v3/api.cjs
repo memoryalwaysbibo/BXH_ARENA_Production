@@ -25,7 +25,7 @@ function createApi({db,clock=Date.now,observe}){
   if(typeof uid!=='string'||!id.test(uid))throw Error('auth-required');
   if(typeof d.code!=='string'||!codePattern.test(d.code))throw Error('invalid-code');
   if(['join','approve','reject','cancel'].includes(d.action))return mutate(request);
-  if(d.action==='publishRoom')return publish(request);
+  if(d.action==='publishRoom'||d.action==='setVisibility')return publish(request);
   if(d.action==='syncSummary')return sync(d.code,{authorize:async(tx,room)=>{
    const [user]=await tx.getAll(db.doc('users/'+uid));
    return canReview({user:user.data(),uid,room,now:clock(),allowDrawn:true});
