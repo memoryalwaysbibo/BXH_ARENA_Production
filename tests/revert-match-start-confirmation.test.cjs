@@ -6,7 +6,7 @@ const success={ok:true,receipt:{ok:true,operationId:request.operationId,code:req
 function fixture(opts={}){
  const data=new Map(),calls={submit:0,read:0,apply:0,success:0};
  const ctx={key:'room',storage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)},current:()=>true,
- submit:async()=>{calls.submit++;return {ok:true};},read:async()=>{calls.read++;return success;},apply:async()=>{calls.apply++;},success:()=>calls.success++,...opts};
+ submit:async()=>{calls.submit++;return {ok:true};},read:async()=>{calls.read++;return success;},apply:async()=>{calls.apply++;return true;},success:()=>calls.success++,...opts};
  return {ctx,calls,controller:createConfirmationController(ctx),data};
 }
 test('cloud response alone cannot unlock; exact server receipt and mirror readback are required',async()=>{
@@ -36,4 +36,9 @@ test('only explicit server rejection plus matching authoritative readback releas
  assert.equal(await rejected.controller.begin(request),false);assert.equal(rejected.controller.status().blocked,false);assert.equal(rejected.controller.status().error,'rejected');assert.equal(rejected.calls.apply,1);assert.equal(rejected.calls.success,0);
  const unknown=fixture({submit:async()=>{throw Error('timeout');},read:async()=>live});
  assert.equal(await unknown.controller.begin(request),false);assert.equal(unknown.controller.status().blocked,true);assert.equal(unknown.calls.apply,0);
+});
+
+test('a verified cloud receipt cannot report UI success when the current state adapter did not apply it',async()=>{
+ const f=fixture({apply:async()=>false});
+ assert.equal(await f.controller.begin(request),false);assert.equal(f.controller.status().blocked,true);assert.equal(f.calls.success,0);
 });

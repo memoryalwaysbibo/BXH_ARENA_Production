@@ -63,14 +63,14 @@ function createConfirmationController(ctx){
    if(!ctx.current()||pending!==current)return false;
    if(confirmed(result,current)){
     // Apply only a fresh authoritative private snapshot after both mirrors match.
-    await ctx.apply(result.privateData);ctx.storage.removeItem(key);pending=null;error='';ctx.success?.();return true;
+    if(await ctx.apply(result.privateData)!==true||!ctx.current()){error='confirmation-unresolved';return false;}ctx.storage.removeItem(key);pending=null;error='';ctx.success?.();return true;
    }
    // Only a definitive, server-confirmed non-commit for this operation can unlock.
    if(result?.ok===true&&((result.outcome==='rejected'&&result.operationId===current.operationId)||(result.outcome==='unknown'&&current.terminalRejected===true&&!result.receipt))&&
     result.privateData?.id===current.roomId&&result.privateData?.cloudCode===current.code&&
     result.privateData?.startedAt===current.startedAt&&result.publicData?.startedAt===current.startedAt&&
     result.privateData?.bracketDraw?.id===current.drawId&&result.privatePhase==='live'&&result.publicPhase==='live'&&liveMirrorsAgree(result)){
-     await ctx.apply(result.privateData);ctx.storage.removeItem(key);pending=null;error='rejected';ctx.rejected?.();return false;
+     if(await ctx.apply(result.privateData)!==true||!ctx.current()){error='confirmation-unresolved';return false;}ctx.storage.removeItem(key);pending=null;error='rejected';ctx.rejected?.();return false;
    }
    error='confirmation-unresolved';return false;
   }catch{error='confirmation-unresolved';return false;}
