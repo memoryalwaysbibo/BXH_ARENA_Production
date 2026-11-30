@@ -42,3 +42,28 @@ test('a verified cloud receipt cannot report UI success when the current state a
  const f=fixture({apply:async()=>false});
  assert.equal(await f.controller.begin(request),false);assert.equal(f.controller.status().blocked,true);assert.equal(f.calls.success,0);
 });
+
+const remakeRequest={...request,mode:'remake',confirmationDigest:'a'.repeat(64)};
+const remakeSuccess={...success,receipt:{...success.receipt,mode:'remake',confirmationDigest:remakeRequest.confirmationDigest},privateData:{...success.privateData,bracketDraw:{...success.privateData.bracketDraw,remade:true}}};
+test('remake receipt must identify the exact confirmed result snapshot',()=>{
+ assert.equal(confirmed(remakeSuccess,remakeRequest),true);
+ assert.equal(confirmed(success,remakeRequest),false);
+ assert.equal(confirmed(remakeSuccess,request),false);
+ assert.equal(confirmed({...remakeSuccess,receipt:{...remakeSuccess.receipt,confirmationDigest:'b'.repeat(64)}},remakeRequest),false);
+});
+test('first read-only preview and keep results never call begin; explicit second confirmation submits once',async()=>{
+ const {createRemakeChoice}=require('../modules/main-app/revert-match-start.js');
+ const calls=[];const choice=createRemakeChoice({current:()=>true,preview:async()=>({ok:true,...remakeRequest,matchCount:3,completedMatchCount:1}),controller:{begin:async r=>{calls.push(r);return true;}}});
+ assert.equal(await choice.confirm(),false);const dialog=await choice.prepare(request);assert.equal(dialog.title,'賽事已產生比分，是否重製賽果？');
+ choice.keep();assert.equal(await choice.confirm(),false);assert.equal(calls.length,0);
+ await choice.prepare(request);assert.equal(await choice.confirm(),true);assert.deepEqual(calls,[remakeRequest]);assert.equal(await choice.confirm(),false);
+});
+test('stale, malformed, or cancelled preview does not permit remake',async()=>{
+ const {createRemakeChoice}=require('../modules/main-app/revert-match-start.js');
+ let submitted=0,resolve;const choice=createRemakeChoice({current:()=>true,preview:()=>new Promise(r=>resolve=r),controller:{begin:async()=>{submitted++;return true;}}});
+ const pending=choice.prepare(request);await Promise.resolve();choice.keep();resolve({ok:true,...remakeRequest});assert.equal(await pending,null);assert.equal(await choice.confirm(),false);assert.equal(submitted,0);
+});
+test('remake pending request preserves mode and digest across readback',async()=>{
+ const f=fixture({read:async r=>{assert.deepEqual(r,remakeRequest);return remakeSuccess;},submit:async r=>{assert.deepEqual(r,remakeRequest);return {ok:true};}});
+ assert.equal(await f.controller.begin(remakeRequest),true);assert.equal(f.calls.apply,1);
+});

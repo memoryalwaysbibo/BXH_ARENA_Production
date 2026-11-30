@@ -16,9 +16,16 @@ const dialog={
  confirmLabel:'確認撤銷開賽',
  danger:true
 };
-function buttonModel({status,verifiedRoom=false,authorized=false,scoreEvidence,pending=false}={}){
- if(status!=='live'||verifiedRoom!==true||authorized!==true)return {visible:false,disabled:true};
+const remakeDialog=Object.freeze({
+ type:'generic',focusCancel:true,title:'賽事已產生比分，是否重製賽果？',
+ message:'確認重製後，現行比分、勝負、晉級及勝利方式將備份並失效。賽事退回尚未開始，名單、報到及裁判席位完整保留，必須重新抽籤。尚未結算的積分不派發。',
+ cancelLabel:'保留既有賽果',confirmLabel:'確認重製賽果',danger:true
+});
+function buttonModel({status,verifiedRoom=false,authorized=false,scoreEvidence,pending=false,remakeAuthorized=false,remakeVerified=false,settlementEvidence}={}){
+ const remake=scoreEvidence==='recorded'&&remakeAuthorized===true&&remakeVerified===true&&settlementEvidence==='unsettled';
+ if((status!=='live'&&!(status==='settling'&&remake))||verifiedRoom!==true||authorized!==true)return {visible:false,disabled:true};
  if(pending)return {visible:true,disabled:true,label:'雲端儲存中',hint:'尚未取得雲端確認，請勿重複操作。'};
+ if(remake)return {visible:true,disabled:false,label:'撤銷開賽',hint:'已有比賽紀錄，須再次確認重製賽果。',mode:'remake'};
  if(scoreEvidence==='recorded')return {visible:true,disabled:true,label:'撤銷開賽',hint:'已有比賽紀錄，不可撤銷開賽。'};
  if(scoreEvidence!=='clear')return {visible:true,disabled:true,label:'撤銷開賽',hint:'尚未確認比分及計分狀態。'};
  return {visible:true,disabled:false,label:'撤銷開賽',hint:''};
@@ -28,6 +35,7 @@ function confirmed(readback,request){
  const {receipt,privateData,publicData}=readback||{};
  return readback?.ok===true&&receipt?.ok===true&&receipt.operationId===request.operationId&&
    receipt.roomId===request.roomId&&receipt.code===request.code&&receipt.oldDrawId===request.drawId&&
+   (request.mode==='remake'?receipt.mode==='remake'&&receipt.confirmationDigest===request.confirmationDigest&&privateData?.bracketDraw?.remade===true:receipt.mode!=='remake')&&
    typeof receipt.drawId==='string'&&receipt.drawId.length>0&&receipt.drawId!==request.drawId&&Number.isSafeInteger(receipt.drawRevision)&&receipt.drawRevision>0&&
    privateData?.id===request.roomId&&privateData.cloudCode===request.code&&
    privateData.bracketDraw?.id===receipt.drawId&&privateData.bracketDraw?.revision===receipt.drawRevision&&privateData.bracketDraw?.cancelled===true&&
@@ -69,7 +77,7 @@ function createConfirmationController(ctx){
    if(result?.ok===true&&((result.outcome==='rejected'&&result.operationId===current.operationId)||(result.outcome==='unknown'&&current.terminalRejected===true&&!result.receipt))&&
     result.privateData?.id===current.roomId&&result.privateData?.cloudCode===current.code&&
     result.privateData?.startedAt===current.startedAt&&result.publicData?.startedAt===current.startedAt&&
-    result.privateData?.bracketDraw?.id===current.drawId&&result.privatePhase==='live'&&result.publicPhase==='live'&&liveMirrorsAgree(result)){
+    result.privateData?.bracketDraw?.id===current.drawId&&['live',...(current.mode==='remake'?['settling']:[])].includes(result.privatePhase)&&result.publicPhase===result.privatePhase&&liveMirrorsAgree(result)){
      if(await ctx.apply(result.privateData)!==true||!ctx.current()){error='confirmation-unresolved';return false;}ctx.storage.removeItem(key);pending=null;error='rejected';ctx.rejected?.();return false;
    }
    error='confirmation-unresolved';return false;
@@ -78,7 +86,9 @@ function createConfirmationController(ctx){
  async function begin(request){
   if(busy||pending||error==='pending-storage-unavailable'||!ctx.current())return false;
   if(!request?.operationId||!request.roomId||!request.code||!request.drawId||!request.startedAt)return false;
-  const candidate={code:request.code,roomId:request.roomId,drawId:request.drawId,startedAt:request.startedAt,operationId:request.operationId};
+  if(request.mode==='remake'&&!/^[a-f0-9]{64}$/.test(request.confirmationDigest||''))return false;
+  if(request.mode!=null&&request.mode!=='remake')return false;
+  const candidate={code:request.code,roomId:request.roomId,drawId:request.drawId,startedAt:request.startedAt,operationId:request.operationId,...(request.mode==='remake'?{mode:'remake',confirmationDigest:request.confirmationDigest}:{})};
   try{ctx.storage.setItem(key,JSON.stringify(candidate));}catch{error='pending-storage-unavailable';change();return false;}
   pending=candidate;busy=true;error='';change();
   try{
@@ -98,13 +108,38 @@ function createConfirmationController(ctx){
  }
  return {begin,check,status:()=>({busy,pending:!!pending,blocked:busy||!!pending||error==='pending-storage-unavailable',error})};
 }
+// The first dialog requests a read-only server preview; the second is an
+// explicit choice. Closing or keeping results never submits a write.
+function createRemakeChoice(ctx){
+ let preview=null,busy=false,generation=0;
+ function keep(){generation++;preview=null;}
+ async function prepare(request){
+  if(busy||!ctx.current())return null;
+  busy=true;const token=++generation;preview=null;
+  try{
+   let timer;
+   let p;
+   try{p=await Promise.race([Promise.resolve().then(()=>ctx.preview(request)),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('preview-timeout')),ctx.timeoutMs??20000);})]);}
+   finally{clearTimeout(timer);}
+   if(token!==generation||!ctx.current()||p?.ok!==true||p.mode!=='remake'||
+    !['code','roomId','drawId','startedAt','operationId'].every(k=>p[k]===request[k])||!/^[a-f0-9]{64}$/.test(p.confirmationDigest||''))return null;
+   preview={code:p.code,roomId:p.roomId,drawId:p.drawId,startedAt:p.startedAt,operationId:p.operationId,mode:'remake',confirmationDigest:p.confirmationDigest};
+   return {...remakeDialog,matchCount:p.matchCount,completedMatchCount:p.completedMatchCount};
+  }catch{return null;}finally{busy=false;}
+ }
+ async function confirm(){
+  if(busy||!preview||!ctx.current())return false;
+  const request=preview;keep();return await ctx.controller.begin(request);
+ }
+ return {prepare,keep,confirm,status:()=>({busy,ready:!!preview})};
+}
 function buttonHtml(input){
  const model=buttonModel(input);
  if(!model.visible)return '';
  const hint=model.hint?' aria-label="'+model.label+'；'+model.hint+'" title="'+model.hint+'"':'';
  return '<button type="button" class="btn btn-danger" data-action="revert-match-start"'+(model.disabled?' disabled':'')+hint+'>'+model.label+'</button>';
 }
-const api=Object.freeze({dialog:Object.freeze(dialog),buttonModel,buttonHtml,confirmed,createConfirmationController});
+const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice});
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.BXHRevertMatchStart=api;
 })(typeof window!=='undefined'?window:globalThis);

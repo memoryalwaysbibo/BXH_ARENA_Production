@@ -31,3 +31,13 @@ test('renders the existing BXH red-outline button class, without replacing the l
  assert.match(buttonHtml({...ready,scoreEvidence:'recorded'}),/disabled.*已有比賽紀錄，不可撤銷開賽/);
  assert.equal(buttonHtml({...ready,status:'waiting'}),'');
 });
+test('recorded results enable second confirmation only for separately verified unsettled remake capability',()=>{
+ const candidate={...ready,scoreEvidence:'recorded',remakeAuthorized:true,remakeVerified:true,settlementEvidence:'unsettled'};
+ assert.equal(buttonModel(candidate).mode,'remake');assert.equal(buttonModel(candidate).disabled,false);
+ for(const patch of [{remakeAuthorized:false},{remakeVerified:false},{settlementEvidence:'settled'},{settlementEvidence:undefined}])assert.equal(buttonModel({...candidate,...patch}).disabled,true);
+ assert.equal(buttonModel({...candidate,status:'settling'}).mode,'remake');
+ assert.equal(buttonModel({...candidate,status:'done'}).visible,false);
+ const {remakeDialog}=require('../modules/main-app/revert-match-start.js');
+ assert.equal(remakeDialog.title,'賽事已產生比分，是否重製賽果？');
+ assert.equal(remakeDialog.cancelLabel,'保留既有賽果');assert.equal(remakeDialog.confirmLabel,'確認重製賽果');
+});
