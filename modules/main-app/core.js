@@ -9922,7 +9922,7 @@ function renderTournamentPublishAction(readOnly){
   if(readOnly) return "";
   if(onsiteRegistrationSettingsLocked()&&state.onsiteWaitlistFinalized!==true)return '<button class="btn btn-primary" data-action="open-registration-publish-preview" disabled aria-describedby="onsite-registration-lock-notice">候補抽選中・暫停發布</button>';
   if(!state.cloudCode&&!canCreateOfficialTournament()) return `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`;
-  return `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${((typeof roomCreateFlow!=="undefined"&&roomCreateFlow)||(typeof v3ScheduleBusy!=="undefined"&&v3ScheduleBusy))?'disabled style="opacity:.65;filter:grayscale(1)"':''}>${state.meta.publishedAt&&state.cloudCode?'更新並重新發布':'完成架構並發布'}</button>`;
+  return `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${((typeof roomCreateFlow!=="undefined"&&roomCreateFlow)||(typeof v3ScheduleBusy!=="undefined"&&v3ScheduleBusy)||settingsCloudFeedback()?.status==='saving')?'disabled style="opacity:.65;filter:grayscale(1)"':''}>${state.meta.publishedAt&&state.cloudCode?'更新並重新發布':'完成架構並發布'}</button>`;
 }
 async function publishPendingPosterCover(code){
   const uid=firebaseUser&&firebaseUser.uid,roomId=state&&state.id;
@@ -9962,12 +9962,36 @@ function managedRegistrationSettingsNotice(){
 function reportManagedRegistrationSettings(){
   showToast('報名設定未儲存：本場已由候補抽選管理，請重新讀取賽事後，從「備取／抽籤」調整名額。',true);
 }
+function settingsCloudFeedback(){
+  const feedback=window.__BXH_SETTINGS_CLOUD_FEEDBACK;
+  const actor=typeof currentAuthUid==='function'?currentAuthUid():null;
+  return feedback&&feedback.roomId===state.id&&feedback.code===state.cloudCode&&feedback.actor===actor?feedback:null;
+}
+function beginSettingsCloudFeedback(operation){
+  const feedback={roomId:state.id,code:state.cloudCode,actor:typeof currentAuthUid==='function'?currentAuthUid():null,operation,status:'saving'};
+  window.__BXH_SETTINGS_CLOUD_FEEDBACK=feedback;
+  return feedback;
+}
+function finishSettingsCloudFeedback(feedback,ok){
+  feedback.status=ok?'saved':'failed';
+  const code=String(window.__BXH_LAST_CLOUD_ERROR_CODE||'');
+  feedback.error=!ok&&/^(?:functions\/)?[a-z][a-z0-9-]{1,60}$/.test(code)?code:'';
+}
+function settingsCloudFeedbackHtml(){
+  const feedback=settingsCloudFeedback();
+  if(!feedback||!feedback.code||feedback.status==='saved')return '';
+  const title=feedback.operation==='publish'?'重新發布':'賽事設定';
+  return feedback.status==='saving'?`<div class="banner" role="status" aria-live="polite">${title}｜雲端儲存中…</div>`:`<div class="banner warn" role="status">${title}尚未確認儲存${feedback.error?'（'+esc(feedback.error)+'）':''}；輸入草稿仍保留，請核對後重試。</div>`;
+}
 let registrationSettingsSaveEpoch=0;
 async function saveRegistrationSettingsAndReport(previousMeta,message,resetSettings=false){
   const epoch=++registrationSettingsSaveEpoch,room=state,meta=state.meta;
   const actor=typeof currentAuthUid==='function'?currentAuthUid():null;
   const options={registrationSettings:true};
-  let ok;try{ok=await saveState(options);}catch(e){ok=false;}
+  const feedback=room.cloudCode?beginSettingsCloudFeedback('save'):null;
+  if(feedback)render();
+  let ok;try{ok=(await saveState(options))===true;}catch(e){ok=false;}
+  if(feedback)finishSettingsCloudFeedback(feedback,ok===true||options.cloudSaved===true);
   if(epoch!==registrationSettingsSaveEpoch||state.id!==room.id||state.cloudCode!==room.cloudCode||(typeof currentAuthUid==='function'?currentAuthUid():null)!==actor)return false;
   if(ok===false&&!options.cloudSaved){
     // The failed draft never becomes a retryable whole-room snapshot.
@@ -10142,7 +10166,7 @@ async function publishV3SharedDraft(){
   finally{v3SharedPublishBusy=false;}
 }
 async function publishRegistrationConfig(){
-  const flow=arguments[0];
+  const flow=arguments[0],previous=arguments[1];
   if(!state.cloudCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3))return publishV3SharedDraft(flow);
 
   const publishingRoom=state;
@@ -10200,14 +10224,25 @@ async function publishRegistrationConfig(){
   }
 
   const publishOptions={registrationSettings:true};
-  const syncResult = await saveState(publishOptions);
-  if(syncResult===false&&!publishOptions.cloudSaved){
+  const publishingMeta=state.meta,feedback=beginSettingsCloudFeedback('publish');
+  render();
+  let syncResult;try{syncResult=await saveState(publishOptions);}catch(e){syncResult=false;}
+  const accepted=syncResult===true||publishOptions.cloudSaved===true;
+  finishSettingsCloudFeedback(feedback,accepted);
+  if(settingsCloudFeedback()!==feedback)return;
+  if(!accepted){
+    if(state===publishingRoom&&state.meta===publishingMeta){
+      if(previous){state.meta=previous.meta;state.eventInfo=previous.eventInfo;state.testLadderEnabled=previous.testLadderEnabled;}
+      else Object.assign(state.meta,publicationBefore);
+    }
     render();
     if(['onsite-registration-settings-managed','onsite-waitlist-managed'].includes(window.__BXH_LAST_CLOUD_ERROR_CODE))reportManagedRegistrationSettings();
     else showToast("報名設定尚未確認發布，請重新讀取賽事後再試。",true);
     return;
   }
+  if(previous){resetSettingsFormDraft();resetRegistrationFormDraft();}
   await publishPendingPosterCover(state.cloudCode);
+  if(settingsCloudFeedback()!==feedback)return;
   publicTournamentsCache = null; publicTournamentsError = null;
   render();
   showToast(syncResult===false?"賽事設定已更新到雲端，但本機快取未完成，請重新整理確認":"賽事設定已更新",syncResult===false);
@@ -13613,6 +13648,7 @@ function renderRegistrationSettingsPanel(showModeSelector=true){
   return `<div class="panel">
     <div class="panel-title">線上報名設定</div>
     ${showModeSelector?managedRegistrationSettingsNotice():""}
+    ${showModeSelector?settingsCloudFeedbackHtml():''}
     ${registrationFormDraftDirty ? `<div class="banner warn"><span>尚有未儲存的變更，請記得點擊下方「儲存報名設定」。</span></div>` : ""}
     ${showModeSelector ? `<div class="scoring-mode-cards">
       <button class="scoring-mode-card ${d.registrationEnabled?'active':''}" data-action="set-registration-enabled" data-value="true" ${locked?'disabled':''}>
@@ -13657,15 +13693,15 @@ function renderRegistrationSettingsPanel(showModeSelector=true){
       <button class="btn ${d.registrationVisibility==='private'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-visibility" data-value="private">不公開顯示</button>
     </div>
     <div class="btn-row" style="margin-top:14px;">
-      ${showModeSelector?`<button class="btn btn-primary" data-action="save-registration-settings" ${onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${onsitePending?'候補抽選中・暫停儲存':'儲存報名設定'}</button>`:""}
+      ${showModeSelector?`<button class="btn btn-primary" data-action="save-registration-settings" ${onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':settingsCloudFeedback()?.status==='saving'?'disabled':''}>${onsitePending?'候補抽選中・暫停儲存':'儲存報名設定'}</button>`:""}
       <button class="btn ${m.eventCancelled?'btn-danger-solid':'btn-ghost'}" data-action="toggle-event-cancelled" ${onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.eventCancelled?'恢復賽事（取消「賽事取消」狀態）':'將賽事標記為取消'}</button>
     </div>
     <div class="grid grid-2" style="margin-top:14px;">
       <div class="stat-box"><div class="label">我的賽程狀態</div><div class="value small">${status?esc(REGISTRATION_STATUS_LABELS[status]):"—"}</div></div>
-      <div class="stat-box"><div class="label">發布狀態</div><div class="value small">${m.publishedAt?("已發布於 "+new Date(m.publishedAt).toLocaleString()):"尚未發布"}</div></div>
+      <div class="stat-box"><div class="label">發布狀態</div><div class="value small">${settingsCloudFeedback()?.status==='saving'?'雲端儲存中…':settingsCloudFeedback()?.status==='failed'?'本次更新尚未確認':m.publishedAt?("已發布於 "+new Date(m.publishedAt).toLocaleString()):"尚未發布"}</div></div>
     </div>
     <div class="registration-publish-actions">
-      ${state.cloudCode || canCreateOfficialTournament() ? `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${((typeof roomCreateFlow!=="undefined"&&roomCreateFlow)||(typeof v3ScheduleBusy!=="undefined"&&v3ScheduleBusy))?'disabled style="opacity:.65;filter:grayscale(1)"':onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.publishedAt&&state.cloudCode?"更新並重新發布":"完成架構並發布"}</button>` : `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`}
+      ${state.cloudCode || canCreateOfficialTournament() ? `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${((typeof roomCreateFlow!=="undefined"&&roomCreateFlow)||(typeof v3ScheduleBusy!=="undefined"&&v3ScheduleBusy)||settingsCloudFeedback()?.status==='saving')?'disabled style="opacity:.65;filter:grayscale(1)"':onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.publishedAt&&state.cloudCode?"更新並重新發布":"完成架構並發布"}</button>` : `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`}
     </div>
     ${m.publishedAt && state.cloudCode
       ? renderInlineRegistrationShare()
@@ -14567,12 +14603,13 @@ function renderSettings(){
 
 
 
+  ${settingsCloudFeedbackHtml()}
   <div class="settings-save-bar">
     <div>
-      <strong>${settingsFormDraftDirty||registrationFormDraftDirty?'尚有未儲存設定':!state.cloudCode?(isPartnerOrganizerMode()?'本機草稿，尚未建立房號':'草稿已儲存，尚未發布'):'設定已儲存'}</strong>
+      <strong>${settingsCloudFeedback()?.status==='saving'?'雲端儲存中…':settingsCloudFeedback()?.status==='failed'?'雲端儲存尚未確認':settingsFormDraftDirty||registrationFormDraftDirty?'尚有未儲存設定':!state.cloudCode?(isPartnerOrganizerMode()?'本機草稿，尚未建立房號':'草稿已儲存，尚未發布'):'設定已儲存'}</strong>
       <span>${isPartnerOrganizerMode()&&!state.cloudCode?'此頁設定僅儲存在目前裝置；選券建房後才會取得 PTN 房號。':'活動資料、時間、賽制與線上報名資料會一起儲存。'}</span>
     </div>
-    <button class="btn btn-primary" data-action="save-meta" ${settingsReadOnly||onsiteRosterLocked?'disabled':''} ${onsiteRosterLocked?'aria-describedby="onsite-registration-lock-notice"':''}>${settingsReadOnly?'已完成・設定鎖定':onsiteRosterLocked?'候補抽選中・暫停儲存':'儲存賽事設定'}</button>
+    <button class="btn btn-primary" data-action="save-meta" ${settingsReadOnly||onsiteRosterLocked||settingsCloudFeedback()?.status==='saving'?'disabled':''} ${onsiteRosterLocked?'aria-describedby="onsite-registration-lock-notice"':''}>${settingsReadOnly?'已完成・設定鎖定':onsiteRosterLocked?'候補抽選中・暫停儲存':'儲存賽事設定'}</button>
     ${renderTournamentPublishAction(settingsReadOnly)}
   </div>
 
@@ -22675,6 +22712,7 @@ function handleAction(action, target){
   if(action==='admin-force-draw'||action==='admin-force-start'){
     offerAdminOperationalOverride(action==='admin-force-draw'?'draw-bracket':'start-tournament','管理員要求略過一般名單同步檢查');return;
   }
+  if(['save-meta','save-registration-settings','open-registration-publish-preview'].includes(action)&&settingsCloudFeedback()?.status==='saving')return;
   if(onsiteRegistrationSettingsLocked()&&state.onsiteWaitlistFinalized!==true&&['save-meta','save-registration-settings','open-registration-publish-preview','community-save-settings','toggle-event-cancelled'].includes(action)){
     showToast('候補抽選尚未完成，房間設定暫停儲存與發布；請至「人員管理 → 備取／現場抽籤」完成抽選後再操作。',true);return;
   }
@@ -26896,6 +26934,8 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       }
       // The room listener can replace state while the preview is open.
       // Apply only the reviewed settings to the current room and roster.
+      if(settingsCloudFeedback()?.status==='saving')return;
+      const previous=roomCode?{meta:{...state.meta},eventInfo:state.eventInfo,testLadderEnabled:state.testLadderEnabled}:null;
       if(tester)markTesterSandboxState(state);
       Object.assign(state.meta,sm);
       state.eventInfo=normalizeEventInfoV2(state.eventInfo);
@@ -26904,8 +26944,8 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       if(isStaffTier()&&!roomCode&&actor&&state.meta.eventAuthority!=="community"){
         state.meta.assignedStaffUids=[actor];
       }
-      resetSettingsFormDraft(); resetRegistrationFormDraft();
-      if(!roomCode)void runRoomCreateFlow();else publishRegistrationConfig();
+      if(!roomCode){resetSettingsFormDraft();resetRegistrationFormDraft();void runRoomCreateFlow();}
+      else{settingsFormDraftDirty=true;registrationFormDraftDirty=true;void publishRegistrationConfig(undefined,previous);}
     }});
     return;
   }
