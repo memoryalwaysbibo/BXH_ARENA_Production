@@ -101,6 +101,13 @@ export class ReCaptchaEnterpriseProvider{};
  await page.evaluate(()=>{ladderPublicData.players=[{uid:'alice',playerName:'測試裁判',seasonPoints:100,careerPoints:100,searchable:false,cardPublic:false}];renderPreservingScroll();});
  await page.locator('details:has(#ladder-name-query)>summary').press('Enter');
  const publicSearchStart=calls.length;
+ await page.locator('#ladder-name-query').fill('測試');
+ const preservedDraft=await page.evaluate(()=>{
+  const field=document.getElementById('ladder-name-query');field.setSelectionRange(1,1);
+  renderPreservingScroll();render();
+  return {same:document.getElementById('ladder-name-query')===field,focused:document.activeElement===field,value:field.value,caret:field.selectionStart,height:field.getBoundingClientRect().height};
+ });
+ assert.deepEqual({...preservedDraft,height:preservedDraft.height>=44},{same:true,focused:true,value:'測試',caret:1,height:true});
  await page.locator('#ladder-name-query').fill('測試裁判');
  await page.locator('[data-ladder-name-submit]').click();
  await page.locator('[data-ladder-name-results] [data-action="card-open"][data-uid="alice"]').waitFor({state:'attached'});
