@@ -37,7 +37,7 @@ function confirmed(readback,request){
    Array.isArray(publicData.matches)&&publicData.matches.length===0&&
    privateData.rosterLocked===false&&Object.keys(privateData.courtAssignments||{}).length===0&&Object.keys(publicData.courtAssignments||{}).length===0&&
    readback.privatePhase==='waiting'&&readback.publicPhase==='waiting'&&
-   ['open','closed','full','draft'].includes(readback.privateRegistrationStatus)&&readback.privateRegistrationStatus===readback.publicRegistrationStatus&&privateData.meta?.registrationStatus===readback.privateRegistrationStatus;
+   ['open','closed','full','draft','scheduled',null].includes(readback.privateRegistrationStatus)&&readback.privateRegistrationStatus===readback.publicRegistrationStatus&&privateData.meta?.registrationStatus===readback.privateRegistrationStatus;
 }
 function liveMirrorsAgree(result){
  const a=result.privateData,b=result.publicData;
