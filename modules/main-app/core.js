@@ -17565,7 +17565,9 @@ function renderTournamentDetailScreen(){
   const additionalRegistrationAvailable=confirmedRemaining>0||(t.waitlistEnabled&&waitlistRemaining>0);
 
   let actionHtml;
-  if(publicTournamentRegistrationLocked(t)||(isCommunityQuickRegistration(t)&&communityRegistrationLocked(t))){
+  if(t.registrationFlowVersion===3&&(t.eventCancelled||effStatus==="cancelled")){
+    actionHtml='<div class="hint">此賽事已取消。</div><button class="btn btn-ghost" disabled>不可報名</button>';
+  } else if(publicTournamentRegistrationLocked(t)||(isCommunityQuickRegistration(t)&&communityRegistrationLocked(t))){
     actionHtml = `<div class="banner warn"><span>賽事已開始，報名、備取與取消報名功能均已鎖定。</span></div>
       <div class="tournament-detail-bottom-actions">
         <button class="btn btn-ghost" data-action="back-to-find-events">← 返回賽事列表</button>
@@ -17638,13 +17640,30 @@ function renderTournamentDetailScreen(){
     const mine=tournamentDetailMyReg;
     const active=mine&&['pending_review','confirmed','waitlist'].includes(mine.status);
     const status=({waitlist:'備取排隊中',pending_review:'卡位成功・待審核',confirmed:'審核通過・正式正取',rejected:'審核未通過・名額已釋放',cancelled:'已取消報名'})[mine?.status];
-    const canJoin=!active&&isLoggedIn&&!profileIncomplete&&['open','full'].includes(effStatus)&&(t.availableCount!==0||t.waitlistEnabled&&Number(t.waitlistCount||0)<Number(t.waitlistCapacity||0))&&!tournamentDetailError;
+    // Preserve the ordinary player entry states instead of replacing every
+    // unavailable V3 action with an unexplained refresh button.
+    const v3ProfileIncomplete=isLoggedIn&&(!userProfile.realName||typeof userProfile.phone!=="string"||!(userProfile.profileCompleted||['staff','admin','super_admin','tester'].includes(userProfile.role)));
+    const hasWaitlist=t.waitlistEnabled&&Number(t.waitlistCount||0)<Number(t.waitlistCapacity||0);
+    const full=t.availableCount===0||(effStatus==="full"&&!Number.isFinite(t.availableCount));
+    let v3Entry="";
+    if(!active){
+      if(tournamentDetailError)v3Entry='<p class="hint">無法確認目前報名狀態，請重新整理後再報名。</p>';
+      else if(t.eventCancelled||effStatus==="cancelled")v3Entry='<p class="hint">此賽事已取消。</p><button class="btn btn-ghost" disabled>不可報名</button>';
+      else if(t.registrationEnabled!==true||!t.publishedAt||t.registrationVisibility!=="public"||t.visibility!=="public")v3Entry='<p class="hint">主辦尚未公開開放線上報名。</p><button class="btn btn-ghost" disabled>尚未開放</button>';
+      else if(effStatus==="scheduled")v3Entry='<div>'+renderRegistrationCountdown(code,t.registrationOpenAt)+'</div><button class="btn btn-ghost" disabled>尚未開放</button>';
+      else if(effStatus==="closed")v3Entry='<p class="hint">報名已截止。</p><button class="btn btn-ghost" disabled>不可報名</button>';
+      else if(!isLoggedIn)v3Entry='<p class="hint">請先登入玩家帳號才能報名。</p><button class="btn btn-primary" data-action="v3-entry-login" data-code="'+esc(code)+'">登入後報名</button>';
+      else if(v3ProfileIncomplete)v3Entry='<p class="hint">請先完成玩家資料（本名、手機及會員資料）才能報名。</p><button class="btn btn-primary" data-action="v3-entry-profile" data-code="'+esc(code)+'">前往完成資料</button>';
+      else if(full&&!hasWaitlist)v3Entry='<p class="hint">正取名額已全部保留（含待審核），目前沒有備取名額。</p><button class="btn btn-ghost" disabled>已額滿</button>';
+      else if(['open','full'].includes(effStatus))v3Entry=`<button class="btn btn-primary" data-action="v3-join" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${full?'加入備取':'立即報名・卡位'}</button>`;
+      else v3Entry='<p class="hint">目前無法報名，請確認賽事狀態。</p><button class="btn btn-ghost" disabled>不可報名</button>';
+    }
     const canCancel=active&&t.cancellationDeadline&&now<t.cancellationDeadline;
     actionHtml=`<div class="registration-result-panel" id="registration-result-panel"><div class="registration-result-title">${esc(status||'V3 先卡位後審核')}</div>
       <p class="hint">${active?(mine.status==='waitlist'?'目前排隊備取，名額釋出後依序轉為待審核。':mine.status==='pending_review'?'已為您保留名額，等待主辦方審核。':'已取得正式參賽資格。'):'送出報名後先保留名額，經審核通過才成為正式正取。'}</p>
       ${status&&mine.sequence?'<p>卡位序號：'+esc(String(mine.sequence))+'</p>':''}
       ${tournamentDetailError?'<p role="alert">'+esc(tournamentDetailError)+'</p>':''}
-      ${canJoin?`<button class="btn btn-primary" data-action="v3-join" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${t.availableCount===0?'加入備取':'立即卡位'}</button>`:''}
+      ${v3Entry}
       ${canCancel?`<button class="btn btn-ghost" data-action="v3-cancel" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>取消報名</button>`:''}
       <button class="btn btn-ghost" data-action="reload-tournament-detail" data-code="${esc(code)}">重新整理狀態</button></div>`;
   }
@@ -24117,6 +24136,16 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     render();
     return;
   }
+  if(action==="v3-entry-login"||action==="v3-entry-profile"){
+    const code=target.getAttribute("data-code");
+    if(code!==tournamentDetailCode||tournamentDetailData?.registrationFlowVersion!==3)return;
+    pendingRegistrationCode=code;
+    if(action==="v3-entry-login"){
+      guestReadOnlyMode=false;currentRole="player";pendingLoginIntent="player";playerLoginError="";appPhase="player-login";render();return;
+    }
+    if(!userProfile||!firebaseUser)return;
+    appPhase="player-center";playerActiveTab="profile";playerProfileSection="overview";playerProfileEditError="";playerProfileEditOpen=true;render();return;
+  }
   if(action==="v3-join"||action==="v3-cancel"){
     const code=target.getAttribute("data-code");
     if(isGuestReadOnlyContext()||tournamentDetailBusy||tournamentDetailData?.registrationFlowVersion!==3||code!==tournamentDetailCode)return;
@@ -24446,6 +24475,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       publicTournamentsCache=null; invalidateMyRegistrationsCache();
       engagementRequestGeneration++;engagementLoading=false;engagementSnapshot=null;requestEngagementSnapshot(true);
       showToast(oldRealName!==realName?"資料已更新；本名修改後需重新由後台確認":"會員資料已更新");
+      if(pendingRegistrationCode&&tournamentDetailData?.registrationFlowVersion===3&&tournamentDetailCode===pendingRegistrationCode){await openPendingRegistrationTournament();return;}
       render();
     })();
     return;
