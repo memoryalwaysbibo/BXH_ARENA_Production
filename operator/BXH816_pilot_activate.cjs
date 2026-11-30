@@ -29,7 +29,7 @@ async function verifyLiveCompatibility(){
  const base='https://firebaserules.googleapis.com/v1/',release=await (await get(base+'projects/bxh-arena/releases/cloud.firestore',true)).json();
  need(release.rulesetName?.startsWith('projects/bxh-arena/rulesets/'),'pilot-rules-project');
  const files=(await (await get(base+release.rulesetName,true)).json()).source?.files;
- need(files?.length===1&&crypto.createHash('sha256').update(files[0].content).digest('hex')==='fe2625376f5acc5a1983d69cd6027972d14b34b9abfa6eeba248098f1b7776b6','pilot-rules-drift');
+ need(files?.length===1&&crypto.createHash('sha256').update(files[0].content).digest('hex')==='f966d435e008b52f4fee20fdcaa94455f96eac6785c17039559e3bfc9170af27','pilot-rules-drift');
  const asset=Buffer.from(await (await get('https://arena.bxh.com.tw/modules/scoring/four-court-browser.js?s2pilot='+Date.now())).arrayBuffer());
  need(crypto.createHash('sha256').update(asset).digest('hex')==='b16c06fdf38c9c9cf77534cfde08d75d9ece8c6963f72e5165e7e54d68eb1d73','pilot-frontend-drift');
 }
