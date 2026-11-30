@@ -9921,7 +9921,7 @@ function renderTournamentPublishAction(readOnly){
   if(readOnly) return "";
   if(onsiteRegistrationSettingsLocked()&&state.onsiteWaitlistFinalized!==true)return '<button class="btn btn-primary" data-action="open-registration-publish-preview" disabled aria-describedby="onsite-registration-lock-notice">候補抽選中・暫停發布</button>';
   if(!state.cloudCode&&!canCreateOfficialTournament()) return `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`;
-  return `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${typeof roomCreateFlow!=="undefined"&&roomCreateFlow?'disabled style="opacity:.65;filter:grayscale(1)"':''}>${state.meta.publishedAt&&state.cloudCode?'更新並重新發布':'完成架構並發布'}</button>`;
+  return `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${((typeof roomCreateFlow!=="undefined"&&roomCreateFlow)||(typeof v3ScheduleBusy!=="undefined"&&v3ScheduleBusy))?'disabled style="opacity:.65;filter:grayscale(1)"':''}>${state.meta.publishedAt&&state.cloudCode?'更新並重新發布':'完成架構並發布'}</button>`;
 }
 async function publishPendingPosterCover(code){
   const uid=firebaseUser&&firebaseUser.uid,roomId=state&&state.id;
@@ -10063,6 +10063,47 @@ async function runRoomCreateFlow(){
     }else{flow.status='success';}
   }catch(e){flow.status='uncertain';flow.message=flow.cancelRequested?'無法確認取消結果，請至賽事管理核對房號'+(flow.code?' '+flow.code:'')+'。':'建立結果未確認，請至賽事管理核對，避免重複建房。';}
   renderRoomCreateFlow(flow);
+}
+let v3ScheduleBusy=false;
+function v3ScheduleFromDraft(){
+  const d=settingsFormDraft,rd=registrationFormDraft;
+  return {eventDate:d.date||"",startAt:d.startTime||"",checkin:d.checkin||"",registrationOpenAt:rd.registrationOpenAt,registrationCloseAt:rd.registrationCloseAt};
+}
+function v3ScheduleMatches(meta,next){
+  return (meta.date||"")===next.eventDate&&(meta.startTime||"")===next.startAt&&(meta.checkin||"")===next.checkin&&meta.registrationOpenAt===next.registrationOpenAt&&meta.registrationCloseAt===next.registrationCloseAt;
+}
+function v3PublishedScheduleChanged(){
+  return isV3ManagementRoom()&&!!state.cloudCode&&!!state.meta.publishedAt&&!v3ScheduleMatches(state.meta,v3ScheduleFromDraft());
+}
+function openV3SchedulePreview(){
+  if(v3ScheduleBusy)return;
+  ensureSettingsFormDraft();ensureRegistrationFormDraft();syncSettingsDraftFromDom();syncRegistrationDraftFromDom();
+  const next=v3ScheduleFromDraft(),code=state.cloudCode,roomId=state.id,actor=currentAuthUid();
+  if(state.startedAt||state.bracketSize||state.matches?.length||state.meta.eventCancelled){showToast("賽事已開始、取消或已有對戰表，無法重新開放報名。",true);return;}
+  if(!next.eventDate||!Number.isFinite(Date.parse(next.eventDate+"T00:00+08:00"))||![next.startAt,next.checkin].every(v=>v===""||/^([01]\d|2[0-3]):[0-5]\d$/.test(v))||![next.registrationOpenAt,next.registrationCloseAt].every(v=>Number.isSafeInteger(v)&&v>0)||next.registrationOpenAt>=next.registrationCloseAt||next.registrationCloseAt<=Date.now()){
+    showToast("請確認活動日期、時間，以及報名截止晚於現在和報名開放時間。",true);return;
+  }
+  const fmt=ms=>new Date(ms).toLocaleString("zh-TW",{timeZone:"Asia/Taipei"});
+  openModal({type:"generic",title:"更新 V3 賽事與報名時間",message:["活動日期："+next.eventDate,"開賽："+(next.startAt||"未設定"),"報到："+(next.checkin||"未設定"),"報名開放："+fmt(next.registrationOpenAt),"報名截止："+fmt(next.registrationCloseAt),"取消期限："+fmt(next.registrationCloseAt+10800000),"此操作僅更新時間；原有報名、名額及其他設定不變。"].join("\n"),confirmLabel:"確認更新發布",onConfirm:()=>{
+    const current=()=>state.id===roomId&&state.cloudCode===code&&currentAuthUid()===actor;
+    if(v3ScheduleBusy||!current())return;
+    v3ScheduleBusy=true;render();
+    (async()=>{
+      try{
+        const result=await window.engagementService.registrationV3Operation({code,action:"updateSchedule",...next});
+        if(result?.ok!==true||result.code!==code||result.registrationCloseAt!==next.registrationCloseAt||result.registrationOpenAt!==next.registrationOpenAt||result.startAt!==next.startAt||result.eventDate!==next.eventDate||result.checkin!==next.checkin)throw Error("registration-operation-unconfirmed");
+        if(!current())return;
+        const latest=await window.cloudSync.joinRoom(code,{serverOnly:true});
+        if(!current())return;
+        if(latest?.ok!==true||latest.data?.id!==roomId||!v3ScheduleMatches(latest.data.meta||{},next)||latest.data.meta?.cancellationDeadline!==next.registrationCloseAt+10800000)throw Error("registration-operation-unconfirmed");
+        applyRemoteState(latest.data,true);
+        if(!current()||!v3ScheduleMatches(state.meta,next)||state.meta.cancellationDeadline!==next.registrationCloseAt+10800000)throw Error("registration-operation-unconfirmed");
+        publicTournamentsCache=null;publicTournamentsError=null;
+        showToast("賽事與報名時間已更新發布");
+      }catch(e){if(current())showToast(v3PublishError(e,"更新發布",code),true);}
+      finally{v3ScheduleBusy=false;render();}
+    })();
+  }});
 }
 let v3SharedPublishBusy=false;
 async function publishV3SharedDraft(){
@@ -13621,7 +13662,7 @@ function renderRegistrationSettingsPanel(showModeSelector=true){
       <div class="stat-box"><div class="label">發布狀態</div><div class="value small">${m.publishedAt?("已發布於 "+new Date(m.publishedAt).toLocaleString()):"尚未發布"}</div></div>
     </div>
     <div class="registration-publish-actions">
-      ${state.cloudCode || canCreateOfficialTournament() ? `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${typeof roomCreateFlow!=="undefined"&&roomCreateFlow?'disabled style="opacity:.65;filter:grayscale(1)"':onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.publishedAt&&state.cloudCode?"更新並重新發布":"完成架構並發布"}</button>` : `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`}
+      ${state.cloudCode || canCreateOfficialTournament() ? `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${((typeof roomCreateFlow!=="undefined"&&roomCreateFlow)||(typeof v3ScheduleBusy!=="undefined"&&v3ScheduleBusy))?'disabled style="opacity:.65;filter:grayscale(1)"':onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.publishedAt&&state.cloudCode?"更新並重新發布":"完成架構並發布"}</button>` : `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`}
     </div>
     ${m.publishedAt && state.cloudCode
       ? renderInlineRegistrationShare()
@@ -17388,7 +17429,9 @@ async function startAdminRosterWatch(){
       adminRosterSyncChain=adminRosterSyncChain.catch(()=>{}).then(async()=>{
         if(!registrationRosterContextIsCurrent(context) || rows!==adminRegistrationsCache || peopleRosterBusy) return;
         let result;
-        if(peopleOnsiteWaitlistManaged()){
+        if(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3){
+          if(!state.startedAt)result=await syncLatestOnlineRosterBeforeLock(rows);
+        }else if(peopleOnsiteWaitlistManaged()){
           result=await refreshBackendRegistrationRoster(context);
         }else if(isCommunityQuickRegistration(state)){
           const catchup=catchupPending&&canCatchUpCommunityRegistrationRoster();
@@ -20396,7 +20439,7 @@ function render(){
     inviter:()=>isCommunityRoomOwner()&&!isTester(),support:()=>canSupportCommunityCourt(),
     manager:()=>canManageRefereeSeats(),render,toast:showRefereeSeatToast,
     roomMissing:({code,roomId})=>{const selected=state;if(selected.id===roomId)void detachConfirmedDeletedRoom(code,selected);}});
-  window.BXHQrCheckin?.bind({state:()=>state,uid:()=>userProfile?.active===true?firebaseUser?.uid:null,render,qr:renderQrCodeInto,applyRemote:data=>applyRemoteState(data,true),toast:showToast});
+  window.BXHQrCheckin?.bind({state:()=>state,uid:()=>userProfile?.active===true?firebaseUser?.uid:null,render,qr:renderQrCodeInto,applyRemote:data=>applyRemoteState(data,true),toast:showToast,prepareRoster:async()=>{if(isV3ManagementRoom())await syncLatestOnlineRosterBeforeLock();}});
   window.BXHCommunityRefereeInvite?.bind({state:()=>state,uid:()=>userProfile?.active===true?firebaseUser?.uid:null,
     inviter:()=>isCommunityRoomOwner()&&!isTester(),render,qr:renderQrCodeInto,toast:showToast,open:openCommunityRefereeRoom,
     ticketInvite:{enabled:()=>window.BXH_PTN_TICKET_SALE===true,hostRoom:()=>window.BXHCommerce?.ticketInviteHostRoom?.(),
@@ -22883,12 +22926,24 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
           if(key!==v3ReviewKey())return;
           showToast(action==="v3-review-approve"?"審核通過":"已駁回並釋位");
         }else if(action==="v3-review-sync"){
-          await op({code,action:"syncSummary"});
+          await syncLatestOnlineRosterBeforeLock();
           if(key!==v3ReviewKey())return;
           showToast("正式名單與摘要已同步");
         }
         const result=await op({code,action:"reviewPage",limit:20,afterSequence:action==="v3-review-next"?page?.nextSequence||0:0});
-        if(key===v3ReviewKey())v3ReviewPage={...result,key};
+        if(key!==v3ReviewKey())return;
+        if(result?.ok!==true)throw Error("registration-operation-unconfirmed");
+        v3ReviewPage={...result,key};
+        // The review ledger is current even when the asynchronously projected
+        // roster has not caught up. Reconcile only on a count mismatch, not
+        // on every read or pending-review operation.
+        const expected=result?.summary?.confirmedCount;
+        const local=state.meta?.battleMode==='team'?(state.teams||[]).length:(state.players||[]).length;
+        if(!state.startedAt&&Number.isSafeInteger(expected)&&local!==expected){
+          const synced=await syncLatestOnlineRosterBeforeLock();
+          if(key!==v3ReviewKey())return;
+          if(!synced?.ok||synced.confirmed!==expected)throw Error("roster-readback-failed");
+        }
       }catch(e){if(key===v3ReviewKey())v3ReviewError=mapRegistrationError(e);}
       finally{v3ReviewBusy=false;render();}
     })();return;
@@ -26617,6 +26672,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     // still actively typing in when they clicked "儲存" — belt-and-braces so
     // nothing typed is ever lost, on top of the live-sync binding.
     syncRegistrationDraftFromDom();
+    if((state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)&&state.cloudCode&&state.meta.publishedAt){ensureSettingsFormDraft();syncSettingsDraftFromDom();if(v3PublishedScheduleChanged()){openV3SchedulePreview();return;}}
     const d = registrationFormDraft;
     d.waitlistCapacity = Math.max(0, parseInt(d.waitlistCapacity,10)||0);
     d.waitlistEnabled = d.waitlistCapacity > 0;
@@ -26659,6 +26715,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   }
   if(action==="open-registration-publish-preview"){
     if(state.cloudCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)){
+      if(state.meta.publishedAt){openV3SchedulePreview();return;}
       const code=state.cloudCode,actor=currentAuthUid();
       if(!code)return;
       openModal({type:"generic",title:"發布 V3 報名",message:"確認發布目前已儲存的 V3 賽事及報名設定？",confirmLabel:"發布",onConfirm:()=>{
@@ -26823,6 +26880,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     ensureRegistrationFormDraft();
     syncSettingsDraftFromDom();
     syncRegistrationDraftFromDom();
+    if((state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)&&state.cloudCode&&state.meta.publishedAt&&v3PublishedScheduleChanged()){openV3SchedulePreview();return;}
 
     const d=settingsFormDraft;
     const rd=registrationFormDraft;
