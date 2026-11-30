@@ -17,4 +17,6 @@ jobs:
       - run: python3 operator/PTN_expansion_threeway_review.py --self-test
       - run: python3 -m py_compile operator/PTN_expansion_conflict_resolution.py
       - run: python3 operator/PTN_expansion_conflict_resolution.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_overlay_plan.py
+      - run: python3 operator/PTN_expansion_overlay_plan.py --self-test
       - run: bash -n operator/PTN_expansion_cloudshell_review.sh
