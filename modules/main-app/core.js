@@ -9918,7 +9918,7 @@ function renderTournamentPublishAction(readOnly){
   if(readOnly) return "";
   if(onsiteRegistrationSettingsLocked()&&state.onsiteWaitlistFinalized!==true)return '<button class="btn btn-primary" data-action="open-registration-publish-preview" disabled aria-describedby="onsite-registration-lock-notice">候補抽選中・暫停發布</button>';
   if(!state.cloudCode&&!canCreateOfficialTournament()) return `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`;
-  return `<button class="btn btn-primary" data-action="open-registration-publish-preview">${state.meta.publishedAt&&state.cloudCode?'更新並重新發布':'完成架構並發布'}</button>`;
+  return `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${typeof roomCreateFlow!=="undefined"&&roomCreateFlow?'disabled style="opacity:.45"':''}>${state.meta.publishedAt&&state.cloudCode?'更新並重新發布':'完成架構並發布'}</button>`;
 }
 async function publishPendingPosterCover(code){
   const uid=firebaseUser&&firebaseUser.uid,roomId=state&&state.id;
@@ -10027,37 +10027,78 @@ function v3SharedDraftErrors(m){
   if(Number.isSafeInteger(m.registrationCloseAt)&&!Number.isSafeInteger(m.cancellationDeadline))errors.push("取消期限尚未正確產生，請重新填寫報名截止時間。");
   return errors;
 }
+// A single in-flight new-room publication owns the modal and submit lock.
+let roomCreateFlow=null;
+function roomCreateModal(flow){
+  const busy=flow.status==='creating'||flow.status==='cancelling';
+  const title={creating:'房間建立中…',cancelling:'正在取消建立…',success:'房間已完成建立',failure:'房間建立失敗',uncertain:'建立結果尚未確認',cancelled:'房間已取消'}[flow.status];
+  const message=flow.status==='creating'?'正在建立賽事，請稍候。':flow.status==='cancelling'?'等待原建房結果並確認取消，請勿關閉頁面。':flow.status==='success'?'房號：'+flow.code:flow.message||'原本的賽事設定已保留。';
+  const spinner=busy?'<progress aria-label="處理中" style="width:100%"></progress>':'';
+  return `<div class="modal-overlay confirmation-overlay" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-box"><h3>${esc(title)}</h3><div role="status" aria-live="polite">${spinner}<p>${esc(message)}</p></div><div class="btn-row">${busy?`<button class="btn btn-ghost btn-block" data-action="room-create-cancel" ${flow.status==='cancelling'?'disabled':''}>取消建立</button><button class="btn btn-primary btn-block" style="opacity:.45" disabled>確認發布</button>`:`<button class="btn btn-primary btn-block" data-action="room-create-ack">${flow.status==='success'?'確認 ✅（返回報名管理）':flow.status==='uncertain'?'確認（查看賽事管理）':'返回賽事設定'}</button>`}</div></div></div>`;
+}
+function renderRoomCreateFlow(flow){if(roomCreateFlow===flow){pendingModal=flow;render();}}
+async function cancelCreatedRoom(flow){
+  if(currentAuthUid()!==flow.actor||state.cloudCode!==flow.code)throw Error('room-not-confirmed');
+  const previous=state.meta.eventCancelled;
+  state.meta.eventCancelled=true;
+  const options={registrationSettings:true};
+  const ok=await saveState(options);
+  if(ok!==true&&!options.cloudSaved){state.meta.eventCancelled=previous;throw Error('cancel-not-confirmed');}
+  publicTournamentsCache=null;publicTournamentsError=null;
+}
+async function runRoomCreateFlow(){
+  if(roomCreateFlow)return;
+  const flow={type:'room-create-progress',status:'creating',actor:currentAuthUid(),draftId:state.id,code:null,cancelRequested:false};
+  roomCreateFlow=flow;renderRoomCreateFlow(flow);
+  try{
+    const result=await publishRegistrationConfig(flow);
+    if(result?.code)flow.code=result.code;
+    if(result?.ok!==true){flow.status=result?.uncertain?'uncertain':'failure';flow.message=result?.message||'雲端操作未確認，請查看賽事管理。';}
+    else if(flow.cancelRequested){
+      if(flow.code)await cancelCreatedRoom(flow);
+      flow.status='cancelled';flow.message=flow.code?'房號 '+flow.code+' 已標記取消。':'尚未送出建房請求，已取消。';
+    }else{flow.status='success';}
+  }catch(e){flow.status='uncertain';flow.message=flow.cancelRequested?'無法確認取消結果，請至賽事管理核對房號'+(flow.code?' '+flow.code:'')+'。':'建立結果未確認，請至賽事管理核對，避免重複建房。';}
+  renderRoomCreateFlow(flow);
+}
 let v3SharedPublishBusy=false;
 async function publishV3SharedDraft(){
-  if(v3SharedPublishBusy||!isSuperAdmin())return;
-  if(state.players?.length||state.matches?.length){showToast("V3 新房不得帶入既有出賽名單或對戰表。",true);return;}
+  const flow=arguments[0];
+  if(v3SharedPublishBusy||!isSuperAdmin())return {ok:false,message:"目前帳號不可建立 V3 房間，或建房已在進行。"};
+  if(state.players?.length||state.matches?.length){const message="V3 新房不得帶入既有出賽名單或對戰表。";showToast(message,true);return {ok:false,message};}
   const draft=state,actor=currentAuthUid(),m=draft.meta;
   const issues=v3SharedDraftErrors(m);
-  if(issues.length){showToast(issues.join(" "),true);return;}
+  if(issues.length){showToast(issues.join(" "),true);return {ok:false,message:issues.join(" ")};}
   v3SharedPublishBusy=true;
   let stage="建立草稿";
   try{
     await saveRecord(draft);
+    if(flow?.cancelRequested)return {ok:true};
     const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime||"",registrationVisibility:m.registrationVisibility??"public",capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch,participantNameMode:m.participantNameMode,teamSize:m.teamSize,waitlistCapacity:m.waitlistCapacity??0,venue:venueForEventState(draft)});
     if(created?.ok!==true||!created.code)throw Error("registration-operation-unconfirmed");
-    if(state!==draft||actor!==currentAuthUid())return;
+    if(flow)flow.code=created.code;
+    if(state!==draft||actor!==currentAuthUid())return {ok:false,uncertain:true,code:created.code,message:"房間或帳號已切換，請確認原房號。"};
     draft.cloudCode=created.code;
     await saveRecord(draft);
     stage="正式發布";
-    const published=await window.engagementService.registrationV3Operation({code:created.code,action:"publishRoom"});
-    if(published?.ok!==true)throw Error("registration-operation-unconfirmed");
-    if(state!==draft||actor!==currentAuthUid())return;
+    if(!flow?.cancelRequested){
+      const published=await window.engagementService.registrationV3Operation({code:created.code,action:"publishRoom"});
+      if(published?.ok!==true)throw Error("registration-operation-unconfirmed");
+    }
+    if(state!==draft||actor!==currentAuthUid())return {ok:false,uncertain:true,code:created.code,message:"房間或帳號已切換，請確認原房號。"};
     stage="讀回房間";
     const joined=await resolveAndJoinTournamentByCode(created.code,{forcePrivate:true});
     if(joined.ok){appPhase="app";activeTab="settings";render();}
-    else{adminTournamentListOpen=true;await loadAdminTournamentList();}
+    else{adminTournamentListOpen=true;await loadAdminTournamentList();if(flow)return {ok:false,uncertain:true,code:created.code,message:"房間已建立，但尚未讀回。房號："+created.code};}
     publicTournamentsCache=null;
-    showToast("V3 賽事已發布，代碼："+created.code);
-  }catch(e){showToast(v3PublishError(e,stage,draft.cloudCode),true);render();}
+    if(!flow)showToast("V3 賽事已發布，代碼："+created.code);
+    return {ok:true,code:created.code};
+  }catch(e){const message=v3PublishError(e,stage,draft.cloudCode);showToast(message,true);render();return {ok:false,uncertain:!!draft.cloudCode||/unconfirmed|deadline|unavailable|internal|unknown/i.test(String(e?.code||e?.message||"")),message,code:draft.cloudCode};}
   finally{v3SharedPublishBusy=false;}
 }
 async function publishRegistrationConfig(){
-  if(!state.cloudCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3))return publishV3SharedDraft();
+  const flow=arguments[0];
+  if(!state.cloudCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3))return publishV3SharedDraft(flow);
 
   const publishingRoom=state;
   const publicationBefore={publishedAt:state.cloudCode?state.meta.publishedAt:null,registrationStatus:state.cloudCode?state.meta.registrationStatus:'draft'};
@@ -10072,11 +10113,12 @@ async function publishRegistrationConfig(){
 
   if(!state.cloudCode){
     if(window.cloudSync && window.cloudSync.connect) await window.cloudSync.connect();
+    if(flow?.cancelRequested){await restoreUnpublishedDraft();return {ok:true};}
     if(!cloudAvailable()){
       await restoreUnpublishedDraft();
       render();
-      showToast("已保存草稿，但目前無法連上雲端，因此尚未正式發布", true);
-      return;
+      const message="已保存草稿，但目前無法連上雲端，因此尚未正式發布";showToast(message,true);
+      return {ok:false,message};
     }
     cloudStatus = "connecting"; render();
     let code;
@@ -10084,9 +10126,11 @@ async function publishRegistrationConfig(){
     if(!code){
       await restoreUnpublishedDraft();
       cloudStatus = "error"; render();
-      showToast(cloudCreateRoomErrorMessage("發布失敗")+"；草稿仍已保留", true);
-      return;
+      const message=cloudCreateRoomErrorMessage("發布失敗")+"；草稿仍已保留";showToast(message,true);
+      return {ok:false,uncertain:!window.__BXH_LAST_ROOM_CREATE_REASON&&!/permission-denied|unauthenticated|already-exists/.test(String(window.__BXH_LAST_CLOUD_ERROR_CODE||"")),message};
     }
+    if(flow)flow.code=code;
+    if(state!==publishingRoom||(flow&&currentAuthUid()!==flow.actor))return {ok:false,uncertain:true,code,message:"房間已建立，但目前頁面已切換，請核對房號。"};
     state.cloudCode = code;
     await saveRecord(state);
 
@@ -10105,9 +10149,9 @@ async function publishRegistrationConfig(){
     cloudStatus = "connected"; cloudLastSyncAt = Date.now();
     publicTournamentsCache = null; publicTournamentsError = null;
     render();
-    showToast("賽事已發布，代碼："+code);
+    if(!flow)showToast("賽事已發布，代碼："+code);
     if(!postCreateOk) showToast("賽事已建立，最新內容等待雲端同步", true);
-    return;
+    return {ok:true,code};
   }
 
   const publishOptions={registrationSettings:true};
@@ -13572,7 +13616,7 @@ function renderRegistrationSettingsPanel(showModeSelector=true){
       <div class="stat-box"><div class="label">發布狀態</div><div class="value small">${m.publishedAt?("已發布於 "+new Date(m.publishedAt).toLocaleString()):"尚未發布"}</div></div>
     </div>
     <div class="registration-publish-actions">
-      ${state.cloudCode || canCreateOfficialTournament() ? `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.publishedAt&&state.cloudCode?"更新並重新發布":"完成架構並發布"}</button>` : `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`}
+      ${state.cloudCode || canCreateOfficialTournament() ? `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${typeof roomCreateFlow!=="undefined"&&roomCreateFlow?'disabled style="opacity:.45"':onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.publishedAt&&state.cloudCode?"更新並重新發布":"完成架構並發布"}</button>` : `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`}
     </div>
     ${m.publishedAt && state.cloudCode
       ? renderInlineRegistrationShare()
@@ -19260,7 +19304,7 @@ let googleLinkError="";
 // 不在儲存中時可直接退出；儲存中則避免中斷狀態。
 document.addEventListener("keydown",(ev)=>{
   if(ev.key==="Escape" && pendingModal?.type==="player-password-change"){
-    if(!pendingModal.confirmBusy)closeModal();
+    if(pendingModal.type!=="room-create-progress"&&!pendingModal.confirmBusy)closeModal();
     return;
   }
   if(ev.key==="Escape" && playerProfileEditOpen && !playerProfileEditBusy){
@@ -19745,6 +19789,7 @@ function isCurrentPlayerPasswordModal(mm){
 function renderModal(){
   if(!pendingModal) return "";
   const mm = pendingModal;
+  if(mm.type==="room-create-progress")return roomCreateModal(mm);
   if(mm.type==="player-password-change"&&!isCurrentPlayerPasswordModal(mm)){pendingModal=null;return "";}
   let body = mm.messageIsHtml ? `<div class="modal-rich-content">${mm.message||""}</div>` : `<p>${esc(mm.message).replace(/\n/g,"<br>")}</p>`;
   if(mm.showNewTournamentRegistrationVersion===true)body+=renderNewTournamentRegistrationVersion();
@@ -22483,6 +22528,19 @@ async function handleTeamMatchAction(action,target){
   finally{teamMatchActionsBusy.delete(busyKey);}
 }
 function handleAction(action, target){
+  if(typeof roomCreateFlow!=="undefined"&&roomCreateFlow){
+    const flow=roomCreateFlow;
+    if(action==='room-create-cancel'&&flow.status==='creating'){flow.cancelRequested=true;flow.status='cancelling';renderRoomCreateFlow(flow);return;}
+    if(action==='room-create-ack'&&!['creating','cancelling'].includes(flow.status)){
+      roomCreateFlow=null;pendingModal=null;
+      if(flow.status==='success'&&state.cloudCode===flow.code){appPhase='app';activeTab='registrations';}
+      else if(flow.status==='uncertain'){appPhase='app';activeTab='management';adminTournamentListOpen=true;void loadAdminTournamentList();}
+      else activeTab='settings';
+      render();return;
+    }
+    // Ignore stale clicks, modal dismissal, and underlying actions while the flow owns the screen.
+    return;
+  }
   if((action==='draw-bracket'||action==='admin-force-draw')&&window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)){
     showToast("本場請使用「分組抽籤」",true);return;
   }
@@ -26693,7 +26751,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
         state.meta.assignedStaffUids=[actor];
       }
       resetSettingsFormDraft(); resetRegistrationFormDraft();
-      publishRegistrationConfig();
+      if(!roomCode)void runRoomCreateFlow();else publishRegistrationConfig();
     }});
     return;
   }
