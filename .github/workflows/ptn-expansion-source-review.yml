@@ -23,4 +23,7 @@ jobs:
       - run: python3 operator/PTN_expansion_package_review.py --self-test
       - run: python3 -m py_compile operator/PTN_expansion_package_static_review.py
       - run: python3 operator/PTN_expansion_package_static_review.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_family_writer_review.py operator/PTN_expansion_family_writer_repair.py
+      - run: python3 operator/PTN_expansion_family_writer_review.py --self-test
+      - run: python3 operator/PTN_expansion_family_writer_repair.py --self-test
       - run: bash -n operator/PTN_expansion_cloudshell_review.sh
