@@ -35,11 +35,34 @@ def inspect(z):
                       'familyWriterReferenceCount':text.count('family-registration.js'),
                       'legacyFamilyReferenceCount':text.count('family.js')}
     return result
+def self_test():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        path=Path(tmp)/'fixture.zip'
+        with zipfile.ZipFile(path,'w') as z:
+            z.writestr(WRITER,'t.ticketAccessV1.addedCapacity===0')
+            z.writestr(TRANSFORM,'t.capacity===ticketBase+ticketAdded; t.capacity<=192; t.ptnSettlementVersion===1')
+            z.writestr('index.cjs',"require('./writer-inputs/familyRegistration/family-registration.js')")
+        with zipfile.ZipFile(path) as z:
+            out=inspect(z)
+        assert out[WRITER]['markers']['oldZeroExpansion']==1
+        assert out[WRITER]['markers']['expandedCeiling192']==0
+        assert out[TRANSFORM]['markers']['expandedCeiling192']==1
+        assert out['index.cjs']['familyWriterReferenceCount']==1
+        assert not out['writer-inputs/familyRegistration/family.js']['present']
+    print('Materialized writer marker separation assertions passed')
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--package-dir',type=Path,required=True)
-    p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--self-test',action='store_true')
+    p.add_argument('--package-dir',type=Path)
+    p.add_argument('--output',type=Path)
     a=p.parse_args()
+    if a.self_test:
+        self_test()
+        return
+    if not a.package_dir or not a.output:
+        p.error('package directory and output required')
     os.umask(0o077)
     m=json.loads((a.package_dir/'manifest.json').read_text())
     if m.get('status')!='PRIVATE_ZIP_CANDIDATES_NOT_DEPLOYABLE' or m.get('productionWrites')!=0:
