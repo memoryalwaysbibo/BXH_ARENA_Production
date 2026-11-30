@@ -3724,6 +3724,17 @@ if(testerSession){
             let remoteState=null;
             try{ remoteState=typeof remoteDoc.data==="string"?JSON.parse(remoteDoc.data):remoteDoc.data; }catch(e){}
             if(options.bracketCommit&&(!remoteState?.id||remoteState.id!==data.id))throw new Error('bracket-room-changed');
+            // Score-history integrity for a cancellation on the ordinary room store.
+            // Read the current authoritative snapshot inside the same transaction.
+            if(data.meta?.eventCancelled===true&&remoteState?.meta?.eventCancelled!==true){
+              const checks=window.BXHMatchUtils;
+              if(!remoteState||!checks?.tournamentHasResultData||remoteDoc.scoreStorage||checks.tournamentHasSeparateScoreAuthority(remoteState)||checks.tournamentHasSeparateScoreAuthority(data))throw Error('cancellation-score-unconfirmed');
+              if(checks.tournamentHasResultData(remoteState)||checks.tournamentHasResultData(data))throw Error('cancellation-has-results');
+            }
+            if(remoteState?.meta?.eventCancelled===true){
+              if(data.meta?.eventCancelled!==true&&options.eventCancellation!==true)throw Error('cancelled-room-stale');
+              if(!window.BXHMatchUtils?.tournamentHasResultData(remoteState)&&window.BXHMatchUtils?.tournamentHasResultData(data))throw Error('cancelled-room-has-results');
+            }
             // Room ownership is established on creation, never by a later editor.
             // Use the server document as the source of truth, not the caller's
             // possibly stale local room or current signed-in user's display name.

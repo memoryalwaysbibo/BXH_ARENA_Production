@@ -6400,6 +6400,7 @@ function canUseRefereeSeatCommands(st=state){
     &&st.meta.refereeSeatsV1?.version===1&&canJoinRefereeSeats(st));
 }
 function canOperateStation(stationNum, st=state){
+  if(st?.meta?.eventCancelled===true)return false;
   const bucketView=st.cloudCode&&window.cloudSync?.bucketView?.(st.cloudCode);
   if((Object.hasOwn(st,"scoreStorage")||bucketView)&&bucketView?.status!=="ready")return false;
   if(bucketView?.pending?.includes("dispatch"))return false;
@@ -6421,6 +6422,7 @@ function canOperateMatchStation(matchOrId, st=state){
   return !!(m && canOperateStation(m.station,st));
 }
 function requireStationPermission(matchOrId, st=state){
+  if(st?.meta?.eventCancelled===true){showToast("此賽事已取消，不可送分。",true);return false;}
   if(st&&st.archiveStatus==="completed"){ showToast("此賽事已完成並封存，目前為唯讀。",true); return false; }
   const m=typeof matchOrId==="string" ? ((st&&st.matches)||[]).find(x=>x.id===matchOrId) : matchOrId;
   if(refereeUploadPending(m,st)){showToast("分數上傳中，請勿重複操作本台。",true);return false;}
@@ -6971,7 +6973,7 @@ async function saveState(options={}){
   if(options.registrationSettings===true && snapshot.cloudCode){
     if(!cloudAvailable()||currentRole==='guest'){window.__BXH_LAST_CLOUD_ERROR_CODE=cloudAvailable()?'permission-denied':'unavailable';return false;}
     try{
-      const writeOptions={registrationSettings:true,...(snapshot.startedAt&&window.BXHBracketCommit?{bracketStartSignature:window.BXHBracketCommit.signature(snapshot)}:{})};
+      const writeOptions={registrationSettings:true,...(options.eventCancellation===true?{eventCancellation:true}:{}),...(snapshot.startedAt&&window.BXHBracketCommit?{bracketStartSignature:window.BXHBracketCommit.signature(snapshot)}:{})};
       const ok=await enqueueCloudStateWrite(snapshot.cloudCode,snapshot,writeOptions);
       if(ok!==true){
         // Policy rejection is not a disconnected Firebase session. Keep the
@@ -9958,6 +9960,48 @@ function managedRegistrationSettingsNotice(){
   return '<div class="banner warn" id="onsite-registration-lock-notice" role="status"><span>本場已由現場候補抽選管理，正取／備取名額與報名時間已鎖定。名額及人員異動請至「人員管理 → 備取／現場抽籤」處理；重新開啟候補不會重新開放線上報名。</span>'+
     (state.onsiteWaitlistFinalized!==true?'<span>候補抽選尚未完成，房間設定暫停儲存與發布；完成抽選後恢復活動基本資料儲存。</span>':'')+
     (canManageOnsiteWaitlist()?'<button class="btn btn-ghost btn-sm" data-action="open-registration-waitlist">前往備取／抽籤</button>':'')+'</div>';
+}
+// Cancellation is a lifecycle operation, not a registration deadline change.
+function eventCancellationHasResults(st=state){
+  return window.BXHMatchUtils.tournamentHasResultData(st);
+}
+function eventCancellationUnavailable(st=state){
+  if(eventCancellationHasResults(st))return '本場已有比分或賽果，不可取消賽事。';
+  // Separate score authorities must confirm their own score history before cancellation.
+  if(window.BXHMatchUtils.tournamentHasSeparateScoreAuthority(st))return '此賽事的比分須由專屬資料來源確認，目前尚不能確認無比分。';
+  return '';
+}
+function eventCancellationButtonHtml(){
+  const restoring=state.meta.eventCancelled===true;
+  const reason=!restoring&&eventCancellationUnavailable();
+  const busy=settingsCloudFeedback()?.status==='saving';
+  const locked=onsiteRegistrationSettingsLocked()&&state.onsiteWaitlistFinalized!==true;
+  const disabled=!!(reason||busy||locked||state.archiveStatus==='completed');
+  return `<button class="btn ${restoring?'btn-ghost':'btn-danger'}" data-action="toggle-event-cancelled" ${disabled?'disabled':''}>${restoring?'恢復賽事':'取消賽事'}</button>${reason?`<p class="hint">${esc(reason)}</p>`:''}`;
+}
+function openEventCancellationConfirmation(){
+  const room=state,roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
+  const cancel=state.meta.eventCancelled!==true;
+  const blocked=cancel&&eventCancellationUnavailable();
+  if(blocked){showToast(blocked,true);return;}
+  if(settingsCloudFeedback()?.status==='saving')return;
+  openModal({type:'generic',title:cancel?'取消賽事':'恢復賽事',message:cancel?'確認目前尚未產生比分或賽果。取消後將停止報名及賽事操作，保留既有名單與紀錄。是否繼續？':'確定恢復此賽事？',danger:cancel,confirmLabel:'確認',onConfirm:async()=>{
+    if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||!canOperateCurrentTournament())return;
+    if(settingsCloudFeedback()?.status==='saving'||state.archiveStatus==='completed'||(onsiteRegistrationSettingsLocked()&&state.onsiteWaitlistFinalized!==true))return;
+    if((state.meta.eventCancelled!==true)!==cancel)return;
+    const reason=cancel&&eventCancellationUnavailable();
+    if(reason){showToast(reason,true);return;}
+    const previous={...state.meta};
+    state.meta={...state.meta,eventCancelled:cancel};
+    const edited=state.meta,feedback=beginSettingsCloudFeedback('save'),options={registrationSettings:true,eventCancellation:true};
+    render();
+    let ok=false;try{ok=await saveState(options)===true;}catch(e){}
+    const confirmed=ok||options.cloudSaved===true;
+    finishSettingsCloudFeedback(feedback,confirmed);
+    if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor)return;
+    if(!confirmed){if(state.meta===edited)state.meta=previous;render();showToast('賽事狀態尚未確認儲存，請核對後重試。',true);return;}
+    render();showToast(cancel?'賽事已取消':'賽事已恢復');
+  }});
 }
 function reportManagedRegistrationSettings(){
   showToast('報名設定未儲存：本場已由候補抽選管理，請重新讀取賽事後，從「備取／抽籤」調整名額。',true);
@@ -13694,7 +13738,7 @@ function renderRegistrationSettingsPanel(showModeSelector=true){
     </div>
     <div class="btn-row" style="margin-top:14px;">
       ${showModeSelector?`<button class="btn btn-primary" data-action="save-registration-settings" ${onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':settingsCloudFeedback()?.status==='saving'?'disabled':''}>${onsitePending?'候補抽選中・暫停儲存':'儲存報名設定'}</button>`:""}
-      <button class="btn ${m.eventCancelled?'btn-danger-solid':'btn-ghost'}" data-action="toggle-event-cancelled" ${onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.eventCancelled?'恢復賽事（取消「賽事取消」狀態）':'將賽事標記為取消'}</button>
+      ${showModeSelector?eventCancellationButtonHtml():''}
     </div>
     <div class="grid grid-2" style="margin-top:14px;">
       <div class="stat-box"><div class="label">我的賽程狀態</div><div class="value small">${status?esc(REGISTRATION_STATUS_LABELS[status]):"—"}</div></div>
@@ -14603,6 +14647,7 @@ function renderSettings(){
 
 
 
+  <div class="panel"><div class="panel-title">賽事取消</div>${eventCancellationButtonHtml()}</div>
   ${settingsCloudFeedbackHtml()}
   <div class="settings-save-bar">
     <div>
@@ -22983,6 +23028,9 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
 
+  if(state?.meta?.eventCancelled===true&&['draw-bracket','start-tournament','reset-bracket','score','undo-score','confirm-result','rematch','open-quick-confirm','correct-quick-result'].includes(action)){
+    showToast('此賽事已取消，不可進行比賽操作。',true);return;
+  }
   // v13.27.0: completed tournament is a true read-only archive.
   if(courtQueueBusy && COMPLETED_TOURNAMENT_MUTATION_ACTIONS.has(action)){
     showToast("正在確認場次安排，請稍候再操作。",true);
@@ -26496,12 +26544,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="toggle-event-cancelled"){
-    const newVal = !state.meta.eventCancelled;
-    openModal({ type:"generic", title: newVal?"將賽事標記為取消":"恢復賽事", message: newVal?"標記為取消後，玩家端會顯示「賽事取消」，且無法報名。是否繼續？":"確定要恢復此賽事，取消「賽事取消」狀態嗎？", danger:newVal, confirmLabel:"確定", onConfirm:()=>{
-      state.meta.eventCancelled = newVal;
-      saveState(); render();
-      showToast(newVal?"已將賽事標記為取消":"已恢復賽事");
-    }});
+    openEventCancellationConfirmation();
     return;
   }
   if(action==="toggle-referee-directory-scope"){

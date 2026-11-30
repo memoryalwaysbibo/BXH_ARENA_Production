@@ -17,7 +17,8 @@ const ensureRegistrationFormDraft=()=>{},canManageOnsiteWaitlist=()=>true,getEff
 const renderHalfHourDatetimeDraft=id=>'<input id="'+id+'" type="datetime-local">';
 const communityDateTimeValue=()=>'',showToast=()=>toastCount++,render=()=>{},syncSettingsDraftFromDom=()=>{};
 ${core.match(/^function isV3ManagementRoom\(\)\{[^\n]*\}/m)[0]}
-${['settingsCloudFeedback','settingsCloudFeedbackHtml','registrationGameIdDisabled','registrationParticipantNameMode','onsiteRegistrationSettingsLocked','managedRegistrationSettingsNotice','reportManagedRegistrationSettings','renderRegistrationSettingsPanel'].map(n=>fn(core,n)).join('\n')}
+${fs.readFileSync(path.join(root,'modules/main-app/match-utils.js'),'utf8')}
+${['eventCancellationHasResults','eventCancellationUnavailable','eventCancellationButtonHtml','settingsCloudFeedback','settingsCloudFeedbackHtml','registrationGameIdDisabled','registrationParticipantNameMode','onsiteRegistrationSettingsLocked','managedRegistrationSettingsNotice','reportManagedRegistrationSettings','renderRegistrationSettingsPanel'].map(n=>fn(core,n)).join('\n')}
 ${fn(community,'renderCommunitySettings')}
 function handle(action,target){${action('open-registration-waitlist')} ${action('set-registration-enabled')} ${action('set-registration-draft-name-mode')}}
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action]');if(target)handle(target.dataset.action,target);});

@@ -141,3 +141,40 @@ test('missing explicit save acknowledgement is treated as unconfirmed, not succe
  assert.deepEqual(ctx.state.meta,old);assert.equal(calls.reset,0);
  assert.match(ctx.settingsCloudFeedbackHtml(),/尚未確認儲存/);
 });
+
+function cancellationFixture(st){
+ const notices=[],resets=[];
+ const ctx=vm.createContext({window:{},state:st,esc:String,currentAuthUid:()=> 'staff',canOperateCurrentTournament:()=>true,render(){},showToast:(...args)=>notices.push(args),openModal:m=>{ctx.modal=m;},saveState:async()=>true});
+ vm.runInContext(fs.readFileSync(path.join(root,'modules/main-app/match-utils.js'),'utf8'),ctx);
+ vm.runInContext(['eventCancellationHasResults','eventCancellationUnavailable','eventCancellationButtonHtml','openEventCancellationConfirmation','settingsCloudFeedback','beginSettingsCloudFeedback','finishSettingsCloudFeedback','onsiteRegistrationSettingsLocked'].map(fn).join('\n'),ctx);
+ return {ctx,notices,resets};
+}
+test('cancellation eligibility is independent of deadline, draw, roster and start for an unscored standard room',()=>{
+ const {ctx}=cancellationFixture({meta:{registrationCloseAt:1},startedAt:2,bracketSize:32,matches:[{scoreA:0,scoreB:0},{isBye:true,completed:true,winnerId:'bye'}]});
+ assert.equal(ctx.eventCancellationUnavailable(),'');assert.match(ctx.eventCancellationButtonHtml(),/取消賽事/);
+});
+test('any real score, confirmed decision or score ledger prevents cancellation',()=>{
+ for(const match of [{scoreA:1},{scoreB:1},{log:[{points:1}]},{completed:true},{winnerId:'p'},{confirmedAt:1}]){
+   const {ctx,notices}=cancellationFixture({meta:{},matches:[match]});assert.match(ctx.eventCancellationUnavailable(),/已有比分或賽果/);ctx.openEventCancellationConfirmation();assert.equal(ctx.modal,undefined);assert.equal(notices.length,1);
+ }
+});
+test('cancel retains roster and requires write acknowledgement before reporting success',async()=>{
+ const st={id:'room',cloudCode:'TEST',meta:{eventCancelled:false},players:[{id:'p'}],matches:[]};const {ctx,notices}=cancellationFixture(st);let finish;
+ ctx.saveState=()=>new Promise(r=>finish=r);ctx.openEventCancellationConfirmation();const result=ctx.modal.onConfirm();assert.equal(notices.length,0);finish(false);await result;assert.equal(st.meta.eventCancelled,false);assert.equal(st.players.length,1);assert.match(notices[0][0],/尚未確認/);
+ ctx.saveState=async()=>true;ctx.openEventCancellationConfirmation();await ctx.modal.onConfirm();assert.equal(st.meta.eventCancelled,true);assert.equal(st.players.length,1);assert.match(notices.at(-1)[0],/賽事已取消/);
+});
+test('scores arriving while confirmation dialog open prevent cancellation',async()=>{
+ const st={id:'room',cloudCode:'TEST',meta:{},matches:[]};const {ctx,notices}=cancellationFixture(st);ctx.saveState=()=>assert.fail('no write');ctx.openEventCancellationConfirmation();st.matches.push({scoreA:1});await ctx.modal.onConfirm();assert.match(notices[0][0],/已有比分/);
+});
+test('ordinary cloud transaction refuses cancellation if a newer authoritative room has actual score data',async()=>{
+ const h=fixture.harness();await h.api.createCommunityRoom(fixture.state());const doc=h.docs.get('tournaments/LOCAL');const base=JSON.parse(doc.data);const incoming=clone(base);incoming.meta.eventCancelled=true;base.matches=[{id:'m',scoreA:1,scoreB:0}];h.docs.set('tournaments/LOCAL',{...doc,data:JSON.stringify(base)});h.writes.length=0;
+ assert.equal(await h.api.pushUpdate('LOCAL',incoming,{registrationSettings:true,eventCancellation:true}),false);assert.equal(h.ctx.window.__BXH_LAST_CLOUD_ERROR_CODE,'cancellation-has-results');assert.equal(h.writes.length,0);
+});
+
+test('unscored ordinary room cancellation and explicit restoration preserve roster; stale ordinary write does not reopen it',async()=>{
+ const h=fixture.harness();await h.api.createCommunityRoom(fixture.state());const base=JSON.parse(h.docs.get('tournaments/LOCAL').data),candidate=clone(base);candidate.meta.eventCancelled=true;candidate.meta.registrationStatus='cancelled';
+ assert.equal(await h.api.pushUpdate('LOCAL',candidate,{registrationSettings:true,eventCancellation:true}),true);
+ const committed=JSON.parse(h.docs.get('tournaments/LOCAL').data);assert.equal(committed.meta.eventCancelled,true);assert.deepEqual(committed.players,base.players);
+ h.writes.length=0;assert.equal(await h.api.pushUpdate('LOCAL',base),false);assert.equal(h.ctx.window.__BXH_LAST_CLOUD_ERROR_CODE,'cancelled-room-stale');assert.equal(h.writes.length,0);
+ const restored=clone(committed);restored.meta.eventCancelled=false;restored.meta.registrationStatus='open';assert.equal(await h.api.pushUpdate('LOCAL',restored,{registrationSettings:true,eventCancellation:true}),true);
+});

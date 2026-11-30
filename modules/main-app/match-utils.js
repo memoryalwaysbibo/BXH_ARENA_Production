@@ -37,6 +37,11 @@ function correctionMatchHasActualPlay(m){
 function correctionParticipantSignature(m){return [m&&m.a&&m.a.playerId||"",m&&m.b&&m.b.playerId||""].join("|");}
 function matchHasDecisionData(m){return !!(m&&(m.completed||m.winnerId||m.loserId||Number(m.scoreA||0)>0||Number(m.scoreB||0)>0||(Array.isArray(m.log)&&m.log.length)||(Array.isArray(m.faultActions)&&m.faultActions.length)));}
 
+function tournamentHasResultData(st){
+  return !!(st?.championId||st?.runnerUpId||(st?.matches||[]).some(m=>m&&!m.isBye&&(matchHasDecisionData(m)||correctionMatchHasActualPlay(m))));
+}
+function tournamentHasSeparateScoreAuthority(st){return !!(st?.scoreStorage||st?.groupStage||st?.meta?.battleMode==='team');}
+
 function nextPow2(n){let p=2;while(p<n)p*=2;return p;}
 function seedOrder(size){
   let order=[1];
@@ -45,6 +50,6 @@ function seedOrder(size){
 }
 function sameStringSet(a,b){if(a.size!==b.size)return false;for(const x of a)if(!b.has(x))return false;return true;}
 
-Object.assign(window.BXHMatchUtils||(window.BXHMatchUtils={}),{courtKey,matchLabel,liveEtaCountdownText,matchStatusClass,correctionMatchHasActualPlay,correctionParticipantSignature,matchHasDecisionData,nextPow2,seedOrder,sameStringSet});
+Object.assign(window.BXHMatchUtils||(window.BXHMatchUtils={}),{courtKey,matchLabel,liveEtaCountdownText,matchStatusClass,correctionMatchHasActualPlay,correctionParticipantSignature,matchHasDecisionData,tournamentHasResultData,tournamentHasSeparateScoreAuthority,nextPow2,seedOrder,sameStringSet});
 
 })();

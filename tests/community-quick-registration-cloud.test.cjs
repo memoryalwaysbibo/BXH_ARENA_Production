@@ -84,6 +84,7 @@ function harness() {
     buildPublicEventInfo: () => ({}), communityRoomExpiryMs: () => NOW + 3600000,
   });
   vm.runInContext(domain + '\n' + registration, ctx);
+  vm.runInContext(fs.readFileSync(path.join(root,'modules/main-app/match-utils.js'),'utf8'),ctx);
   vm.runInContext(fs.readFileSync(path.join(root,'modules/main-app/participant-names.js'),'utf8'),ctx);
   ctx.window.BXHQrCheckinFence = require('../modules/main-app/qr-checkin-fence.js');
   Object.assign(ctx, ctx.window.BXHDomainUtils, ctx.window.BXHRegistrationUtils);
