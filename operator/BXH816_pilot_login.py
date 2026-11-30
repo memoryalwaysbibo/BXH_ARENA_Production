@@ -71,15 +71,18 @@ def main():
     try: modules=dependencies()
     except RuntimeError: raise
     except Exception as e: raise RuntimeError("SDK preparation failed: "+type(e).__name__) from None
-    if subprocess.run(['gcloud','auth','application-default','print-access-token','--quiet'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
-        raise RuntimeError('GCP Application Default Credentials unavailable; use gcloud auth application-default login first')
+    # Check the credential provider actually used by the Admin SDK. Cloud Shell
+    # can supply VM credentials even where the separate gcloud ADC CLI fails.
+    env={**os.environ,'NODE_PATH':str(modules)}
+    probe="const {applicationDefault}=require('firebase-admin/app');applicationDefault().getAccessToken().then(x=>{if(!x.access_token)process.exit(1)}).catch(()=>process.exit(1))"
+    if subprocess.run(['node','-e',probe],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
+        raise RuntimeError('Firebase Admin SDK could not obtain default credentials; no room or configuration changes were made')
     if not sys.stdin.isatty(): raise RuntimeError('Interactive Cloud Shell terminal required')
     email=input('ARENA admin email: ').strip();password=getpass.getpass('ARENA password (hidden): ')
     if not email or not password: raise RuntimeError('Missing login input')
     token=sign_in(email,password);del password,email
     with tempfile.TemporaryDirectory(prefix='bxh816-id-') as temporary:
         token_file=Path(temporary)/'id-token';token_file.write_text(token);token_file.chmod(0o600);del token
-        env={**os.environ,'NODE_PATH':str(modules)}
         command=['node',str(ROOT/'operator/BXH816_pilot_activate.cjs'),str(token_file)]
         if args.apply:command.append('--apply')
         subprocess.run(command,env=env,check=True)
