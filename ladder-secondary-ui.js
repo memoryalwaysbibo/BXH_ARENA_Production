@@ -66,6 +66,49 @@
       :(typeof rankLadderRows==="function"?rankLadderRows(local):local);
   }
 
+  var ladderSearchQuery="";
+  var ladderSearchOpen=false;
+  var ladderSearchDraft="";
+  var ladderSearchEditorKey=null;
+  var ladderSearchRenderPending=false;
+
+  function ladderSearchRows(rows,query){
+    var needle=String(query||"").trim().normalize("NFKC").toLowerCase();
+    if(!needle)return [];
+    return rows.filter(function(p){
+      return String(p.playerName||p.publicName||"").normalize("NFKC").toLowerCase().includes(needle);
+    });
+  }
+
+  function ladderSearchResultsHtml(adminMode){
+    if(!ladderSearchQuery.trim())return "";
+    if(typeof ladderPublicLoaded!=="undefined"&&!ladderPublicLoaded)return '<p role="status">'+escLocal((typeof ladderPublicError!=="undefined"&&ladderPublicError)||"正在讀取排行榜…")+'</p>';
+    var notice=typeof ladderLocationNoticeHtml==="function"?ladderLocationNoticeHtml():"";
+    if(notice)return notice;
+    var rows=ladderSearchRows(ladderActiveRankingRows(),ladderSearchQuery);
+    var scoreKey=ladderScoreMode==="career"?"careerPoints":"seasonPoints";
+    if(!rows.length)return '<p role="status">目前榜單找不到符合名稱的玩家，請確認地區及賽季／生涯選項。</p>';
+    window.BXHLadderTeamDisplay?.ensure(ladderPublicData,rows);
+    return '<p role="status">找到 '+rows.length+' 位玩家</p><div class="rank-scroll ladder-rank-scroll-v2"><div class="ladder-search-rank-board">'+rows.map(function(p){
+      return ladderRankingRowHtml(p,adminMode,scoreKey,null);
+    }).join("")+'</div></div>';
+  }
+
+  function ladderSearchPanelHtml(adminMode){
+    return '<details class="panel" data-ladder-name-search '+(ladderSearchOpen?'open':'')+'><summary style="font-weight:bold;cursor:pointer">排行榜名稱搜尋</summary><div style="margin-top:14px"><div class="field"><label for="ladder-name-query">排行榜玩家名稱</label><input id="ladder-name-query" maxlength="60" placeholder="輸入完整或部分榜上名稱" value="'+escLocal(ladderSearchDraft)+'"></div><button type="button" class="btn btn-primary" data-ladder-name-submit>搜尋</button><p class="hint">搜尋目前榜單的公開名稱與排名，不受私人名片搜尋設定影響。</p><div data-ladder-name-results>'+ladderSearchResultsHtml(adminMode)+'</div></div></details>';
+  }
+
+  function submitLadderNameSearch(){
+    var input=document.getElementById("ladder-name-query");
+    var results=document.querySelector("[data-ladder-name-results]");
+    if(!input||!results)return;
+    ladderSearchDraft=input.value;
+    ladderSearchQuery=input.value.trim();
+    ladderSearchOpen=true;
+    ladderSearchEditorKey=null;
+    rerender();
+  }
+
   function ladderTierVisual(p){
     var points=Number(p&&p.seasonPoints||0);
     var base=typeof ladderTierFromPoints==="function"?ladderTierFromPoints(points):String(p&&p.rankTier||"未定級");
@@ -111,28 +154,7 @@
     (document.head||document.documentElement).appendChild(style);
   })();
 
-  function ladderRankingTableHtml(adminMode){
-    if(typeof ladderPublicLoaded!=="undefined"&&!ladderPublicLoaded){
-      return '<div class="empty-state" role="status">'+escLocal((typeof ladderPublicError!=="undefined"&&ladderPublicError)||"正在讀取天梯資料…")+'</div>';
-    }
-    var rows=ladderActiveRankingRows();
-    var locationNotice=typeof ladderLocationNoticeHtml==="function"?ladderLocationNoticeHtml():"";
-    if(locationNotice)return locationNotice;
-    var myUid=typeof firebaseUser!=="undefined"&&firebaseUser&&firebaseUser.uid;
-    var myIndex=myUid?rows.findIndex(function(p){return p.uid===myUid;}):-1;
-    var mine=myIndex>=0?rows[myIndex]:null;
-    var scoreKey=ladderScoreMode==="career"?"careerPoints":"seasonPoints";
-    var myCard=myUid?'<div class="ladder-my-rank" aria-label="我的排名">'+
-      '<div class="ladder-my-rank-label">我的排名 <span>'+escLocal(ladderScoreMode==="career"?"生涯":"賽季")+'</span></div>'+
-      (mine?'<div class="ladder-my-rank-content"><strong>NO.'+Number(mine.__rank||0)+'</strong><span class="ladder-my-rank-name">'+escLocal(mine.playerName||mine.publicName||"—")+'</span>'+ladderTierEmblemHtml(mine)+'<span class="ladder-my-rank-points">'+Number(mine[scoreKey]||0)+' PT</span></div>'+
-        '<button type="button" class="btn btn-ghost btn-sm" data-ladder-find-me>查看榜上位置</button>':
-        '<div class="ladder-my-rank-empty">尚未上榜'+(typeof ladderLocationLabel==="function"?'（'+escLocal(ladderLocationLabel())+'）':'')+'</div>')+
-    '</div>':"";
-    if(!rows.length){
-      return myCard+ladderEmptyRankingHtml(ladderScoreMode);
-    }
-    window.BXHLadderTeamDisplay?.ensure(ladderPublicData,rows.slice(0,ladderVisibleCount));
-    var body=rows.slice(0,ladderVisibleCount).map(function(p){
+  function ladderRankingRowHtml(p,adminMode,scoreKey,myUid){
       var rank=Number(p.__rank||0);
       var topClass=rank>=1&&rank<=3?" ladder-rank-top-"+rank:"";
       var titleName=p.equippedBadge&&p.equippedBadge.name==="審判者"?"裁決者":p.equippedBadge&&p.equippedBadge.name||"";
@@ -217,7 +239,31 @@
         '<div class="ladder-points-cell"><strong>'+Number(p&&p[scoreKey]||0)+'</strong><span>PT</span></div>'+
         adminActions+
       '</article>';
-    }).join("");
+
+  }
+
+  function ladderRankingTableHtml(adminMode){
+    if(typeof ladderPublicLoaded!=="undefined"&&!ladderPublicLoaded){
+      return '<div class="empty-state" role="status">'+escLocal((typeof ladderPublicError!=="undefined"&&ladderPublicError)||"正在讀取天梯資料…")+'</div>';
+    }
+    var rows=ladderActiveRankingRows();
+    var locationNotice=typeof ladderLocationNoticeHtml==="function"?ladderLocationNoticeHtml():"";
+    if(locationNotice)return locationNotice;
+    var myUid=typeof firebaseUser!=="undefined"&&firebaseUser&&firebaseUser.uid;
+    var myIndex=myUid?rows.findIndex(function(p){return p.uid===myUid;}):-1;
+    var mine=myIndex>=0?rows[myIndex]:null;
+    var scoreKey=ladderScoreMode==="career"?"careerPoints":"seasonPoints";
+    var myCard=myUid?'<div class="ladder-my-rank" aria-label="我的排名">'+
+      '<div class="ladder-my-rank-label">我的排名 <span>'+escLocal(ladderScoreMode==="career"?"生涯":"賽季")+'</span></div>'+
+      (mine?'<div class="ladder-my-rank-content"><strong>NO.'+Number(mine.__rank||0)+'</strong><span class="ladder-my-rank-name">'+escLocal(mine.playerName||mine.publicName||"—")+'</span>'+ladderTierEmblemHtml(mine)+'<span class="ladder-my-rank-points">'+Number(mine[scoreKey]||0)+' PT</span></div>'+
+        '<button type="button" class="btn btn-ghost btn-sm" data-ladder-find-me>查看榜上位置</button>':
+        '<div class="ladder-my-rank-empty">尚未上榜'+(typeof ladderLocationLabel==="function"?'（'+escLocal(ladderLocationLabel())+'）':'')+'</div>')+
+    '</div>':"";
+    if(!rows.length){
+      return myCard+ladderEmptyRankingHtml(ladderScoreMode);
+    }
+    window.BXHLadderTeamDisplay?.ensure(ladderPublicData,rows.slice(0,ladderVisibleCount));
+    var body=rows.slice(0,ladderVisibleCount).map(function(p){return ladderRankingRowHtml(p,adminMode,scoreKey,myUid);}).join("");
     return myCard+'<div class="rank-scroll ladder-rank-scroll-v2"><div class="ladder-rank-board-v2">'+
       '<div class="ladder-rank-grid ladder-rank-head-v2"><div>排名</div><div>玩家</div><div title="位階依目前賽季積分決定">本季位階</div><div title="'+(ladderScoreMode==="career"?"生涯積分":"賽季積分")+'">積分</div></div>'+
       body+
@@ -457,6 +503,13 @@
     var hero=template.content.querySelector(".ladder-hero");
     if(ladderSecondaryView==="ranking"){
       decorateRankingTemplate(template);
+      var oldSearch=template.content.querySelector("#player-card-query");
+      var oldPanel=oldSearch&&oldSearch.closest("details");
+      if(oldPanel){
+        var searchTemplate=document.createElement("template");
+        searchTemplate.innerHTML=ladderSearchPanelHtml(!!adminMode);
+        oldPanel.replaceWith(searchTemplate.content);
+      }
       var filter=template.content.querySelector(".ladder-location-filter");
       if(filter) filter.insertAdjacentHTML("afterend",subnavHtml());
       else if(hero) hero.insertAdjacentHTML("afterend",subnavHtml());
@@ -472,6 +525,54 @@
     output.appendChild(navTemplate.content.cloneNode(true));
     return output.innerHTML;
   };
+
+  // Only hold background repaint while the same authenticated ranking editor
+  // is focused. A real navigation, role change or modal is never held.
+  function ladderEditorContext(){
+    if(typeof currentRenderViewportKey!=="function"||typeof currentAuthUid!=="function")return null;
+    return JSON.stringify([currentAuthUid(),currentRenderViewportKey(),typeof userProfile!=="undefined"?userProfile?.role:null,typeof userProfile!=="undefined"?userProfile?.active:null,typeof engagementSessionEpoch!=="undefined"?engagementSessionEpoch:null]);
+  }
+  if(typeof render==="function"){
+    var originalLadderEditorRender=render;
+    render=function(){
+      var field=document.getElementById("ladder-name-query");
+      if(field&&document.activeElement===field&&ladderSearchEditorKey&&ladderSearchEditorKey===ladderEditorContext()&&
+        !(typeof pendingModal!=="undefined"&&pendingModal)&&
+        !(typeof mailboxContext==="function"&&mailboxContext().open)){
+        ladderSearchRenderPending=true;
+        return;
+      }
+      ladderSearchRenderPending=false;
+      return originalLadderEditorRender.apply(this,arguments);
+    };
+  }
+  document.addEventListener("focusin",function(event){
+    if(event.target?.id==="ladder-name-query")ladderSearchEditorKey=ladderEditorContext();
+  },true);
+  document.addEventListener("input",function(event){
+    if(event.target?.id==="ladder-name-query")ladderSearchDraft=event.target.value;
+  },true);
+  document.addEventListener("focusout",function(event){
+    if(event.target?.id!=="ladder-name-query")return;
+    ladderSearchEditorKey=null;
+    if(ladderSearchRenderPending)setTimeout(function(){
+      if(ladderSearchRenderPending&&document.activeElement?.id!=="ladder-name-query")rerender();
+    },150);
+  },true);
+
+  document.addEventListener("toggle",function(event){
+    if(event.target&&event.target.matches&&event.target.matches("[data-ladder-name-search]"))ladderSearchOpen=event.target.open;
+  },true);
+  document.addEventListener("keydown",function(event){
+    if(event.key==="Enter"&&!event.isComposing&&event.keyCode!==229&&event.target&&event.target.id==="ladder-name-query"){
+      event.preventDefault();submitLadderNameSearch();
+    }
+  },true);
+  document.addEventListener("click",function(event){
+    if(event.target&&event.target.closest&&event.target.closest("[data-ladder-name-submit]")){
+      event.preventDefault();event.stopPropagation();submitLadderNameSearch();
+    }
+  },true);
 
   // Capture this action before other app-level delegated handlers can stop bubbling.
   document.addEventListener("click",function(event){
@@ -594,6 +695,7 @@
 
   var rankingStyle=document.createElement("style");
   rankingStyle.textContent=
+    "#ladder-name-query{box-sizing:border-box;width:100%;min-height:44px;font-size:16px;padding:10px 12px;line-height:1.4;}"+
     ".ladder-board-title-v2{width:100%;margin-bottom:12px}.ladder-board-heading{min-width:0;flex:1 1 auto;}"+
     ".ladder-score-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;flex:0 0 auto;margin:0;padding:3px;border:1px solid rgba(217,185,92,.2);border-radius:10px;background:rgba(10,11,13,.72);}"+
     ".ladder-score-switch button{min-height:34px;min-width:58px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--metal);font:700 12px/1 var(--font-d);letter-spacing:.5px;}"+

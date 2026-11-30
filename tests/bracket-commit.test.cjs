@@ -212,6 +212,33 @@ test('actual cloud transaction and server-only private/public readback enforce v
  assert.equal(await h.api.pushUpdate('ROOM',{...clone(candidate),startedAt:2},{bracketStartSignature:api.signature(candidate)}),true);
 });
 
+test('ordinary official draw leaves room metadata and fixed staff assignments untouched',async()=>{
+ let fixtureSource=fs.readFileSync('tests/assignment-cloud-confirmation.test.cjs','utf8').split("\ntest('staff save")[0];
+ fixtureSource=fixtureSource.replace('window:{},console:','window:{BXHBracketCommit:bracketApi},console:').replace("return {api:context.api,docs,reads,stale,logs,","return {context,api:context.api,docs,reads,stale,logs,");
+ const outer={require,bracketApi:api};vm.createContext(outer);vm.runInContext(fixtureSource+'\nglobalThis.h=harness();globalThis.initial=room();',outer);
+ const h=outer.h;h.context.buildPublicMirrorFields=s=>clone(s);
+ const old=clone(outer.initial),priv=h.docs.get('tournaments/ROOM'),pub=h.docs.get('publicTournaments/ROOM');
+ Object.assign(priv,{eventAuthority:'official',visibility:'public',hostName:'Original host'});
+ Object.assign(pub,{eventAuthority:'official',visibility:'public',hostName:'Original host'});
+ const fixed=['createdBy','createdByName','ownerUid','createdByRole','eventAuthority','visibility','hostName','assignedStaffUids','refereeStationAssignments','refereeStationNames','refereeStationUids','refereeStationRestrictionEnabled','name','eventDate','checkInAt','startAt','location','fee','publishedAt','eventDescription','registrationNotes','timezone'];
+ const preserve=doc=>Object.fromEntries(fixed.filter(k=>Object.prototype.hasOwnProperty.call(doc,k)).map(k=>[k,clone(doc[k])]));
+ const settings={name:'Canonical event',date:'2026-11-30',location:'Canonical venue',registrationFee:0,eventDescription:'Original description'};
+ Object.assign(old.meta,settings);priv.data=JSON.stringify(old);
+ const top={name:settings.name,eventDate:settings.date,location:settings.location,fee:0,eventDescription:settings.eventDescription};
+ Object.assign(priv,top);Object.assign(pub,top);
+ const beforePrivate=preserve(priv),beforePublic=preserve(pub);
+ const candidate={...clone(old),drawnAt:1,bracketSize:2,matches:[{id:'new',bracket:'SE',round:0,indexInRound:0,a:{playerId:'a'},b:{playerId:'b'}}],bracketDraw:{id:'draw-one'}};
+ Object.assign(candidate.meta,{name:'Stale event',location:'Stale venue',registrationFee:50,registrationNotes:'Not committed'});
+ const receipt=await h.api.pushUpdate('ROOM',candidate,{bracketCommit:{baseSignature:api.signature(old)}});
+ assert.equal(receipt.committed,true);
+ assert.deepEqual(preserve(h.docs.get('tournaments/ROOM')),beforePrivate);
+ assert.deepEqual(preserve(h.docs.get('publicTournaments/ROOM')),beforePublic);
+ for(const [key,value] of Object.entries(settings)){assert.equal(receipt.data.meta[key],value);assert.equal(receipt.publicData.meta[key],value);}
+ assert.equal(receipt.data.meta.registrationNotes,undefined);
+ assert.equal(api.signature(receipt.data),api.signature(receipt.publicData));
+ assert.equal(h.reads.length,0);
+});
+
 test('failed transaction cannot mutate the saved candidate fences before retry',async()=>{
  const h=fixture(),write=h.ctx.write;let first=true;h.ctx.write=async(s,o)=>{if(first){first=false;s.qrCheckinRevision=999;s.matches[0].id='mutated';return false;}return write(s,o);};
  const c=h.make();assert.equal(await c.begin(),true);assert.equal(h.local.matches[0].id,'m1');assert.equal(h.local.qrCheckinRevision,undefined);assert.equal(h.count,1);
@@ -592,4 +619,40 @@ test('versioned cancellation waits for confirmation and leaves independent fixed
  const cancelling=c.begin({cancelBracket:true});await tick();assert.equal(h.local.bracketDraw.id,first.bracketDraw.id);assert(c.blocked());
  gate.resolve();assert.equal(await cancelling,true);assert.equal(h.local.bracketDraw.cancelled,true);assert.equal(h.local.bracketSize,0);assert.deepEqual(h.local.players,first.players);assert(!c.blocked());
  h.ctx.write=write;assert.equal(await c.begin(),true);assert.equal(h.local.matches.length,1);assert(!h.local.bracketDraw.cancelled);
+});
+
+test('server lifecycle surfaces explicit authorization responses without treating them as a timeout',async()=>{
+ for(const action of ['draw','start'])for(const [code,expected] of [['functions/permission-denied','permission-denied'],['functions/unauthenticated','unauthenticated']]){
+  const storage=new Map(),calls=[];let reads=0,issued=0;
+  const snapshot={...room(),bracketDraw:{id:'existing'},registrationRosterRevision:2};
+  const c=api.createServer({key:'diagnostic',code:'FIXTURE',roomId:'r',current:()=>true,state:()=>snapshot,
+   storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+   operationId:()=>`op-${++issued}`,send:async(kind,data)=>{calls.push({kind,data});throw Object.assign(Error('operation not accepted'),{code});},
+   read:async()=>{reads++;return {ok:false};},changed:()=>{},apply:()=>assert.fail('unexpected apply'),success:()=>assert.fail('unexpected success')});
+  assert.equal(await (action==='draw'?c.begin():c.start(false)),false);
+  assert.equal(c.status().error,expected);assert.equal(c.status().pending,true);
+  assert.equal(reads,0);assert.equal(calls.length,1);
+  assert.equal(await c.retry(),false);assert.equal(issued,1);
+  assert.deepEqual(calls[0],calls[1]);assert.equal(reads,0);
+ }
+});
+test('bracket status renders an explicit authorization explanation in both management views',()=>{
+ const c=rosterFixture();c.state.cloudCode='FIXTURE';c.esc=String;c.appPhase='app';c.canOfferAdminOperationalOverride=()=>false;
+ for(const server of [false,true])for(const action of ['draw','start'])for(const error of ['permission-denied','unauthenticated']){
+  c.bracketCommitController=()=>({server,status:()=>({action,error,result:'failed',busy:false,pending:true})});
+  for(const overview of [false,true]){
+   const html=c.bracketCommitStatusHtml(overview);
+   assert.match(html,error==='permission-denied'?/雲端拒絕本次操作/:/登入狀態未通過驗證/);
+   assert.doesNotMatch(html,/儲存結果尚未確認|儲存結果待確認/);
+  }
+ }
+});
+
+test('draw diagnostics and write fixes share a fresh browser asset version',()=>{
+ const index=fs.readFileSync('index.html','utf8');
+ for(const asset of ['modules/main-app/bracket-commit.js','modules/main-app/core.js','modules/cloud/cloud-runtime.js']){
+  const sources=[...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map(m=>new URL(m[1],'https://fixture.invalid/')).filter(u=>u.pathname===`/${asset}`);
+  assert.equal(sources.length,1,asset);
+  assert.equal(sources[0].searchParams.get('draw-permission'),'20261130.2',asset);
+ }
 });

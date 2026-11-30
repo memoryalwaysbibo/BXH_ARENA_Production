@@ -917,8 +917,10 @@
     if(!allowAnonymous&&(!authReady || !authHandle || !authHandle.currentUser)) throw new Error("auth-required");
     if(!functionsHandle || !fnx) throw new Error("service-unavailable");
     try{
-      if(['hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee'].includes(payload?.action))){
-        const verified = await withTimeout(ensureHunterClashAppCheck().then(()=>true),15000,false);
+      const v3Call=name==='createRegistrationRoomV3'||name==='registrationFlowV3';
+      if(v3Call||['hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee'].includes(payload?.action))){
+        const verification=ensureHunterClashAppCheck().then(()=>true);
+        const verified = await withTimeout(v3Call?verification.catch(()=>false):verification,15000,false);
         if(!verified){const err=new Error('網站驗證未完成，請重新嘗試。');err.code='functions/permission-denied';err.details={reason:'app-check-unavailable'};throw err;}
         if(epoch!==engagementSessionEpoch || uid!==(firebaseUser&&firebaseUser.uid)) throw new Error('stale-session');
       }
@@ -1285,11 +1287,13 @@
       courtLifecycleEpoch:Number(state.courtLifecycleEpoch||0),
       callRevision:Number(state.callRevision||0),
       registrationRosterRevision:Number(state.registrationRosterRevision||0),
+      ...(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3?{registrationFlowVersion:3}:{}),
       ...(state.meta?.eventAuthority==="community"&&state.meta.communityQuickRegistration===true&&Number.isSafeInteger(state.communityParticipantCount)&&state.communityParticipantCount>=0?{communityParticipantCount:state.communityParticipantCount}:{}),
       ...(state.onsiteWaitlistServerOwned===true?{onsiteWaitlistRuntimeRevision:state.onsiteWaitlistRuntimeRevision}:{}),
       systemClosure:state.systemClosure?{reason:'idle-24h',label:state.systemClosure.label||'',closedAt:state.systemClosure.closedAt||null,lastActivityAt:state.systemClosure.lastActivityAt||null,restoredAt:state.systemClosure.restoredAt||null}:null,
       eventInfo:buildPublicEventInfo(state),
       meta: {
+        ...(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3?{registrationFlowVersion:3}:{}),
         name: (state.meta && state.meta.name) || "",
         location: (state.meta && state.meta.location) || "",
         date: (state.meta && state.meta.date) || "",
@@ -1644,12 +1648,27 @@
     restoreRegistrationFeedback(){getPlayerRegistrationFeedback()?.restore();},
     hasPendingRegistrationCancellation(code){return getPlayerRegistrationFeedback()?.cancellationPending(code)===true;},
 
-    async cancelRegistrationAsPlayer(code){
+    async cancelRegistrationAsPlayer(code,expectedAttemptId){
       const uid = (authReady && authHandle && authHandle.currentUser) ? authHandle.currentUser.uid : null;
       if(!uid) throw { code: "auth-required" };
       const feedback=getPlayerRegistrationFeedback();
       if(feedback?.cancellationPending(code)){void feedback.recheck(code);throw Error('registration-cancellation-pending');}
       const selectionDoc=await fx.getDoc(fx.doc(dbHandle,"publicTournaments",code));
+      if(selectionDoc.exists()&&selectionDoc.data().registrationFlowVersion===3){
+        if(authHandle?.currentUser?.uid!==uid)throw Error('auth-required');
+        // A card's attempt ID identifies the exact signup being cancelled.
+        // Older membership cards may omit it; read only this player's hold.
+        let attemptId=expectedAttemptId;
+        if(!attemptId){
+          const mine=await registrationV3Operation({action:'mine',code});
+          if(mine?.ok!==true||!mine.hold?.attemptId||!['pending_review','confirmed','waitlist'].includes(mine.hold.status))throw Error('not-active-registration');
+          attemptId=mine.hold.attemptId;
+        }
+        if(authHandle?.currentUser?.uid!==uid)throw Error('auth-required');
+        const result=await registrationV3Operation({action:'cancel',code,expectedAttemptId:attemptId});
+        if(result?.ok!==true||result.status!=='cancelled')throw Error('registration-operation-unconfirmed');
+        return {...result,v3Cancellation:true};
+      }
       if(selectionDoc.exists()&&selectionDoc.data().registrationSelection)return window.engagementService.lotteryRegistration({code,action:'cancel'});
       const mine=await window.engagementService.familyRegistration({action:'mine',code});
       if(!mine?.ok)throw Error('unavailable');
@@ -2308,8 +2327,8 @@
 
     },
 
-    async adjustLadderPoints(uid,newSeasonPoints,reason,actorName){
-      if(!cloudEnabled||!uid||!reason) return {ok:false,reason:"invalid"};
+    async adjustLadderPoints(uid,newSeasonPoints,reason,actorName,expected){
+      if(!cloudEnabled||!uid||!reason||!Number.isSafeInteger(newSeasonPoints)||newSeasonPoints<0) return {ok:false,reason:"invalid"};
       const actorUid=authHandle&&authHandle.currentUser&&authHandle.currentUser.uid;
       if(!actorUid) return {ok:false,reason:"auth-required"};
       const playerRef=fx.doc(dbHandle,"ladderPlayers",uid);
@@ -2320,7 +2339,11 @@
         if(!ps.exists()) return {ok:false,reason:"not-found"};
         if(!cs.exists()||cs.data().rolloverInProgress===true) return {ok:false,reason:"season-unavailable"};
         const control=cs.data(); const isTrialSeason=String(control.currentSeason||"").toUpperCase()==="S0"||control.isTrialSeason===true;
-        const old=ps.data(); const before=Math.max(0,Number(old.seasonPoints||0)); const after=Math.max(0,Number(newSeasonPoints)||0); const delta=after-before;
+        const old=ps.data(); const before=Math.max(0,Number(old.seasonPoints||0));
+        if(expected&&(String(control.currentSeason||"S1")!==expected.seasonId||String(old.currentSeason||control.currentSeason||"S1")!==expected.seasonId))return {ok:false,reason:"season-changed"};
+        if(expected&&before!==expected.seasonPoints)return {ok:false,reason:"points-changed"};
+        const after=newSeasonPoints;const delta=after-before;
+        if(!delta)return {ok:false,reason:"no-change"};
         const beforeCareer=Math.max(0,Number(old.careerPoints||0)); const afterCareer=isTrialSeason?beforeCareer:Math.max(0,beforeCareer+delta);
         const rankTier=cloudLadderTier(after); const oldHigh=old.highestRankTier||"黑鐵"; const highest=isTrialSeason?oldHigh:(cloudLadderTierIndex(rankTier)>cloudLadderTierIndex(oldHigh)?rankTier:oldHigh);
         tx.update(playerRef,{seasonPoints:after,careerPoints:afterCareer,rankTier,highestRankTier:highest,lastPointsUpdatedAt:fx.serverTimestamp()});
@@ -2825,6 +2848,7 @@
         const view=Object.assign({code},d,{parsedData});
         return {
           systemClosed:d.systemClosed===true, eventCancelled:d.eventCancelled===true, registrationSelection:d.registrationSelection||null,
+          ...(d.registrationFlowVersion===3?{registrationFlowVersion:3,cancellationDeadline:d.cancellationDeadline}:{}),
           name: d.name||"", date: d.eventDate||"", startAt: d.startAt||"",
           location: d.location||"", battleMode:(d.battleMode||(parsedData&&parsedData.meta&&parsedData.meta.battleMode))==="team"?"team":"individual",
           teamSize:Math.max(3,Number(d.teamSize||(parsedData&&parsedData.meta&&parsedData.meta.teamSize))||3),
@@ -3736,6 +3760,25 @@ if(testerSession){
               delete privatePayload.hostName;
               delete publicPayload.hostName;
             }
+            if(remoteDoc.registrationFlowVersion===3){
+              if(!remoteState||!data.meta||(data.registrationFlowVersion!==3&&data.meta.registrationFlowVersion!==3))throw Error("registration-v3-required");
+              if(Number(data.registrationRosterRevision||0)!==Number(remoteState.registrationRosterRevision||0))throw Error("registration-v3-roster-stale");
+              // V3 registration counts/settings are owned by the backend, not
+              // the legacy full-room serializer. Preserve their exact types,
+              // including zero waitlist capacity, across draw/start/score saves.
+              for(const [top,meta] of [
+                ["registrationEnabled","registrationEnabled"],["registrationOpenAt","registrationOpenAt"],["registrationCloseAt","registrationCloseAt"],
+                ["registrationStatus","registrationStatus"],["capacity","registrationCapacity"],["waitlistEnabled","waitlistEnabled"],
+                ["waitlistCapacity","waitlistCapacity"],["registrationVisibility","registrationVisibility"],["publishedAt","publishedAt"],
+                ["cancellationDeadline","cancellationDeadline"],["visibility",null]
+              ]){
+                delete privatePayload[top];delete publicPayload[top];
+                if(meta&&Object.prototype.hasOwnProperty.call(remoteState.meta||{},meta))data.meta[meta]=remoteState.meta[meta];
+              }
+              const rosterIds=s=>JSON.stringify((s.players||[]).map(p=>[String(p.id||""),String(p.registrationId||""),String(p.registrationUid||""),String(p.teamId||""),Number(p.teamMemberSlot||0)]).sort());
+              if(rosterIds(remoteState)!==rosterIds(data))throw Error("registration-v3-roster-stale");
+              data.registrationFlowVersion=3;data.meta.registrationFlowVersion=3;
+            }
             if(remoteState){
               if(remoteState.bracketDraw||options.bracketCommit||options.bracketStartSignature){
                 if(!window.BXHBracketCommit)throw new Error('bracket-verifier-unavailable');
@@ -3883,6 +3926,28 @@ if(testerSession){
             privatePayload.registrationAutoFillEnabled=false;publicPayload.registrationAutoFillEnabled=false;
             data.meta.registrationStatus=data.meta.eventCancelled?"cancelled":data.startedAt?"started":"closed";
             privatePayload.registrationStatus=data.meta.registrationStatus;publicPayload.registrationStatus=data.meta.registrationStatus;
+          }
+          // An ordinary official draw owns the bracket, not room ownership,
+          // visibility or fixed staff assignments. Keep existing metadata exactly
+          // as stored, including legacy optional fields that were never created.
+          // Other management workflows retain their existing write contracts.
+          if(options.bracketCommit&&!options.adminOperationalOverride&&!options.externalBracketImport&&fencedDoc.eventAuthority==="official"){
+            for(const key of ['createdBy','createdByName','ownerUid','createdByRole','eventAuthority','visibility','hostName',
+              'assignedStaffUids','refereeStationAssignments','refereeStationNames','refereeStationUids','refereeStationRestrictionEnabled'])delete privatePayload[key];
+            for(const key of ['ownerUid','eventAuthority','visibility','hostName'])delete publicPayload[key];
+            // Drawing matches does not edit the event's descriptive settings.
+            // Keep the authoritative metadata in the state projection and leave
+            // the existing root fields untouched, including absent legacy fields.
+            const canonical=typeof fencedDoc.data==="string"?JSON.parse(fencedDoc.data):fencedDoc.data;
+            const canonicalMeta=canonical?.meta||{};
+            for(const [root,meta] of [['name','name'],['eventDate','date'],['checkInAt','checkin'],
+              ['startAt','startTime'],['location','location'],['fee','registrationFee'],
+              ['publishedAt','publishedAt'],['eventDescription','eventDescription'],['registrationNotes','registrationNotes']]){
+              delete privatePayload[root];delete publicPayload[root];
+              if(Object.prototype.hasOwnProperty.call(canonicalMeta,meta))data.meta[meta]=canonicalMeta[meta];
+              else delete data.meta[meta];
+            }
+            delete privatePayload.timezone;delete publicPayload.timezone;
           }
           const onsiteFence=advanceOnsiteWriteFence(snap.exists()?snap.data():{},data,onsiteInputRevision,qrInputRevision);
           Object.assign(privatePayload,onsiteFence,courtLifecycleWritePatch(snap.exists()?snap.data():{},data));

@@ -42,7 +42,7 @@ function context(extra = {}) {
   }
   Object.assign(ctx, ctx.window.BXHDomainUtils, ctx.window.BXHRegistrationUtils, ctx.window.BXHInputUtils);
   for (const name of [
-    'onsiteRegistrationSettingsLocked','managedRegistrationSettingsChanged','managedRegistrationSettingsNotice','reportManagedRegistrationSettings',
+    'settingsCloudFeedback','beginSettingsCloudFeedback','finishSettingsCloudFeedback','settingsCloudFeedbackHtml','onsiteRegistrationSettingsLocked','managedRegistrationSettingsChanged','managedRegistrationSettingsNotice','reportManagedRegistrationSettings',
     'computeRegistrationStatus', 'getEffectiveRegistrationStatus', 'lobbyRegistrationStateKnown', 'lobbyEventStartMs',
     'lobbyMyRegistration', 'lobbySummary', 'lobbyNewestFirst', 'lobbyLists',
     'lobbyRegistrationButtons', 'publicEventLifecycleStatus',
@@ -1460,7 +1460,7 @@ test('confirming publication applies the reviewed deadline after a same-room lis
     meta: { registrationCloseAt: NOW, assignedStaffUids: ['initial'] } };
   let modal, published;
   const ctx = context({
-    state: original, currentAuthUid: () => 'host', isTester: () => false, isStaffTier: () => false,
+    state: original, settingsFormDraftDirty:false,registrationFormDraftDirty:false,currentAuthUid: () => 'host', isTester: () => false, isStaffTier: () => false,
     aiCreateReviewGate: () => true, ensureSettingsFormDraft() {}, ensureRegistrationFormDraft() {},
     syncSettingsDraftFromDom() {}, syncRegistrationDraftFromDom() {},
     resetSettingsFormDraft() {}, resetRegistrationFormDraft() {},
@@ -1519,4 +1519,28 @@ test('confirmed publication reports a local cache failure in a single message', 
   assert.equal(toasts.length, 1);
   assert.equal(toasts[0].error, true);
   assert.match(toasts[0].message, /已更新到雲端.*本機快取未完成/);
+});
+
+// V3 individual player detail must always expose the reason for a missing CTA.
+function v3PlayerRoom(overrides={}){
+  return quick({code:'BXH-V3TEST',eventAuthority:'official',communityQuickRegistration:false,registrationFlowVersion:3,registrationVisibility:'public',capacity:128,confirmedCount:0,availableCount:128,registrationOpenAt:NOW-1000,registrationCloseAt:NOW+60000,cancellationDeadline:NOW+120000,...overrides});
+}
+const v3PlayerProfile={role:'player',realName:'Local Player',phone:'0912345678',profileCompleted:true};
+for(const [label,room,extra,expected,join] of [
+ ['open eligible',{}, {},'立即報名・卡位',true],
+ ['scheduled',{registrationOpenAt:NOW+1000}, {},'尚未開放',false],
+ ['closed',{registrationCloseAt:NOW-1000}, {},'報名已截止',false],
+ ['cancelled',{eventCancelled:true}, {},'此賽事已取消',false],
+ ['unpublished',{publishedAt:null}, {},'主辦尚未公開開放線上報名',false],
+ ['private',{visibility:'private',registrationVisibility:'private'}, {},'主辦尚未公開開放線上報名',false],
+ ['logged out',{}, {userProfile:null,firebaseUser:null},'登入後報名',false],
+ ['missing profile',{}, {userProfile:{...v3PlayerProfile,profileCompleted:false}},'前往完成資料',false],
+ ['full',{availableCount:0}, {},'正取名額已全部保留',false],
+ ['waitlist',{availableCount:0,waitlistEnabled:true,waitlistCapacity:8}, {},'加入備取',true],
+ ['failed state read',{}, {tournamentDetailError:'會員狀態讀取失敗'},'無法確認目前報名狀態',false],
+ ['already holding',{}, {tournamentDetailMyReg:{status:'pending_review',sequence:3}},'卡位成功・待審核',false],
+])test('V3 player entry: '+label,()=>{
+  const html=renderDetail(v3PlayerRoom(room),[],{userProfile:v3PlayerProfile,...extra});
+  assert(html.includes(expected),expected);
+  assert.equal(html.includes('data-action="v3-join"'),join);
 });
