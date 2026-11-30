@@ -77,7 +77,7 @@
     });
   }
 
-  function ladderSearchResultsHtml(){
+  function ladderSearchResultsHtml(adminMode){
     if(!ladderSearchQuery.trim())return "";
     if(typeof ladderPublicLoaded!=="undefined"&&!ladderPublicLoaded)return '<p role="status">'+escLocal((typeof ladderPublicError!=="undefined"&&ladderPublicError)||"正在讀取排行榜…")+'</p>';
     var notice=typeof ladderLocationNoticeHtml==="function"?ladderLocationNoticeHtml():"";
@@ -85,13 +85,14 @@
     var rows=ladderSearchRows(ladderActiveRankingRows(),ladderSearchQuery);
     var scoreKey=ladderScoreMode==="career"?"careerPoints":"seasonPoints";
     if(!rows.length)return '<p role="status">目前榜單找不到符合名稱的玩家，請確認地區及賽季／生涯選項。</p>';
-    return '<p role="status">找到 '+rows.length+' 位玩家</p>'+rows.map(function(p){
-      return '<div class="community-event-card"><strong>NO.'+Number(p.__rank||0)+'｜'+escLocal(p.playerName||p.publicName||"—")+'</strong><div class="hint">'+Number(p[scoreKey]||0)+' PT</div><button type="button" class="btn btn-ghost btn-sm" data-action="card-open" data-uid="'+escLocal(p.uid||"")+'">查看名片（依公開設定）</button></div>';
-    }).join("");
+    window.BXHLadderTeamDisplay?.ensure(ladderPublicData,rows);
+    return '<p role="status">找到 '+rows.length+' 位玩家</p><div class="rank-scroll ladder-rank-scroll-v2"><div class="ladder-search-rank-board">'+rows.map(function(p){
+      return ladderRankingRowHtml(p,adminMode,scoreKey,null);
+    }).join("")+'</div></div>';
   }
 
-  function ladderSearchPanelHtml(){
-    return '<details class="panel" data-ladder-name-search '+(ladderSearchOpen?'open':'')+'><summary style="font-weight:bold;cursor:pointer">排行榜名稱搜尋</summary><div style="margin-top:14px"><div class="field"><label for="ladder-name-query">排行榜玩家名稱</label><input id="ladder-name-query" maxlength="60" placeholder="輸入完整或部分榜上名稱" value="'+escLocal(ladderSearchQuery)+'"></div><button type="button" class="btn btn-primary" data-ladder-name-submit>搜尋</button><p class="hint">搜尋目前榜單的公開名稱與排名，不受私人名片搜尋設定影響。</p><div data-ladder-name-results>'+ladderSearchResultsHtml()+'</div></div></details>';
+  function ladderSearchPanelHtml(adminMode){
+    return '<details class="panel" data-ladder-name-search '+(ladderSearchOpen?'open':'')+'><summary style="font-weight:bold;cursor:pointer">排行榜名稱搜尋</summary><div style="margin-top:14px"><div class="field"><label for="ladder-name-query">排行榜玩家名稱</label><input id="ladder-name-query" maxlength="60" placeholder="輸入完整或部分榜上名稱" value="'+escLocal(ladderSearchQuery)+'"></div><button type="button" class="btn btn-primary" data-ladder-name-submit>搜尋</button><p class="hint">搜尋目前榜單的公開名稱與排名，不受私人名片搜尋設定影響。</p><div data-ladder-name-results>'+ladderSearchResultsHtml(adminMode)+'</div></div></details>';
   }
 
   function submitLadderNameSearch(){
@@ -100,7 +101,7 @@
     if(!input||!results)return;
     ladderSearchQuery=input.value.trim();
     ladderSearchOpen=true;
-    results.innerHTML=ladderSearchResultsHtml();
+    rerender();
   }
 
   function ladderTierVisual(p){
@@ -148,28 +149,7 @@
     (document.head||document.documentElement).appendChild(style);
   })();
 
-  function ladderRankingTableHtml(adminMode){
-    if(typeof ladderPublicLoaded!=="undefined"&&!ladderPublicLoaded){
-      return '<div class="empty-state" role="status">'+escLocal((typeof ladderPublicError!=="undefined"&&ladderPublicError)||"正在讀取天梯資料…")+'</div>';
-    }
-    var rows=ladderActiveRankingRows();
-    var locationNotice=typeof ladderLocationNoticeHtml==="function"?ladderLocationNoticeHtml():"";
-    if(locationNotice)return locationNotice;
-    var myUid=typeof firebaseUser!=="undefined"&&firebaseUser&&firebaseUser.uid;
-    var myIndex=myUid?rows.findIndex(function(p){return p.uid===myUid;}):-1;
-    var mine=myIndex>=0?rows[myIndex]:null;
-    var scoreKey=ladderScoreMode==="career"?"careerPoints":"seasonPoints";
-    var myCard=myUid?'<div class="ladder-my-rank" aria-label="我的排名">'+
-      '<div class="ladder-my-rank-label">我的排名 <span>'+escLocal(ladderScoreMode==="career"?"生涯":"賽季")+'</span></div>'+
-      (mine?'<div class="ladder-my-rank-content"><strong>NO.'+Number(mine.__rank||0)+'</strong><span class="ladder-my-rank-name">'+escLocal(mine.playerName||mine.publicName||"—")+'</span>'+ladderTierEmblemHtml(mine)+'<span class="ladder-my-rank-points">'+Number(mine[scoreKey]||0)+' PT</span></div>'+
-        '<button type="button" class="btn btn-ghost btn-sm" data-ladder-find-me>查看榜上位置</button>':
-        '<div class="ladder-my-rank-empty">尚未上榜'+(typeof ladderLocationLabel==="function"?'（'+escLocal(ladderLocationLabel())+'）':'')+'</div>')+
-    '</div>':"";
-    if(!rows.length){
-      return myCard+ladderEmptyRankingHtml(ladderScoreMode);
-    }
-    window.BXHLadderTeamDisplay?.ensure(ladderPublicData,rows.slice(0,ladderVisibleCount));
-    var body=rows.slice(0,ladderVisibleCount).map(function(p){
+  function ladderRankingRowHtml(p,adminMode,scoreKey,myUid){
       var rank=Number(p.__rank||0);
       var topClass=rank>=1&&rank<=3?" ladder-rank-top-"+rank:"";
       var titleName=p.equippedBadge&&p.equippedBadge.name==="審判者"?"裁決者":p.equippedBadge&&p.equippedBadge.name||"";
@@ -254,7 +234,31 @@
         '<div class="ladder-points-cell"><strong>'+Number(p&&p[scoreKey]||0)+'</strong><span>PT</span></div>'+
         adminActions+
       '</article>';
-    }).join("");
+
+  }
+
+  function ladderRankingTableHtml(adminMode){
+    if(typeof ladderPublicLoaded!=="undefined"&&!ladderPublicLoaded){
+      return '<div class="empty-state" role="status">'+escLocal((typeof ladderPublicError!=="undefined"&&ladderPublicError)||"正在讀取天梯資料…")+'</div>';
+    }
+    var rows=ladderActiveRankingRows();
+    var locationNotice=typeof ladderLocationNoticeHtml==="function"?ladderLocationNoticeHtml():"";
+    if(locationNotice)return locationNotice;
+    var myUid=typeof firebaseUser!=="undefined"&&firebaseUser&&firebaseUser.uid;
+    var myIndex=myUid?rows.findIndex(function(p){return p.uid===myUid;}):-1;
+    var mine=myIndex>=0?rows[myIndex]:null;
+    var scoreKey=ladderScoreMode==="career"?"careerPoints":"seasonPoints";
+    var myCard=myUid?'<div class="ladder-my-rank" aria-label="我的排名">'+
+      '<div class="ladder-my-rank-label">我的排名 <span>'+escLocal(ladderScoreMode==="career"?"生涯":"賽季")+'</span></div>'+
+      (mine?'<div class="ladder-my-rank-content"><strong>NO.'+Number(mine.__rank||0)+'</strong><span class="ladder-my-rank-name">'+escLocal(mine.playerName||mine.publicName||"—")+'</span>'+ladderTierEmblemHtml(mine)+'<span class="ladder-my-rank-points">'+Number(mine[scoreKey]||0)+' PT</span></div>'+
+        '<button type="button" class="btn btn-ghost btn-sm" data-ladder-find-me>查看榜上位置</button>':
+        '<div class="ladder-my-rank-empty">尚未上榜'+(typeof ladderLocationLabel==="function"?'（'+escLocal(ladderLocationLabel())+'）':'')+'</div>')+
+    '</div>':"";
+    if(!rows.length){
+      return myCard+ladderEmptyRankingHtml(ladderScoreMode);
+    }
+    window.BXHLadderTeamDisplay?.ensure(ladderPublicData,rows.slice(0,ladderVisibleCount));
+    var body=rows.slice(0,ladderVisibleCount).map(function(p){return ladderRankingRowHtml(p,adminMode,scoreKey,myUid);}).join("");
     return myCard+'<div class="rank-scroll ladder-rank-scroll-v2"><div class="ladder-rank-board-v2">'+
       '<div class="ladder-rank-grid ladder-rank-head-v2"><div>排名</div><div>玩家</div><div title="位階依目前賽季積分決定">本季位階</div><div title="'+(ladderScoreMode==="career"?"生涯積分":"賽季積分")+'">積分</div></div>'+
       body+
@@ -498,7 +502,7 @@
       var oldPanel=oldSearch&&oldSearch.closest("details");
       if(oldPanel){
         var searchTemplate=document.createElement("template");
-        searchTemplate.innerHTML=ladderSearchPanelHtml();
+        searchTemplate.innerHTML=ladderSearchPanelHtml(!!adminMode);
         oldPanel.replaceWith(searchTemplate.content);
       }
       var filter=template.content.querySelector(".ladder-location-filter");
