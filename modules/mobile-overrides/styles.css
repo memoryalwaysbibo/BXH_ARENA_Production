@@ -352,7 +352,8 @@
     white-space:nowrap;
     font-size:14px;
   }
-  .people-col-source,.people-attendance-desktop-meta{display:none!important;}
+  .people-col-source{display:none!important;}
+  .people-attendance-desktop-meta{display:none!important;}
   .people-attendance-name,.people-attendance-mobile-meta{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .people-attendance-mobile-meta{font-size:10px;color:var(--metal-dim);font-weight:400;margin-top:3px;}
 
