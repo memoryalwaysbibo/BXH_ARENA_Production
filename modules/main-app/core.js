@@ -17388,7 +17388,9 @@ async function startAdminRosterWatch(){
       adminRosterSyncChain=adminRosterSyncChain.catch(()=>{}).then(async()=>{
         if(!registrationRosterContextIsCurrent(context) || rows!==adminRegistrationsCache || peopleRosterBusy) return;
         let result;
-        if(peopleOnsiteWaitlistManaged()){
+        if(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3){
+          if(!state.startedAt)result=await syncLatestOnlineRosterBeforeLock(rows);
+        }else if(peopleOnsiteWaitlistManaged()){
           result=await refreshBackendRegistrationRoster(context);
         }else if(isCommunityQuickRegistration(state)){
           const catchup=catchupPending&&canCatchUpCommunityRegistrationRoster();
@@ -20396,7 +20398,7 @@ function render(){
     inviter:()=>isCommunityRoomOwner()&&!isTester(),support:()=>canSupportCommunityCourt(),
     manager:()=>canManageRefereeSeats(),render,toast:showRefereeSeatToast,
     roomMissing:({code,roomId})=>{const selected=state;if(selected.id===roomId)void detachConfirmedDeletedRoom(code,selected);}});
-  window.BXHQrCheckin?.bind({state:()=>state,uid:()=>userProfile?.active===true?firebaseUser?.uid:null,render,qr:renderQrCodeInto,applyRemote:data=>applyRemoteState(data,true),toast:showToast});
+  window.BXHQrCheckin?.bind({state:()=>state,uid:()=>userProfile?.active===true?firebaseUser?.uid:null,render,qr:renderQrCodeInto,applyRemote:data=>applyRemoteState(data,true),toast:showToast,prepareRoster:async()=>{if(isV3ManagementRoom())await syncLatestOnlineRosterBeforeLock();}});
   window.BXHCommunityRefereeInvite?.bind({state:()=>state,uid:()=>userProfile?.active===true?firebaseUser?.uid:null,
     inviter:()=>isCommunityRoomOwner()&&!isTester(),render,qr:renderQrCodeInto,toast:showToast,open:openCommunityRefereeRoom,
     ticketInvite:{enabled:()=>window.BXH_PTN_TICKET_SALE===true,hostRoom:()=>window.BXHCommerce?.ticketInviteHostRoom?.(),
@@ -22883,12 +22885,24 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
           if(key!==v3ReviewKey())return;
           showToast(action==="v3-review-approve"?"審核通過":"已駁回並釋位");
         }else if(action==="v3-review-sync"){
-          await op({code,action:"syncSummary"});
+          await syncLatestOnlineRosterBeforeLock();
           if(key!==v3ReviewKey())return;
           showToast("正式名單與摘要已同步");
         }
         const result=await op({code,action:"reviewPage",limit:20,afterSequence:action==="v3-review-next"?page?.nextSequence||0:0});
-        if(key===v3ReviewKey())v3ReviewPage={...result,key};
+        if(key!==v3ReviewKey())return;
+        if(result?.ok!==true)throw Error("registration-operation-unconfirmed");
+        v3ReviewPage={...result,key};
+        // The review ledger is current even when the asynchronously projected
+        // roster has not caught up. Reconcile only on a count mismatch, not
+        // on every read or pending-review operation.
+        const expected=result?.summary?.confirmedCount;
+        const local=state.meta?.battleMode==='team'?(state.teams||[]).length:(state.players||[]).length;
+        if(!state.startedAt&&Number.isSafeInteger(expected)&&local!==expected){
+          const synced=await syncLatestOnlineRosterBeforeLock();
+          if(key!==v3ReviewKey())return;
+          if(!synced?.ok||synced.confirmed!==expected)throw Error("roster-readback-failed");
+        }
       }catch(e){if(key===v3ReviewKey())v3ReviewError=mapRegistrationError(e);}
       finally{v3ReviewBusy=false;render();}
     })();return;
