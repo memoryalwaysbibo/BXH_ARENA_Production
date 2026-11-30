@@ -501,3 +501,30 @@ test('independent account transfer after discovery blocks the old guardian',asyn
  const x=await seedFamily();await x.choose();await db.doc('familyPlayers/u1').update({profiles:[{id:'child1',guardianUid:'u1',accountUid:'independent',transferStatus:'completed'},{id:'child2',guardianUid:'u1'}]});
  await assert.rejects(x.child('child1'),/not-confirmed/);assert.deepEqual((await x.choose()).players.map(p=>p.id),['p1','row-child2']);
 });
+
+async function seedConflict(){
+ const x=await seed();await db.doc('users/manager').update({realName:'Fixture Manager'});await x.scan('u1');
+ const t=(await x.ref.get()).data(),s=JSON.parse(t.data);s.meta.eventAuthority='official';
+ await x.ref.update({eventAuthority:'official',data:JSON.stringify(s)});await x.pub.update({eventAuthority:'official',tournamentPhase:'waiting'});
+ await db.doc('systemConfig/qrCheckin').update({conflictResolutionVerified:true});
+ return {...x,request:{action:'resolveAttendance',roomId:s.id,expectedRosterRevision:s.registrationRosterRevision,expectedQrRevision:s.qrCheckinRevision,expectedDrawId:s.bracketDraw?.id??null,operationId:'resolution-operation-001',changes:[{playerId:'p1',expectedCheckedIn:true,checkedIn:false},{playerId:'p2',expectedCheckedIn:false,checkedIn:true}]}};
+}
+test('reviewed attendance reconciliation reuses canonical receipts, one version and actor audit',async()=>{
+ const x=await seedConflict(),r=await x.command(x.request);assert.equal(r.changed,2);assert.equal(r.checkedInCount,1);
+ const [t,p]=await Promise.all([x.ref.get(),x.pub.get()]),state=JSON.parse(t.data().data),pub=JSON.parse(p.data().bracketView);
+ assert.deepEqual(state.players.map(p=>p.checkedIn),[false,true]);assert.deepEqual(pub.players.map(p=>p.checkedIn),[false,true]);assert.equal(state.registrationRosterRevision,r.registrationRosterRevision);assert.equal(pub.registrationRosterRevision,r.registrationRosterRevision);assert.equal(t.data().qrCheckinRevision,p.data().qrCheckinRevision);
+ const records=(await x.ref.collection('checkinAudit').get()).docs.map(x=>x.data()),resolved=records.filter(record=>record.operationId===x.request.operationId);assert.equal(resolved.length,2);assert(resolved.every(x=>x.actorUid==='manager'&&x.actorName==='Fixture Manager'&&x.actorRole==='admin'));assert.equal((await x.command(x.request)).replayed,true);assert.equal((await x.ref.collection('checkinAudit').get()).size,3);
+});
+test('attendance reconciliation rejects stale, mismatched public, disabled feature and bad second row atomically',async()=>{
+ const x=await seedConflict(),before=(await x.ref.get()).data();await assert.rejects(x.command({...x.request,expectedQrRevision:0}),/checkin-state-stale/);assert.deepEqual((await x.ref.get()).data(),before);
+ await assert.rejects(x.command({...x.request,changes:[x.request.changes[0],{playerId:'missing',expectedCheckedIn:false,checkedIn:true}]}),/checkin-state-stale/);assert.deepEqual((await x.ref.get()).data(),before);assert.equal((await x.ref.collection('checkinAudit').get()).size,1);
+ const p=(await x.pub.get()).data(),m=JSON.parse(p.bracketView);m.players[0].checkedIn=false;await x.pub.update({bracketView:JSON.stringify(m)});await assert.rejects(x.command(x.request),/public-mirror-stale/);assert.deepEqual((await x.ref.get()).data(),before);
+ await x.pub.update({bracketView:p.bracketView});await db.doc('systemConfig/qrCheckin').update({conflictResolutionVerified:false});await assert.rejects(x.command(x.request),/feature-unavailable/);assert.deepEqual((await x.ref.get()).data(),before);
+});
+test('player-specific history is paginated, authorized, and captures actor snapshots without changing first attendance',async()=>{
+ const x=await seed();await db.doc('users/manager').update({realName:'Fixture Manager'});
+ const first=await x.command({action:'manual',playerId:'p1',operationId:'history-manual-001'});await x.command({action:'revoke',playerId:'p1',operationId:'history-revoke-001'});await x.command({action:'manual',playerId:'p1',operationId:'history-manual-002'});await x.scan('u2');
+ const p1=await x.command({action:'history',playerId:'p1',limit:2});assert.equal(p1.records.length,2);assert(p1.nextCursor);assert(p1.records.every(r=>r.playerId==='p1'&&r.actorName==='Fixture Manager'&&r.actorRole==='admin'));assert(p1.records.every(r=>r.firstAt===first.firstAt));
+ const p2=await x.command({action:'history',playerId:'p1',limit:2,cursor:p1.nextCursor});assert.equal(p2.records.length,1);assert.equal(p2.nextCursor,null);
+ await assert.rejects(x.command({action:'history',playerId:'p2',cursor:p1.nextCursor}),/history-cursor-stale/);await assert.rejects(handle({auth:{uid:'u1'},data:{code:x.code,action:'history',playerId:'p1'}}),/permission-denied/);
+});

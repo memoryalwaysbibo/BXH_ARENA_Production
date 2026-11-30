@@ -10,6 +10,7 @@ const {chromium}=require('playwright');
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.addScriptTag({content:fs.readFileSync('modules/main-app/bracket-commit.js','utf8')});
  await page.addScriptTag({content:fs.readFileSync('modules/main-app/admin-override.js','utf8')});
+ await page.addScriptTag({content:fs.readFileSync('modules/main-app/external-bracket-import.js','utf8')});
  const core=fs.readFileSync('modules/main-app/core.js','utf8'),a=core.indexOf('// Bracket generation is detached'),b=core.indexOf('function currentRoundLabelForBoard(){',a);
  assert(a>0&&b>a);
  const manageActionStart=core.indexOf("  if(action==='bracket-commit-manage')");
@@ -38,8 +39,8 @@ const {chromium}=require('playwright');
  function canOperateCurrentTournament(){return userProfile.role==='admin';}
  ${core.slice(a,b)}
  function render(){document.querySelector('#app').innerHTML=bracketCommitStatusHtml(peopleRosterSection!=='bracket')+bracketDrawButtonHtml()+'<button id="start" '+(bracketCommitBlocked()?'disabled':'')+'>開賽</button>'+(pendingModal?'<section role="dialog"><h2>'+pendingModal.title+'</h2><p>'+pendingModal.message+'</p><button data-action="fixture-force-confirm">'+pendingModal.confirmLabel+'</button></section>':'');}
- document.addEventListener('click',e=>{const target=e.target,action=target.dataset.action;\n ${core.slice(manageActionStart,manageActionEnd)}if(e.target.dataset.action==='admin-force-reconfirm')reconfirmPendingAdminOverride();if(e.target.dataset.action==='admin-force-draw')offerAdminOperationalOverride('draw-bracket','現場名單已核對，要求略過同步檢查');if(e.target.dataset.action==='admin-force-start')offerAdminOperationalOverride('start-tournament','現場對戰表已核對，要求略過同步檢查');if(e.target.dataset.action==='fixture-force-confirm'){const m=pendingModal;pendingModal=null;m.onConfirm();render();}if(e.target.dataset.action==='draw-bracket')bracketCommitController().submit();if(e.target.dataset.action==='bracket-commit-discard')bracketCommitController().discard();if(e.target.dataset.action==='bracket-commit-submit')bracketCommitController().submit();});
- window.fixture={pending:()=>JSON.parse(sessionStorage.getItem('bxh-bracket-pending-v1:u:BXH-X')),failUpload:()=>{fail=true;autoWrite=true;},failStart:()=>{noteAdminOperationalFailure('start-tournament','cloud-readback-unconfirmed');render();},changeCheckin:(id,value)=>{state.meta.checkinRequired=true;state.players.find(p=>p.id===id).checkedIn=value;render();},enableAdmin:()=>{userProfile.role='admin';state.cloudCode='BXH-X';state.players.forEach(p=>{p.name=p.id;p.checkedIn=true;});serverState=clone(state);publicState=clone(state);render();},revokeAdmin:()=>{userProfile.role='staff';render();},stats:()=>({generations,success,writeCount,local:clone(state),server:clone(serverState)}),retry:()=>{fail=false;},release:()=>release(),autoRecover:()=>{fail=false;failOnce=true;autoWrite=true;},canStart:()=>verifyBracketBeforeStart()};
+ document.addEventListener('click',e=>{const target=e.target,action=target.dataset.action;\n ${core.slice(manageActionStart,manageActionEnd)}if(e.target.dataset.action==='super-admin-prestart-recovery')void openSuperAdminRecovery();if(e.target.dataset.action==='admin-force-reconfirm')reconfirmPendingAdminOverride();if(e.target.dataset.action==='admin-force-draw')offerAdminOperationalOverride('draw-bracket','現場名單已核對，要求略過同步檢查');if(e.target.dataset.action==='admin-force-start')offerAdminOperationalOverride('start-tournament','現場對戰表已核對，要求略過同步檢查');if(e.target.dataset.action==='fixture-force-confirm'){const m=pendingModal;pendingModal=null;m.onConfirm();render();}if(e.target.dataset.action==='draw-bracket')bracketCommitController().submit();if(e.target.dataset.action==='bracket-commit-discard')bracketCommitController().discard();if(e.target.dataset.action==='bracket-commit-submit')bracketCommitController().submit();});
+ window.fixture={pending:()=>JSON.parse(sessionStorage.getItem('bxh-bracket-pending-v1:u:BXH-X')),failUpload:()=>{fail=true;autoWrite=true;},failStart:()=>{noteAdminOperationalFailure('start-tournament','cloud-readback-unconfirmed');render();},changeCheckin:(id,value)=>{state.meta.checkinRequired=true;state.players.find(p=>p.id===id).checkedIn=value;render();},enableAdmin:()=>{userProfile.role='admin';state.cloudCode='BXH-X';state.players.forEach(p=>{p.name=p.id;p.checkedIn=true;});serverState=clone(state);publicState=clone(state);render();},revokeAdmin:()=>{userProfile.role='staff';render();},stats:()=>({generations,success,writeCount,local:clone(state),server:clone(serverState)}),retry:()=>{fail=false;},release:()=>release(),autoRecover:()=>{fail=false;failOnce=true;autoWrite=true;},canStart:()=>verifyBracketBeforeStart(),recoveryRoom:()=>{userProfile.role='super_admin';state={id:'recovery-r',cloudCode:'BXH-RECOVER',archiveStatus:'ongoing',meta:{formatType:'single',battleMode:'individual',stations:6,checkinRequired:true},players:[{id:'a',checkedIn:true},{id:'b',checkedIn:true}],matches:[],registrationRosterRevision:1};serverState={...clone(state),registrationRosterRevision:2,players:[...state.players,{id:'late',checkedIn:true}]};publicState=clone(serverState);render();},advanceRecovery:()=>{serverState.registrationRosterRevision++;publicState=clone(serverState);}};
  render();
  `});
  await page.getByRole('button',{name:'抽籤',exact:true}).click();
@@ -141,6 +142,20 @@ const {chromium}=require('playwright');
  assert.equal(await page.getByRole('button',{name:'重新抽籤',exact:true}).isDisabled(),true);
  assert.equal(await page.getByRole('button',{name:'管理員強制抽籤',exact:true}).count(),0);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.evaluate(()=>fixture.recoveryRoom());
+ const recoveryWrites=(await page.evaluate(()=>fixture.stats())).writeCount;
+ await page.getByRole('button',{name:'緊急復原預覽'}).click();
+ await page.getByRole('dialog').getByText(/雲端新增 1 人/).waitFor();
+ await page.evaluate(()=>fixture.advanceRecovery());
+ await page.getByRole('button',{name:'載入雲端快照'}).click();
+ await page.locator('#notice').getByText(/預覽已過期/).waitFor();
+ assert.equal((await page.evaluate(()=>fixture.stats())).local.players.length,2);
+ await page.getByRole('button',{name:'緊急復原預覽'}).click();
+ await page.getByRole('button',{name:'載入雲端快照'}).click();
+ await page.locator('#notice').getByText(/已載入核對後的資料/).waitFor();
+ assert.equal((await page.evaluate(()=>fixture.stats())).local.players.length,3);
+ assert.equal((await page.evaluate(()=>fixture.stats())).writeCount,recoveryWrites);
+ console.log('PASS super-admin recovery preview, stale version rejection and read-only apply');
  console.log('PASS admin mobile confirmation, player exclusion, role revocation, forced draw/start and audit readback');
  console.log('PASS single-action bracket UI and actual bridge: failed save, disabled start/redraw, delayed retry, same pairing, server confirmation and mobile width');
  }finally{await browser.close();await new Promise(r=>server.close(r));}

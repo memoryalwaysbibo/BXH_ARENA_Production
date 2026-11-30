@@ -1,0 +1,41 @@
+name: P0 start recovery sizes
+on:
+  pull_request:
+    paths:
+      - 'registration-flow-v2/tests/start-320.cjs'
+      - 'modules/main-app/bracket-commit.js'
+      - 'modules/main-app/core.js'
+      - 'modules/cloud/cloud-runtime.js'
+      - 'tests/bracket-recovery*'
+      - '.github/workflows/p0-start-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        players: [155, 160, 192]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm install --prefix /tmp/bxh-p0-deps --no-save --ignore-scripts firebase-tools@13.35.1 firebase-admin@14.4.0 firebase-functions@7.3.2
+      - name: Continuous isolated roster promotion, QR, draw, start and scoring
+        run: /tmp/bxh-p0-deps/node_modules/.bin/firebase emulators:exec --only firestore --project demo-bxh-registration-v2 --config registration-flow-v2/emulator.json 'node registration-flow-v2/tests/start-320.cjs'
+        env:
+          NODE_PATH: /tmp/bxh-p0-deps/node_modules
+          GCLOUD_PROJECT: demo-bxh-registration-v2
+          BXH_START_SIZE: ${{ matrix.players }}
+          BXH_START_FULL: "1"
+      - name: Native scoring and complete bronze/final progression
+        run: node --test --test-name-pattern="${{ matrix.players }} entries" tests/bracket-recovery-full-engine.test.cjs
