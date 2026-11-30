@@ -57,7 +57,7 @@ test("reports a failed scroll rather than treating the highlight as success",()=
 
 test("public ranking name search uses displayed names across the full ranked rows, independently of card privacy",()=>{
  const start=source.indexOf("  function ladderSearchRows(");
- const end=source.indexOf("  function ladderSearchResultsHtml()",start);
+ const end=source.indexOf("  function ladderSearchResultsHtml(",start);
  const context=vm.createContext({});
  vm.runInContext(source.slice(start,end),context);
  const rows=Array.from({length:30},(_,i)=>({playerName:"Player "+i,__rank:i+1}));
