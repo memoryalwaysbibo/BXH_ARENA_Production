@@ -66,6 +66,43 @@
       :(typeof rankLadderRows==="function"?rankLadderRows(local):local);
   }
 
+  var ladderSearchQuery="";
+  var ladderSearchOpen=false;
+
+  function ladderSearchRows(rows,query){
+    var needle=String(query||"").trim().normalize("NFKC").toLowerCase();
+    if(!needle)return [];
+    return rows.filter(function(p){
+      return String(p.playerName||p.publicName||"").normalize("NFKC").toLowerCase().includes(needle);
+    });
+  }
+
+  function ladderSearchResultsHtml(){
+    if(!ladderSearchQuery.trim())return "";
+    if(typeof ladderPublicLoaded!=="undefined"&&!ladderPublicLoaded)return '<p role="status">'+escLocal((typeof ladderPublicError!=="undefined"&&ladderPublicError)||"正在讀取排行榜…")+'</p>';
+    var notice=typeof ladderLocationNoticeHtml==="function"?ladderLocationNoticeHtml():"";
+    if(notice)return notice;
+    var rows=ladderSearchRows(ladderActiveRankingRows(),ladderSearchQuery);
+    var scoreKey=ladderScoreMode==="career"?"careerPoints":"seasonPoints";
+    if(!rows.length)return '<p role="status">目前榜單找不到符合名稱的玩家，請確認地區及賽季／生涯選項。</p>';
+    return '<p role="status">找到 '+rows.length+' 位玩家</p>'+rows.map(function(p){
+      return '<div class="community-event-card"><strong>NO.'+Number(p.__rank||0)+'｜'+escLocal(p.playerName||p.publicName||"—")+'</strong><div class="hint">'+Number(p[scoreKey]||0)+' PT</div><button type="button" class="btn btn-ghost btn-sm" data-action="card-open" data-uid="'+escLocal(p.uid||"")+'">查看名片（依公開設定）</button></div>';
+    }).join("");
+  }
+
+  function ladderSearchPanelHtml(){
+    return '<details class="panel" data-ladder-name-search '+(ladderSearchOpen?'open':'')+'><summary style="font-weight:bold;cursor:pointer">排行榜名稱搜尋</summary><div style="margin-top:14px"><div class="field"><label for="ladder-name-query">排行榜玩家名稱</label><input id="ladder-name-query" maxlength="60" placeholder="輸入完整或部分榜上名稱" value="'+escLocal(ladderSearchQuery)+'"></div><button type="button" class="btn btn-primary" data-ladder-name-submit>搜尋</button><p class="hint">搜尋目前榜單的公開名稱與排名，不受私人名片搜尋設定影響。</p><div data-ladder-name-results>'+ladderSearchResultsHtml()+'</div></div></details>';
+  }
+
+  function submitLadderNameSearch(){
+    var input=document.getElementById("ladder-name-query");
+    var results=document.querySelector("[data-ladder-name-results]");
+    if(!input||!results)return;
+    ladderSearchQuery=input.value.trim();
+    ladderSearchOpen=true;
+    results.innerHTML=ladderSearchResultsHtml();
+  }
+
   function ladderTierVisual(p){
     var points=Number(p&&p.seasonPoints||0);
     var base=typeof ladderTierFromPoints==="function"?ladderTierFromPoints(points):String(p&&p.rankTier||"未定級");
@@ -457,6 +494,9 @@
     var hero=template.content.querySelector(".ladder-hero");
     if(ladderSecondaryView==="ranking"){
       decorateRankingTemplate(template);
+      var oldSearch=template.content.querySelector("#player-card-query");
+      var oldPanel=oldSearch&&oldSearch.closest("details");
+      if(oldPanel)oldPanel.outerHTML=ladderSearchPanelHtml();
       var filter=template.content.querySelector(".ladder-location-filter");
       if(filter) filter.insertAdjacentHTML("afterend",subnavHtml());
       else if(hero) hero.insertAdjacentHTML("afterend",subnavHtml());
@@ -472,6 +512,20 @@
     output.appendChild(navTemplate.content.cloneNode(true));
     return output.innerHTML;
   };
+
+  document.addEventListener("toggle",function(event){
+    if(event.target&&event.target.matches&&event.target.matches("[data-ladder-name-search]"))ladderSearchOpen=event.target.open;
+  },true);
+  document.addEventListener("keydown",function(event){
+    if(event.key==="Enter"&&event.target&&event.target.id==="ladder-name-query"){
+      event.preventDefault();submitLadderNameSearch();
+    }
+  },true);
+  document.addEventListener("click",function(event){
+    if(event.target&&event.target.closest&&event.target.closest("[data-ladder-name-submit]")){
+      event.preventDefault();event.stopPropagation();submitLadderNameSearch();
+    }
+  },true);
 
   // Capture this action before other app-level delegated handlers can stop bubbling.
   document.addEventListener("click",function(event){
