@@ -7032,6 +7032,7 @@ async function saveState(options={}){
   }
 
   const localOk = await localSavePromise;
+  if(options.requireCloudAck&&snapshot.cloudCode)return false; // local persistence alone cannot confirm a cloud room
   return localOk; // no cloud room active; report the real local persistence result
 }
 
@@ -11647,8 +11648,10 @@ function bracketCommitStatusHtml(inRosterOverview=false){
 }
 function bracketDrawButtonHtml(){
  if(bracketCommitController()?.status().pending)return '';
+ const rosterSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
+ const rosterSaving=rosterSave&&rosterSave.roomId===state.id&&rosterSave.roomCode===state.cloudCode&&(rosterSave.status==='saving'||(rosterSave.status==='failed'&&rosterSave.players===state.players));
  const groupDrawRequired=window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)===true;
- return (groupDrawRequired?'':adminOverrideButtonsHtml())+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
+ return (groupDrawRequired?'':adminOverrideButtonsHtml())+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(rosterSaving||groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
 }
 async function verifyBracketBeforeStart(){
  const c=bracketCommitController();if(!c)return true;
@@ -14267,11 +14270,18 @@ function renderPeopleManagement(){
       ${rosterUnresolved||adminRegistrationsLoading?'<div class="empty-state">線上備取名單尚未讀取完成，請以同步完成後的人數為準。</div>':waitCount===0?'<div class="empty-state">目前沒有備取選手</div>':`<div class="table-scroll people-roster-scroll"><table class="rank-table people-roster-table"><thead><tr><th>順位</th><th>姓名</th><th>來源</th><th>升正取</th><th>更多</th></tr></thead><tbody>${waitOnlineRows+waitLocalRows}</tbody></table></div>`}
     </div>`);
 
+  const testRosterSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
+  const testRosterSaveCurrent=testRosterSave&&testRosterSave.roomId===state.id&&testRosterSave.roomCode===state.cloudCode&&(testRosterSave.status==='saving'||testRosterSave.players===state.players);
+  const testRosterSaving=testRosterSaveCurrent&&testRosterSave.status==='saving';
+  const testRosterStatusHtml=!testRosterSaveCurrent?'':testRosterSaving
+    ?`<div class="banner warn" role="status" aria-live="polite">${testRosterSave.roomCode?'雲端儲存中…':'本機儲存中…'}｜測試名單 ${testRosterSave.count} 人，請稍候。</div>`
+    :testRosterSave.status==='failed'?`<div class="banner warn" role="alert">測試名單儲存未確認（${esc(testRosterSave.error)}）。請重新整理或再次建立測試名單。</div>`
+    :`<p class="hint" role="status">${testRosterSave.roomCode?'雲端儲存完成':'本機儲存完成'}：測試名單 ${testRosterSave.count} 人。</p>`;
   const toolsPanel=`
     ${online||isCommunityQuickRegistration(state)?`<div class="panel"><div class="panel-title">線上名單同步</div><p class="hint">線上報名會自動更新正取與備取名單，並保留已完成的報到狀態；下方按鈕可手動重試。</p><div class="btn-row"><button class="btn btn-primary" data-action="load-online-roster" aria-busy="${peopleRosterBusy?'true':'false'}" ${!state.cloudCode||state.startedAt||peopleRosterBusy?'disabled':''}>${peopleRosterBusy?'名單處理中…':'同步最新正取名單'}</button><button class="btn btn-ghost" data-action="load-admin-registrations" ${!state.cloudCode?'disabled':''}>同步正備取資料</button></div>${peopleRosterSyncStatusHtml()}</div>`:''}
     ${needsCheckin?`<div class="panel"><div class="panel-title">報到管理</div><div class="btn-row"><button class="btn btn-danger" data-action="close-checkin-early" ${checkinClosed||state.startedAt?'disabled':''}>提前結束報到</button></div><p class="hint">提前結束後，未報到正取不會進入對戰表。</p>${checkinClosed?`<div class="banner warn"><span>報到已於 ${state.meta.checkinClosedAt?esc(new Date(state.meta.checkinClosedAt).toLocaleString()):'稍早'} 提前結束。</span></div>`:''}</div>`:''}
     <div class="panel"><div class="panel-title">現場新增選手</div><div class="field"><label>每行一位</label><textarea id="quick-add-textarea" placeholder="黑爸&#10;小宇"></textarea><div class="hint">${needsCheckin?'新增後先列為正取／未報到，玩家到場繳費後再按「報到」。':'本場免報到，新增後直接列入正取。'}此處新增為不連結帳號的現場訪客，不計入獵人榜與天梯賽事積分。已線上報名的玩家請從備取升正取，先核對雲端名單。</div></div><div class="btn-row"><button class="btn btn-primary" data-action="quick-add-players" ${state.startedAt?'disabled':''}>${needsCheckin?'新增至正取待報到':'新增至正取'}</button></div></div>
-    <div class="panel"><div class="panel-title">測試名單</div><div class="hint" style="margin-bottom:10px;">建立指定人數的測試選手；會取代目前正取名單。</div><div class="btn-row"><button class="btn btn-ghost" data-action="random-test-roster" data-count="8" ${state.startedAt||state.bracketSize?'disabled':''}>隨機 8 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="16" ${state.startedAt||state.bracketSize?'disabled':''}>隨機 16 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="32" ${state.startedAt||state.bracketSize?'disabled':''}>隨機 32 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="64" ${state.startedAt||state.bracketSize?'disabled':''}>隨機 64 位</button></div></div>`;
+    <div class="panel"><div class="panel-title">測試名單</div><div class="hint" style="margin-bottom:10px;">建立指定人數的測試選手；會取代目前正取名單。</div><div class="btn-row"><button class="btn btn-ghost" data-action="random-test-roster" data-count="8" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 8 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="16" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 16 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="32" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 32 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="64" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 64 位</button></div>${testRosterStatusHtml}</div>`;
 
   const staffPanel=`<details class="settings-accordion" open><summary><span>工作人員分派</span><span class="hint">賽事人力</span></summary><div class="settings-accordion-body">${renderStaffAssignmentPanel()}</div></details>${renderRefereeStationAssignmentPanel()}`;
 
@@ -14281,7 +14291,7 @@ function renderPeopleManagement(){
     !!state.startedAt || !!state.bracketSize || bracketCommitBlocked() ||
     (typeof adminRosterBusyOrPending==="function" && adminRosterBusyOrPending()),firebaseUser?.uid)||"" : "";
   const bracketPanel=`
-    ${bracketCommitStatusHtml()}<div class="panel"><div class="panel-title">對戰表</div><div class="grid grid-3" style="margin-bottom:14px;"><div class="stat-box"><div class="label">對戰形式</div><div class="value small">${esc(BATTLE_MODE_LABELS[state.meta.battleMode]||"個人戰")}${state.meta.battleMode==="team"?" "+Math.max(3,Number(state.meta.teamSize)||3)+"V"+Math.max(3,Number(state.meta.teamSize)||3):""}</div></div><div class="stat-box"><div class="label">賽事制度</div><div class="value small">${esc(FORMAT_LABELS[state.meta.formatType]||"單淘汰賽")}</div></div><div class="stat-box"><div class="label">對戰表</div><div class="value small">${state.bracketSize?"已產生":"尚未產生"}</div></div></div><div class="btn-row">${bracketDrawButtonHtml()}${groupStageDraw}${state.bracketSize&&!state.startedAt?'<button class="btn btn-danger" data-action="reset-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>重設對戰表</button>':''}${state.bracketSize&&!state.startedAt?'<button class="btn btn-primary" data-action="start-tournament" '+(bracketCommitBlocked()?'disabled':'')+'>賽事開始</button>':''}${state.startedAt?'<span class="badge badge-neon">'+(tournamentStatus()==="settling"?"🟠 結算中":tournamentStatus()==="done"?"⚪ 已結束":tournamentStatus()==="cancelled"?"🔴 已取消":"🟡 比賽中")+'</span>':''}</div></div>
+    ${testRosterStatusHtml}${bracketCommitStatusHtml()}<div class="panel"><div class="panel-title">對戰表</div><div class="grid grid-3" style="margin-bottom:14px;"><div class="stat-box"><div class="label">對戰形式</div><div class="value small">${esc(BATTLE_MODE_LABELS[state.meta.battleMode]||"個人戰")}${state.meta.battleMode==="team"?" "+Math.max(3,Number(state.meta.teamSize)||3)+"V"+Math.max(3,Number(state.meta.teamSize)||3):""}</div></div><div class="stat-box"><div class="label">賽事制度</div><div class="value small">${esc(FORMAT_LABELS[state.meta.formatType]||"單淘汰賽")}</div></div><div class="stat-box"><div class="label">對戰表</div><div class="value small">${state.bracketSize?"已產生":"尚未產生"}</div></div></div><div class="btn-row">${bracketDrawButtonHtml()}${groupStageDraw}${state.bracketSize&&!state.startedAt?'<button class="btn btn-danger" data-action="reset-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>重設對戰表</button>':''}${state.bracketSize&&!state.startedAt?'<button class="btn btn-primary" data-action="start-tournament" '+(bracketCommitBlocked()?'disabled':'')+'>賽事開始</button>':''}${state.startedAt?'<span class="badge badge-neon">'+(tournamentStatus()==="settling"?"🟠 結算中":tournamentStatus()==="done"?"⚪ 已結束":tournamentStatus()==="cancelled"?"🔴 已取消":"🟡 比賽中")+'</span>':''}</div></div>
     ${groupStagePanel}
     ${groupStageUi?.rehearsalProbe(state)||""}
     ${renderEntrySelection()}`;
@@ -25945,6 +25955,8 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="random-test-roster"){
+    const previousSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
+    if(previousSave&&previousSave.roomId===state.id&&previousSave.roomCode===state.cloudCode&&previousSave.status==='saving')return;
     if(state.startedAt){ showToast("賽事開始後無法更換測試名單", true); return; }
     if(state.bracketSize){ showToast("請先重設對戰表，再更換測試名單", true); return; }
 
@@ -25965,9 +25977,26 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     state.testDataDismissed=true;
     state.meta.checkinClosedEarly=false;
     state.meta.checkinClosedAt=null;
-    saveState();
+    const progress={roomId:state.id,roomCode:state.cloudCode,count:requested,players:state.players,status:'saving'};
+    const expectsCloud=!!state.cloudCode;
+    const cloudReady=!expectsCloud||(cloudAvailable()&&currentRole!=="guest");
+    window.__BXH_TEST_ROSTER_SAVE_STATUS=progress;
+    const current=()=>window.__BXH_TEST_ROSTER_SAVE_STATUS===progress&&state.id===progress.roomId&&state.cloudCode===progress.roomCode;
+    // Start the existing save exactly once. A local cache acknowledgement is not
+    // a cloud acknowledgement when this room has a cloud code.
+    const finish=async()=>{
+      try{
+        const ok=await saveState({requireCloudAck:expectsCloud});
+        progress.status=ok===true&&cloudReady?'saved':'failed';
+        if(progress.status==='failed')progress.error=!cloudReady?'cloud-unavailable':String(window.__BXH_LAST_CLOUD_ERROR_CODE||'save-unconfirmed').slice(0,80);
+      }catch(e){progress.status='failed';progress.error=String(e?.code||'save-unconfirmed').slice(0,80);}
+      if(!current())return;
+      render();
+      if(progress.status==='saved')showToast("已隨機建立 "+requested+" 位測試選手");
+      else showToast("測試名單儲存未確認："+progress.error,true);
+    };
+    void finish();
     render();
-    showToast("已隨機建立 "+requested+" 位測試選手");
     return;
   }
   if(action==="quick-add-players"){
@@ -27188,6 +27217,8 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="draw-bracket"){
+    const rosterSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
+    if(rosterSave&&rosterSave.roomId===state.id&&rosterSave.roomCode===state.cloudCode&&(rosterSave.status==='saving'||(rosterSave.status==='failed'&&rosterSave.players===state.players))){showToast(rosterSave.status==='saving'?'測試名單仍在儲存中，請稍候':'測試名單儲存未確認，請先重新整理或再次建立',true);return;}
     const lifecycle=bracketCommitController();
     const doCheckThenDraw = ()=>{
       if(lifecycle?.server&&lifecycle!==bracketCommitController())return;
