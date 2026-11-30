@@ -9918,7 +9918,7 @@ function renderTournamentPublishAction(readOnly){
   if(readOnly) return "";
   if(onsiteRegistrationSettingsLocked()&&state.onsiteWaitlistFinalized!==true)return '<button class="btn btn-primary" data-action="open-registration-publish-preview" disabled aria-describedby="onsite-registration-lock-notice">候補抽選中・暫停發布</button>';
   if(!state.cloudCode&&!canCreateOfficialTournament()) return `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`;
-  return `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${typeof roomCreateFlow!=="undefined"&&roomCreateFlow?'disabled style="opacity:.45"':''}>${state.meta.publishedAt&&state.cloudCode?'更新並重新發布':'完成架構並發布'}</button>`;
+  return `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${typeof roomCreateFlow!=="undefined"&&roomCreateFlow?'disabled style="opacity:.65;filter:grayscale(1)"':''}>${state.meta.publishedAt&&state.cloudCode?'更新並重新發布':'完成架構並發布'}</button>`;
 }
 async function publishPendingPosterCover(code){
   const uid=firebaseUser&&firebaseUser.uid,roomId=state&&state.id;
@@ -10034,7 +10034,7 @@ function roomCreateModal(flow){
   const title={creating:'房間建立中…',cancelling:'正在取消建立…',success:'房間已完成建立',failure:'房間建立失敗',uncertain:'建立結果尚未確認',cancelled:'房間已取消'}[flow.status];
   const message=flow.status==='creating'?'正在建立賽事，請稍候。':flow.status==='cancelling'?'等待原建房結果並確認取消，請勿關閉頁面。':flow.status==='success'?'房號：'+flow.code:flow.message||'原本的賽事設定已保留。';
   const spinner=busy?'<progress aria-label="處理中" style="width:100%"></progress>':'';
-  return `<div class="modal-overlay confirmation-overlay" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-box"><h3>${esc(title)}</h3><div role="status" aria-live="polite">${spinner}<p>${esc(message)}</p></div><div class="btn-row">${busy?`<button class="btn btn-ghost btn-block" data-action="room-create-cancel" ${flow.status==='cancelling'?'disabled':''}>取消建立</button><button class="btn btn-primary btn-block" style="opacity:.45" disabled>確認發布</button>`:`<button class="btn btn-primary btn-block" data-action="room-create-ack">${flow.status==='success'?'確認 ✅（返回報名管理）':flow.status==='uncertain'?'確認（查看賽事管理）':'返回賽事設定'}</button>`}</div></div></div>`;
+  return `<div class="modal-overlay confirmation-overlay" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-box"><h3>${esc(title)}</h3><div role="status" aria-live="polite">${spinner}<p>${esc(message)}</p></div><div class="btn-row">${busy?`<button class="btn btn-ghost btn-block" data-action="room-create-cancel" ${flow.status==='cancelling'?'disabled':''}>取消建立</button><button class="btn btn-primary btn-block" style="opacity:.65;filter:grayscale(1)" disabled>確認發布</button>`:`<button class="btn btn-primary btn-block" data-action="room-create-ack">${flow.status==='success'?'確認 ✅（返回報名管理）':flow.status==='uncertain'?'確認（查看賽事管理）':'返回賽事設定'}</button>`}</div></div></div>`;
 }
 function renderRoomCreateFlow(flow){if(roomCreateFlow===flow){pendingModal=flow;render();}}
 async function cancelCreatedRoom(flow){
@@ -13616,7 +13616,7 @@ function renderRegistrationSettingsPanel(showModeSelector=true){
       <div class="stat-box"><div class="label">發布狀態</div><div class="value small">${m.publishedAt?("已發布於 "+new Date(m.publishedAt).toLocaleString()):"尚未發布"}</div></div>
     </div>
     <div class="registration-publish-actions">
-      ${state.cloudCode || canCreateOfficialTournament() ? `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${typeof roomCreateFlow!=="undefined"&&roomCreateFlow?'disabled style="opacity:.45"':onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.publishedAt&&state.cloudCode?"更新並重新發布":"完成架構並發布"}</button>` : `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`}
+      ${state.cloudCode || canCreateOfficialTournament() ? `<button class="btn btn-primary" data-action="open-registration-publish-preview" ${typeof roomCreateFlow!=="undefined"&&roomCreateFlow?'disabled style="opacity:.65;filter:grayscale(1)"':onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.publishedAt&&state.cloudCode?"更新並重新發布":"完成架構並發布"}</button>` : `<button class="btn btn-ghost" disabled>目前帳號不可建立／發布新賽事</button>`}
     </div>
     ${m.publishedAt && state.cloudCode
       ? renderInlineRegistrationShare()
