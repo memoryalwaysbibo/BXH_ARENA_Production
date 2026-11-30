@@ -68,6 +68,9 @@
 
   var ladderSearchQuery="";
   var ladderSearchOpen=false;
+  var ladderSearchDraft="";
+  var ladderSearchEditorKey=null;
+  var ladderSearchRenderPending=false;
 
   function ladderSearchRows(rows,query){
     var needle=String(query||"").trim().normalize("NFKC").toLowerCase();
@@ -92,15 +95,17 @@
   }
 
   function ladderSearchPanelHtml(adminMode){
-    return '<details class="panel" data-ladder-name-search '+(ladderSearchOpen?'open':'')+'><summary style="font-weight:bold;cursor:pointer">排行榜名稱搜尋</summary><div style="margin-top:14px"><div class="field"><label for="ladder-name-query">排行榜玩家名稱</label><input id="ladder-name-query" maxlength="60" placeholder="輸入完整或部分榜上名稱" value="'+escLocal(ladderSearchQuery)+'"></div><button type="button" class="btn btn-primary" data-ladder-name-submit>搜尋</button><p class="hint">搜尋目前榜單的公開名稱與排名，不受私人名片搜尋設定影響。</p><div data-ladder-name-results>'+ladderSearchResultsHtml(adminMode)+'</div></div></details>';
+    return '<details class="panel" data-ladder-name-search '+(ladderSearchOpen?'open':'')+'><summary style="font-weight:bold;cursor:pointer">排行榜名稱搜尋</summary><div style="margin-top:14px"><div class="field"><label for="ladder-name-query">排行榜玩家名稱</label><input id="ladder-name-query" maxlength="60" placeholder="輸入完整或部分榜上名稱" value="'+escLocal(ladderSearchDraft)+'"></div><button type="button" class="btn btn-primary" data-ladder-name-submit>搜尋</button><p class="hint">搜尋目前榜單的公開名稱與排名，不受私人名片搜尋設定影響。</p><div data-ladder-name-results>'+ladderSearchResultsHtml(adminMode)+'</div></div></details>';
   }
 
   function submitLadderNameSearch(){
     var input=document.getElementById("ladder-name-query");
     var results=document.querySelector("[data-ladder-name-results]");
     if(!input||!results)return;
+    ladderSearchDraft=input.value;
     ladderSearchQuery=input.value.trim();
     ladderSearchOpen=true;
+    ladderSearchEditorKey=null;
     rerender();
   }
 
@@ -521,11 +526,45 @@
     return output.innerHTML;
   };
 
+  // Only hold background repaint while the same authenticated ranking editor
+  // is focused. A real navigation, role change or modal is never held.
+  function ladderEditorContext(){
+    if(typeof currentRenderViewportKey!=="function"||typeof currentAuthUid!=="function")return null;
+    return JSON.stringify([currentAuthUid(),currentRenderViewportKey(),typeof userProfile!=="undefined"?userProfile?.role:null,typeof userProfile!=="undefined"?userProfile?.active:null,typeof engagementSessionEpoch!=="undefined"?engagementSessionEpoch:null]);
+  }
+  if(typeof render==="function"){
+    var originalLadderEditorRender=render;
+    render=function(){
+      var field=document.getElementById("ladder-name-query");
+      if(field&&document.activeElement===field&&ladderSearchEditorKey&&ladderSearchEditorKey===ladderEditorContext()&&
+        !(typeof pendingModal!=="undefined"&&pendingModal)&&
+        !(typeof mailboxContext==="function"&&mailboxContext().open)){
+        ladderSearchRenderPending=true;
+        return;
+      }
+      ladderSearchRenderPending=false;
+      return originalLadderEditorRender.apply(this,arguments);
+    };
+  }
+  document.addEventListener("focusin",function(event){
+    if(event.target?.id==="ladder-name-query")ladderSearchEditorKey=ladderEditorContext();
+  },true);
+  document.addEventListener("input",function(event){
+    if(event.target?.id==="ladder-name-query")ladderSearchDraft=event.target.value;
+  },true);
+  document.addEventListener("focusout",function(event){
+    if(event.target?.id!=="ladder-name-query")return;
+    ladderSearchEditorKey=null;
+    if(ladderSearchRenderPending)setTimeout(function(){
+      if(ladderSearchRenderPending&&document.activeElement?.id!=="ladder-name-query")rerender();
+    },150);
+  },true);
+
   document.addEventListener("toggle",function(event){
     if(event.target&&event.target.matches&&event.target.matches("[data-ladder-name-search]"))ladderSearchOpen=event.target.open;
   },true);
   document.addEventListener("keydown",function(event){
-    if(event.key==="Enter"&&event.target&&event.target.id==="ladder-name-query"){
+    if(event.key==="Enter"&&!event.isComposing&&event.keyCode!==229&&event.target&&event.target.id==="ladder-name-query"){
       event.preventDefault();submitLadderNameSearch();
     }
   },true);
@@ -656,6 +695,7 @@
 
   var rankingStyle=document.createElement("style");
   rankingStyle.textContent=
+    "#ladder-name-query{box-sizing:border-box;width:100%;min-height:44px;font-size:16px;padding:10px 12px;line-height:1.4;}"+
     ".ladder-board-title-v2{width:100%;margin-bottom:12px}.ladder-board-heading{min-width:0;flex:1 1 auto;}"+
     ".ladder-score-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;flex:0 0 auto;margin:0;padding:3px;border:1px solid rgba(217,185,92,.2);border-radius:10px;background:rgba(10,11,13,.72);}"+
     ".ladder-score-switch button{min-height:34px;min-width:58px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--metal);font:700 12px/1 var(--font-d);letter-spacing:.5px;}"+
