@@ -47,3 +47,22 @@ test('private published room preserves private visibility and can be reopened by
  for(const path of [f.room,f.pub])assert.equal(f.data.get(path).visibility,'public');
  assert.equal(JSON.parse(f.data.get(f.room).data).meta.startTime,'');
 });
+const schedule={action:'updateSchedule',eventDate:'2027-01-01',startAt:'20:00',checkin:'19:00',registrationOpenAt:Date.parse('2027-01-01T08:00+08:00'),registrationCloseAt:Date.parse('2027-01-01T22:00+08:00')};
+test('republish after cutoff atomically updates both copies and preserves existing registrations and ledger',async()=>{
+ const f=fixture();await f.call();
+ for(const [path,key] of [[f.room,'data'],[f.pub,'bracketView']]){const room=f.data.get(path),s=JSON.parse(room[key]);room.registrationCloseAt=Date.parse('2027-01-01T08:30+08:00');room.registrationStatus='closed';s.meta.registrationCloseAt=room.registrationCloseAt;s.meta.registrationStatus='closed';s.players=[{id:'online_p',name:'P',checkedIn:true,source:'online'}];room[key]=JSON.stringify(s);}
+ const ledger=f.data.get(f.room+'/registrationV3State/ledger');Object.assign(ledger,{occupiedCount:1,confirmedCount:1,sequence:1,revision:2,formalRevision:1});
+ f.data.set(f.room+'/registrations/p',{uid:'p',status:'confirmed',attemptId:'attempt1'});const saved=structuredClone(f.data);
+ const result=await f.call('admin',schedule);assert.equal(result.registrationStatus,'open');assert.equal(result.cancellationDeadline,schedule.registrationCloseAt+10800000);
+ for(const [path,key] of [[f.room,'data'],[f.pub,'bracketView']]){const room=f.data.get(path),s=JSON.parse(room[key]);assert.equal(room.startAt,'20:00');assert.equal(s.meta.startTime,'20:00');assert.equal(room.registrationCloseAt,schedule.registrationCloseAt);assert.equal(s.meta.registrationCloseAt,schedule.registrationCloseAt);assert.equal(room.registrationStatus,'open');assert.equal(room.publishedAt,saved.get(path).publishedAt);assert.deepEqual(s.players,JSON.parse(saved.get(path)[key]).players);}
+ assert.deepEqual(f.data.get(f.room+'/registrationV3State/ledger'),saved.get(f.room+'/registrationV3State/ledger'));assert.deepEqual(f.data.get(f.room+'/registrations/p'),saved.get(f.room+'/registrations/p'));
+});
+test('schedule edits reject invalid times, unauthorized users and actual started or drawn rooms',async()=>{
+ const f=fixture();await f.call();const before=structuredClone(f.data);
+ await assert.rejects(f.call('player',schedule),/permission-denied/);
+ for(const x of [{startAt:'25:00'},{eventDate:'2027-02-30'},{registrationCloseAt:1},{registrationOpenAt:schedule.registrationCloseAt}])await assert.rejects(f.call('admin',{...schedule,...x}),/invalid-room-settings/);
+ assert.deepEqual(f.data,before);
+ const room=f.data.get(f.room),state=JSON.parse(room.data);state.bracketSize=8;room.data=JSON.stringify(state);await assert.rejects(f.call('admin',schedule),/permission-denied/);
+ state.bracketSize=0;state.startedAt=1;room.data=JSON.stringify(state);await assert.rejects(f.call('admin',schedule),/permission-denied/);
+ for(const v of [1,2])await assert.rejects(fixture(v).call('admin',schedule),/registration-v3-required/);
+});
