@@ -132,3 +132,12 @@ test('existing-room republish clears reviewed drafts only after cloud confirmati
  const pending=ctx.publishRegistrationConfig(undefined,{meta:{publishedAt:123}});assert.equal(resets,0);finish(true);await pending;
  assert.equal(resets,2);assert.equal(ctx.settingsCloudFeedback().status,'saved');assert(ctx.state.meta.publishedAt>123);
 });
+
+test('missing explicit save acknowledgement is treated as unconfirmed, not success',async()=>{
+ const {ctx,calls}=savingContext({esc:String});ctx.saveState=async()=>undefined;
+ vm.runInContext(fn('reportManagedRegistrationSettings')+'\n'+fn('saveRegistrationSettingsAndReport'),ctx);
+ const old={name:'confirmed'};
+ assert.equal(await ctx.saveRegistrationSettingsAndReport(old,'saved'),false);
+ assert.deepEqual(ctx.state.meta,old);assert.equal(calls.reset,0);
+ assert.match(ctx.settingsCloudFeedbackHtml(),/尚未確認儲存/);
+});

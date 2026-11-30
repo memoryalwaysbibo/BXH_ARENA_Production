@@ -9990,10 +9990,10 @@ async function saveRegistrationSettingsAndReport(previousMeta,message,resetSetti
   const options={registrationSettings:true};
   const feedback=room.cloudCode?beginSettingsCloudFeedback('save'):null;
   if(feedback)render();
-  let ok;try{ok=await saveState(options);}catch(e){ok=false;}
+  let ok;try{ok=(await saveState(options))===true;}catch(e){ok=false;}
   if(feedback)finishSettingsCloudFeedback(feedback,ok===true||options.cloudSaved===true);
   if(epoch!==registrationSettingsSaveEpoch||state.id!==room.id||state.cloudCode!==room.cloudCode||(typeof currentAuthUid==='function'?currentAuthUid():null)!==actor)return false;
-  if(ok!==true&&!options.cloudSaved){
+  if(ok===false&&!options.cloudSaved){
     // The failed draft never becomes a retryable whole-room snapshot.
     if(state.meta===meta)state.meta=previousMeta;
     render();
