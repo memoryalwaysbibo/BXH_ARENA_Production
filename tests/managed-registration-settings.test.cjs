@@ -49,7 +49,7 @@ function savingContext(extra={}){
   touchCommunityActivity(){},cloneStateForSave:clone,cloudAvailable:()=>true,saveRecord:async s=>{calls.cached.push(clone(s));return true;},
   enqueueCloudStateWrite:async(code,s,options)=>{calls.writes.push({code,options});return true;},cloudStatus:'connected',cloudAccessLimited:false,cloudAccessMessage:'',
   showToast:(message,error)=>calls.toasts.push({message,error}),render(){},resetRegistrationFormDraft(){calls.reset++;},resetSettingsFormDraft(){},registrationSettingsSaveEpoch:0,...extra});
- vm.runInContext(fn('saveState'),ctx);return {ctx,calls};
+ vm.runInContext(['settingsCloudFeedback','beginSettingsCloudFeedback','finishSettingsCloudFeedback','settingsCloudFeedbackHtml'].map(fn).join('\n')+'\n'+fn('saveState'),ctx);return {ctx,calls};
 }
 test('explicit save sends intent and caches only after cloud acceptance',async()=>{
  const {ctx,calls}=savingContext(),options={registrationSettings:true};assert.equal(await ctx.saveState(options),true);assert.equal(calls.writes[0].options.registrationSettings,true);assert.equal(options.cloudSaved,true);assert.equal(calls.cached.length,1);
@@ -92,15 +92,43 @@ test('active draw rejects stale settings and publish actions before state change
  const guard=core.slice(a,b)+'globalThis.reached=true;}';
  for(const finalized of [false,true])for(const action of ['save-meta','save-registration-settings','open-registration-publish-preview','community-save-settings','toggle-event-cancelled']){
   const state={onsiteWaitlistServerOwned:true,onsiteWaitlistFinalized:finalized,meta:{registrationCapacity:32}},before=clone(state),toasts=[];
-  const ctx=vm.createContext({state,showToast:x=>toasts.push(x),reached:false});
-  vm.runInContext(fn('onsiteRegistrationSettingsLocked')+'\n'+guard,ctx);ctx.handleAction(action,{});
+  const ctx=vm.createContext({state,window:{},showToast:x=>toasts.push(x),reached:false});
+  vm.runInContext(fn('settingsCloudFeedback')+'\n'+fn('onsiteRegistrationSettingsLocked')+'\n'+guard,ctx);ctx.handleAction(action,{});
   assert.deepEqual(state,before);assert.equal(ctx.reached,finalized,action);assert.equal(toasts.length,finalized?0:1);
  }
 });
 test('publish button stays visible but disabled until the managed draw is finalized',()=>{
- const ctx=vm.createContext({state:{cloudCode:'ROOM',onsiteWaitlistServerOwned:true,onsiteWaitlistFinalized:false,meta:{publishedAt:1}}});
- vm.runInContext(fn('onsiteRegistrationSettingsLocked')+'\n'+fn('renderTournamentPublishAction'),ctx);
+ const ctx=vm.createContext({window:{},state:{cloudCode:'ROOM',onsiteWaitlistServerOwned:true,onsiteWaitlistFinalized:false,meta:{publishedAt:1}}});
+ vm.runInContext(fn('settingsCloudFeedback')+'\n'+fn('onsiteRegistrationSettingsLocked')+'\n'+fn('renderTournamentPublishAction'),ctx);
  assert.match(ctx.renderTournamentPublishAction(false),/disabled/);assert.match(ctx.renderTournamentPublishAction(false),/暫停發布/);
  ctx.state.onsiteWaitlistFinalized=true;assert.doesNotMatch(ctx.renderTournamentPublishAction(false),/disabled/);
  assert.equal(ctx.renderTournamentPublishAction(true),'');
+});
+
+test('settings feedback stays pending until the original cloud response and retains failure reason',async()=>{
+ const {ctx,calls}=savingContext({esc:String});let finish;
+ ctx.saveState=()=>new Promise(r=>finish=r);
+ vm.runInContext(fn('reportManagedRegistrationSettings')+'\n'+fn('saveRegistrationSettingsAndReport'),ctx);
+ const pending=ctx.saveRegistrationSettingsAndReport({name:'confirmed'},'saved');
+ assert.match(ctx.settingsCloudFeedbackHtml(),/雲端儲存中/);assert.equal(calls.toasts.length,0);
+ ctx.window.__BXH_LAST_CLOUD_ERROR_CODE='permission-denied';finish(false);
+ assert.equal(await pending,false);assert.match(ctx.settingsCloudFeedbackHtml(),/尚未確認儲存.*permission-denied/);
+ assert.equal(calls.reset,0);ctx.state={id:'other',cloudCode:'OTHER',meta:{}};assert.equal(ctx.settingsCloudFeedbackHtml(),'');
+});
+test('failed existing-room republish restores last confirmed settings and leaves draft intact',async()=>{
+ const ctx=vm.createContext({window:{},Date,state:{id:'room',cloudCode:'TEST',meta:{publishedAt:123,registrationStatus:'closed',registrationCloseAt:500}},computeRegistrationStatus:()=> 'open',render(){},showToast(){},resetSettingsFormDraft(){assert.fail('must keep draft');},resetRegistrationFormDraft(){assert.fail('must keep draft');}});
+ let finish;ctx.saveState=()=>new Promise(r=>finish=r);
+ vm.runInContext(['settingsCloudFeedback','beginSettingsCloudFeedback','finishSettingsCloudFeedback','publishRegistrationConfig'].map(fn).join('\n'),ctx);
+ const old={meta:clone(ctx.state.meta),eventInfo:{venue:{name:'original'}},testLadderEnabled:false};
+ ctx.state.meta.registrationCloseAt=900;ctx.state.eventInfo={venue:{name:'edited'}};
+ const pending=ctx.publishRegistrationConfig(undefined,old);assert.equal(ctx.settingsCloudFeedback().status,'saving');
+ ctx.window.__BXH_LAST_CLOUD_ERROR_CODE='permission-denied';finish(false);await pending;
+ assert.deepEqual(ctx.state.meta,old.meta);assert.deepEqual(ctx.state.eventInfo,old.eventInfo);assert.equal(ctx.settingsCloudFeedback().status,'failed');
+});
+test('existing-room republish clears reviewed drafts only after cloud confirmation',async()=>{
+ let finish,resets=0;
+ const ctx=vm.createContext({window:{},Date,state:{id:'room',cloudCode:'TEST',meta:{publishedAt:123,registrationStatus:'closed'}},computeRegistrationStatus:()=> 'open',render(){},showToast(){},saveState:()=>new Promise(r=>finish=r),resetSettingsFormDraft(){resets++;},resetRegistrationFormDraft(){resets++;},publishPendingPosterCover:async()=>{},publicTournamentsCache:null,publicTournamentsError:null});
+ vm.runInContext(['settingsCloudFeedback','beginSettingsCloudFeedback','finishSettingsCloudFeedback','publishRegistrationConfig'].map(fn).join('\n'),ctx);
+ const pending=ctx.publishRegistrationConfig(undefined,{meta:{publishedAt:123}});assert.equal(resets,0);finish(true);await pending;
+ assert.equal(resets,2);assert.equal(ctx.settingsCloudFeedback().status,'saved');assert(ctx.state.meta.publishedAt>123);
 });
