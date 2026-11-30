@@ -21,7 +21,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install --prefix "$RUNNER_TEMP/revert-browser" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.61.1
-      - run: "$RUNNER_TEMP/revert-browser/node_modules/.bin/playwright-core" install --with-deps chromium
+      - run: |
+          "$RUNNER_TEMP/revert-browser/node_modules/.bin/playwright-core" install --with-deps chromium
       - run: |
           export NODE_PATH="$RUNNER_TEMP/revert-browser/node_modules"
           export REVERT_SCREENSHOT_DIR="$RUNNER_TEMP/revert-screenshots"
