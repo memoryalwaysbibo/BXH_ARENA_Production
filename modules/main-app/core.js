@@ -9966,6 +9966,33 @@ async function saveRegistrationSettingsAndReport(previousMeta,message,resetSetti
   return true;
 }
 
+function v3PublishError(e,stage,code){
+  const specific=String(e?.details?.reason||"")||String(e?.message||"");
+  const messages={
+  "invalid-room-settings":"賽事設定未通過後端驗證，請核對日期、開賽與報名時間、場地及名額。",
+  "app-check-unavailable":"網站驗證尚未完成，請重新整理並稍後再試；草稿已保留。",
+  "app-check-required":"網站驗證尚未完成，請重新整理並稍後再試。",
+  "super-admin-required":"V3 建房目前限最高管理員，請確認登入帳號。",
+  "registration-v3-disabled":"V3 後端尚未啟用，請聯絡管理員。",
+  "registration-v3-service-error":"V3 後端處理失敗，請保留草稿並聯絡管理員。",
+  "registration-operation-unconfirmed":"尚未確認雲端操作結果，請保留草稿並重新整理確認。",
+  "room-code-conflict":"房號生成衝突，請稍後用原草稿重試。",
+  "operation-conflict":"原操作與目前設定不同，請重新讀取草稿確認。",
+  "storage-unavailable":"瀏覽器暫存無法使用，請確認未封鎖網站儲存功能。",
+  "stale-session":"登入狀態已變更，請重新登入確認。",
+  "initialization-timeout":"網站連線初始化逾時，請稍後再試。",
+  "functions/deadline-exceeded":"雲端回應逾時，請保留原草稿並確認是否已建立房間。",
+  "functions/unauthenticated":"登入或網站驗證失效，請重新整理登入後再試。",
+  "functions/permission-denied":"目前權限不足或網站驗證尚未完成，請重新整理後再試。",
+  "functions/internal":"雲端處理失敗，請保留草稿並聯絡管理員。",
+  };
+  const codeValue=String(e?.code||"");
+  const match=Object.keys(messages).find(key=>specific.includes(key));
+  const fallback=mapRegistrationError(e);
+  const reason=messages[match]||messages[codeValue]||(fallback==="發生未知錯誤，請稍後再試"?"雲端操作未確認，請保留原草稿。":fallback);
+  const safeCode=match||(/^(?:functions\/)?[a-z][a-z0-9-]{1,60}$/.test(codeValue)?codeValue:"unknown");
+  return "V3 "+stage+"失敗｜"+reason+"（"+safeCode+"）"+(code?"｜房號："+code:"");
+}
 function v3SharedDraftErrors(m){
   const errors=[];
   if(!["general","ranked"].includes(m.ladderMode)||!["individual","team"].includes(m.battleMode)||!["single","double","roundrobin"].includes(m.formatType)||!["standard","enchantment"].includes(m.playMode)||(m.playMode==="enchantment"&&(m.battleMode!=="individual"||m.formatType!=="single"||m.ladderMode!=="general"||m.bronzeMatch))||(m.bronzeMatch&&m.formatType!=="single")||(m.ladderMode==="ranked"&&m.formatType==="single"&&!m.bronzeMatch))errors.push("V3 支援標準規則；附魔限一般個人單淘汰且不設季軍賽。積分單淘汰須設季軍賽。");
@@ -9976,6 +10003,12 @@ function v3SharedDraftErrors(m){
   if(m.battleMode==="team"&&(!Number.isSafeInteger(m.teamSize)||m.teamSize<3||m.teamSize*m.registrationCapacity>192))errors.push("V3 團體戰初期驗收上限為 192 位隊員，正取名額以隊伍計算。");
   if(!Number.isSafeInteger(m.registrationCapacity)||m.registrationCapacity<1||m.registrationCapacity>192||!Number.isSafeInteger(m.stations)||m.stations<1||m.stations>12)errors.push("V3 名額需為 1–192 人、裁判台 1–12 台。");
   if(!m.date||!m.startTime||!m.name||!m.location||![m.registrationOpenAt,m.registrationCloseAt,m.cancellationDeadline].every(Number.isSafeInteger))errors.push("請填寫完整活動資訊、開賽與報名時間。");
+  else{
+    const starts=Date.parse(m.date+"T"+m.startTime+"+08:00");
+    if(!Number.isFinite(starts))errors.push("活動日期或開賽時間格式不正確。");
+    if(m.registrationOpenAt>=m.registrationCloseAt)errors.push("報名截止必須晚於報名開放。");
+    if(m.registrationCloseAt<=Date.now())errors.push("報名截止時間必須晚於現在。");
+  }
   return errors;
 }
 let v3SharedPublishBusy=false;
@@ -9986,6 +10019,7 @@ async function publishV3SharedDraft(){
   const issues=v3SharedDraftErrors(m);
   if(issues.length){showToast(issues.join(" "),true);return;}
   v3SharedPublishBusy=true;
+  let stage="建立草稿";
   try{
     await saveRecord(draft);
     const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime,capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch,participantNameMode:m.participantNameMode,teamSize:m.teamSize,waitlistCapacity:m.waitlistCapacity??0,venue:venueForEventState(draft)});
@@ -9993,15 +10027,17 @@ async function publishV3SharedDraft(){
     if(state!==draft||actor!==currentAuthUid())return;
     draft.cloudCode=created.code;
     await saveRecord(draft);
+    stage="正式發布";
     const published=await window.engagementService.registrationV3Operation({code:created.code,action:"publishRoom"});
     if(published?.ok!==true)throw Error("registration-operation-unconfirmed");
     if(state!==draft||actor!==currentAuthUid())return;
+    stage="讀回房間";
     const joined=await resolveAndJoinTournamentByCode(created.code,{forcePrivate:true});
     if(joined.ok){appPhase="app";activeTab="settings";render();}
     else{adminTournamentListOpen=true;await loadAdminTournamentList();}
     publicTournamentsCache=null;
     showToast("V3 賽事已發布，代碼："+created.code);
-  }catch(e){showToast(mapRegistrationError(e),true);render();}
+  }catch(e){showToast(v3PublishError(e,stage,draft.cloudCode),true);render();}
   finally{v3SharedPublishBusy=false;}
 }
 async function publishRegistrationConfig(){
@@ -26522,7 +26558,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
             if(actor!==currentAuthUid()||code!==state.cloudCode)return;
             showToast("V3 賽事已發布");
             await resolveAndJoinTournamentByCode(code,{forcePrivate:true});render();
-          }catch(e){showToast(mapRegistrationError(e),true);}
+          }catch(e){showToast(v3PublishError(e,"正式發布",code),true);}
         })();
       }});return;
     }

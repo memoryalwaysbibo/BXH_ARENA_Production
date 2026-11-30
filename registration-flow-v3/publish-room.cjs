@@ -21,7 +21,9 @@ function createPublishHandler({db,clock=Date.now}){
      ![r.registrationOpenAt,r.registrationCloseAt,r.cancellationDeadline].every(Number.isSafeInteger)||
      r.registrationOpenAt>=r.registrationCloseAt||r.registrationCloseAt<=now)throw Error('invalid-room-settings');
    const starts=Date.parse(r.eventDate+'T'+r.startAt+'+08:00');
-   if(!Number.isFinite(starts)||r.registrationCloseAt>starts)throw Error('invalid-room-settings');
+   // The scheduled start is informational; the actual start/bracket lock
+   // prevents late admissions. Preserve V1's editable cutoff schedule.
+   if(!Number.isFinite(starts))throw Error('invalid-room-settings');
    const registrationStatus=r.registrationOpenAt<=now?'open':'scheduled';
    const fields={visibility:'public',registrationVisibility:'public',registrationEnabled:true,publishedAt:now,registrationStatus,updatedAt:now};
    const project=(raw)=>{const s=JSON.parse(raw);return JSON.stringify({...s,updatedAt:now,meta:{...s.meta,...fields}});};
