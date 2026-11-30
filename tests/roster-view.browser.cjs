@@ -31,7 +31,7 @@ const {chromium}=require(runtime?runtime+'/playwright':'playwright');
  ${exportAction}});
  renderPreservingScroll();
  `});
- const names=()=>page.locator('tbody tr:visible .people-col-name').allTextContents();
+ const names=()=>page.locator('tbody tr:visible .people-col-name').evaluateAll(nodes=>nodes.map(n=>(n.querySelector('.people-attendance-name')||n).textContent));
  assert.deepEqual((await names()).map(s=>s.trim()),['謝一','王一']);
  const original=await page.evaluate(()=>JSON.stringify(state));
  assert.deepEqual(await page.locator('.people-subnav button').evaluateAll(nodes=>nodes.map(n=>n.dataset.section)),['confirmed','pending','checked','waitlist','tools','bracket']);
@@ -40,6 +40,31 @@ const {chromium}=require(runtime?runtime+'/playwright':'playwright');
  await page.evaluate(()=>{peopleRosterSection='checked';renderPreservingScroll();});
  assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
  assert.deepEqual(await page.evaluate(()=>eligiblePlayers().map(p=>p.id)),['chen']);
+ // The attendance table has extra ID columns on desktop; on narrow screens
+ // the status and more menu must still occupy the same four-column grid.
+ for(const width of [320,375,390,430,760]){
+  await page.setViewportSize({width,height:844});
+  const row=page.locator('tbody tr:visible').first();
+  const status=row.locator('.people-checkin-toggle'),more=row.locator('summary');
+  assert.equal(await row.locator('.people-attendance-desktop-meta:visible').count(),0);
+  assert.match(await row.locator('.people-attendance-mobile-meta').innerText(),/A-003.*GAME-CHEN/);
+  const a=await status.boundingBox(),b=await more.boundingBox();
+  assert(a&&b&&a.x+a.width<=b.x+1&&Math.abs(a.y-b.y)<12,`status and menu must not overlap at ${width}px`);
+  await more.click();
+  const box=await row.locator('.people-more-popover').boundingBox();
+  assert(box&&box.x>=0&&box.x+box.width<=width+1,`popover must fit at ${width}px`);
+  await more.click();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+ }
+ await page.setViewportSize({width:1200,height:900});
+ assert.equal(await page.locator('.people-attendance-desktop-meta:visible').count(),2);
+ assert.equal(await page.locator('.people-attendance-mobile-meta:visible').count(),0);
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(()=>{const p=state.players.find(x=>x.id==='chen');delete p.playerNo;delete p.gameId;renderPreservingScroll();});
+ assert.equal(await page.locator('.people-attendance-mobile-meta').count(),0);
+ assert(!await page.locator('tbody tr:visible').first().innerText().then(t=>t.includes('未記錄')));
+ await page.evaluate(original=>{state.players=JSON.parse(original).players;renderPreservingScroll();},original);
+
  await page.getByLabel('姓名／編號／遊戲ID 搜尋',{exact:true}).fill('GAME-CHEN');assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
  await page.getByLabel('姓名／編號／遊戲ID 搜尋',{exact:true}).fill('A-003');assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
  await page.getByRole('button',{name:'清除搜尋',exact:true}).click();
