@@ -3910,6 +3910,19 @@ if(testerSession){
             for(const key of ['createdBy','createdByName','ownerUid','createdByRole','eventAuthority','visibility','hostName',
               'assignedStaffUids','refereeStationAssignments','refereeStationNames','refereeStationUids','refereeStationRestrictionEnabled'])delete privatePayload[key];
             for(const key of ['ownerUid','eventAuthority','visibility','hostName'])delete publicPayload[key];
+            // Drawing matches does not edit the event's descriptive settings.
+            // Keep the authoritative metadata in the state projection and leave
+            // the existing root fields untouched, including absent legacy fields.
+            const canonical=typeof fencedDoc.data==="string"?JSON.parse(fencedDoc.data):fencedDoc.data;
+            const canonicalMeta=canonical?.meta||{};
+            for(const [root,meta] of [['name','name'],['eventDate','date'],['checkInAt','checkin'],
+              ['startAt','startTime'],['location','location'],['fee','registrationFee'],
+              ['publishedAt','publishedAt'],['eventDescription','eventDescription'],['registrationNotes','registrationNotes']]){
+              delete privatePayload[root];delete publicPayload[root];
+              if(Object.prototype.hasOwnProperty.call(canonicalMeta,meta))data.meta[meta]=canonicalMeta[meta];
+              else delete data.meta[meta];
+            }
+            delete privatePayload.timezone;delete publicPayload.timezone;
           }
           const onsiteFence=advanceOnsiteWriteFence(snap.exists()?snap.data():{},data,onsiteInputRevision,qrInputRevision);
           Object.assign(privatePayload,onsiteFence,courtLifecycleWritePatch(snap.exists()?snap.data():{},data));

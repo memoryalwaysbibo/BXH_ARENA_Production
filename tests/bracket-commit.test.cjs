@@ -220,14 +220,21 @@ test('ordinary official draw leaves room metadata and fixed staff assignments un
  const old=clone(outer.initial),priv=h.docs.get('tournaments/ROOM'),pub=h.docs.get('publicTournaments/ROOM');
  Object.assign(priv,{eventAuthority:'official',visibility:'public',hostName:'Original host'});
  Object.assign(pub,{eventAuthority:'official',visibility:'public',hostName:'Original host'});
- const fixed=['createdBy','createdByName','ownerUid','createdByRole','eventAuthority','visibility','hostName','assignedStaffUids','refereeStationAssignments','refereeStationNames','refereeStationUids','refereeStationRestrictionEnabled'];
+ const fixed=['createdBy','createdByName','ownerUid','createdByRole','eventAuthority','visibility','hostName','assignedStaffUids','refereeStationAssignments','refereeStationNames','refereeStationUids','refereeStationRestrictionEnabled','name','eventDate','checkInAt','startAt','location','fee','publishedAt','eventDescription','registrationNotes','timezone'];
  const preserve=doc=>Object.fromEntries(fixed.filter(k=>Object.prototype.hasOwnProperty.call(doc,k)).map(k=>[k,clone(doc[k])]));
+ const settings={name:'Canonical event',date:'2026-11-30',location:'Canonical venue',registrationFee:0,eventDescription:'Original description'};
+ Object.assign(old.meta,settings);priv.data=JSON.stringify(old);
+ const top={name:settings.name,eventDate:settings.date,location:settings.location,fee:0,eventDescription:settings.eventDescription};
+ Object.assign(priv,top);Object.assign(pub,top);
  const beforePrivate=preserve(priv),beforePublic=preserve(pub);
  const candidate={...clone(old),drawnAt:1,bracketSize:2,matches:[{id:'new',bracket:'SE',round:0,indexInRound:0,a:{playerId:'a'},b:{playerId:'b'}}],bracketDraw:{id:'draw-one'}};
+ Object.assign(candidate.meta,{name:'Stale event',location:'Stale venue',registrationFee:50,registrationNotes:'Not committed'});
  const receipt=await h.api.pushUpdate('ROOM',candidate,{bracketCommit:{baseSignature:api.signature(old)}});
  assert.equal(receipt.committed,true);
  assert.deepEqual(preserve(h.docs.get('tournaments/ROOM')),beforePrivate);
  assert.deepEqual(preserve(h.docs.get('publicTournaments/ROOM')),beforePublic);
+ for(const [key,value] of Object.entries(settings)){assert.equal(receipt.data.meta[key],value);assert.equal(receipt.publicData.meta[key],value);}
+ assert.equal(receipt.data.meta.registrationNotes,undefined);
  assert.equal(api.signature(receipt.data),api.signature(receipt.publicData));
  assert.equal(h.reads.length,0);
 });
@@ -591,6 +598,6 @@ test('draw diagnostics and write fixes share a fresh browser asset version',()=>
  for(const asset of ['modules/main-app/bracket-commit.js','modules/main-app/core.js','modules/cloud/cloud-runtime.js']){
   const sources=[...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map(m=>new URL(m[1],'https://fixture.invalid/')).filter(u=>u.pathname===`/${asset}`);
   assert.equal(sources.length,1,asset);
-  assert.equal(sources[0].searchParams.get('draw-permission'),'20261130.1',asset);
+  assert.equal(sources[0].searchParams.get('draw-permission'),'20261130.2',asset);
  }
 });
