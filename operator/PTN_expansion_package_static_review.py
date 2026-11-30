@@ -41,6 +41,7 @@ def inspect(name, z, expected):
     entry = resolve(main)
     require(entry is not None, 'package entry file missing')
     missing = []
+    template_candidates = []
     dynamic = []
     external = set()
     sources = [p for p in sorted(files) if p.endswith(('.js','.cjs','.mjs'))
@@ -53,7 +54,15 @@ def inspect(name, z, expected):
             if spec.startswith('.'):
                 dest=posixpath.normpath(posixpath.join(posixpath.dirname(path),spec))
                 if resolve(dest) is None:
-                    missing.append({'file':path,'specifier':spec})
+                    item = {'file':path,'specifier':spec}
+                    missing.append(item)
+                    # Exact known source transformation template; keep the finding
+                    # visible until the actual ZIP and generated writer are reviewed.
+                    if (path == 'registration-flow-v2/backend/prepare-family.cjs'
+                            and spec == './registration-admission.cjs'
+                            and "patch(\x60// Admission only:" in source
+                            and "const admit=createAdmission();\n\x60,'');" in source):
+                        template_candidates.append(item)
             else:
                 external.add(spec)
         for m in re.finditer(r"\brequire\s*\(\s*(?!['\"])",source):
@@ -61,6 +70,7 @@ def inspect(name, z, expected):
             break
     return {'entryFile':entry,'entrypointNameTextPresent':name in z.read(entry).decode('utf-8'),
             'sourceFilesScanned':len(sources),'unresolvedLiteralRelativeRequires':missing,
+            'possibleSourceTemplateFindings':template_candidates,
             'externalSpecifiers':sorted(external),'possibleDynamicRequireFiles':sorted(set(dynamic)),
             'runtimeValidated':False}
 
