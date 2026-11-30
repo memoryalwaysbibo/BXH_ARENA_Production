@@ -14008,15 +14008,16 @@ async function peopleRecoverPromotion(context,name,error){
       cancelLabel:"稍後處理",confirmLabel:"重新核對雲端",onConfirm:()=>peopleRecoverPromotion(context,name,error)});
     return;
   }
-  openModal({type:"generic",title:"雲端名單已有更新",message:comparison+"\n\n先同步最新資料，再確認是否重新操作。",
+  const denial=['permission-denied','unauthenticated'].includes(String(error?.code||'').split('/').pop());
+  openModal({type:"generic",title:denial?"雲端未接受名單異動":"現場與雲端資料不一致",message:comparison+(denial?"\n\n本次操作未通過雲端權限核對，不能以資料版本選擇取代權限。可先同步最新雲端名單。":"\n\n先核對最新雲端資料，再決定是否採用現場的原操作。"),
     cancelLabel:"保留操作，返回",confirmLabel:"同步雲端資料",
     onConfirm:async()=>{
       if(!current())return;
       await peopleApplyCloudRosterResult(latest,"已同步雲端名單");
-      if(!current()||!latest.retryable)return;
-      openModal({type:"generic",title:"重新確認升正取",
-        message:"「"+name+"」目前仍是備取。是否依最新資料重新送出？系統會重新檢查權限、名額與賽事狀態。",
-        cancelLabel:"維持雲端資料",confirmLabel:"依最新資料重新操作",
+      if(!current()||!latest.retryable||denial)return;
+      openModal({type:"generic",title:"請選擇名單處理方式",
+        message:"「"+name+"」目前仍是備取。維持雲端：保留目前名單，不再送出。使用現場：依最新資料重新申請本次升正取；系統仍會檢查權限、名額與賽事狀態，並不覆蓋其他選手。",
+        cancelLabel:"維持雲端資料",confirmLabel:"使用現場（重新送出原操作）",
         onConfirm:()=>{
           if(!current())return;
           if(String(error?.code||"")==="operation-outdated")window.BXHRosterRecovery?.finish(context,context.operationId);
