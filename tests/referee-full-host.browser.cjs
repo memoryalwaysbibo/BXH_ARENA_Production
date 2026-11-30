@@ -106,6 +106,17 @@ export class ReCaptchaEnterpriseProvider{};
  await page.locator('[data-ladder-name-results] [data-action="card-open"][data-uid="alice"]').waitFor({state:'attached'});
  const searchPanel=page.locator('details:has(#ladder-name-query)');if(await searchPanel.getAttribute('open')===null)await searchPanel.locator('summary').press('Enter');
  assert.ok((await searchPanel.textContent()).includes("找到 1 位玩家"));
+ assert.equal(await searchPanel.locator('.ladder-rank-row-v2').count(),1);
+ assert.equal(await searchPanel.locator('.ladder-tier-emblem').count(),1);
+ assert.equal(await searchPanel.locator('[data-action="ladder-player-history"]').count(),1);
+ assert.equal(await searchPanel.locator('[data-action="ladder-adjust-select"]').count(),1);
+ assert.equal(await searchPanel.locator('#ladder-my-row').count(),0);
+ const playerSearch=await page.evaluate(()=>{
+  const template=document.createElement('template');template.innerHTML=renderLadderLeaderboardPage(false);
+  const result=template.content.querySelector('[data-ladder-name-results]');
+  return {row:!!result?.querySelector('.ladder-rank-row-v2'),admin:!!result?.querySelector('.ladder-rank-admin-actions')};
+ });
+ assert.deepEqual(playerSearch,{row:true,admin:false});
  assert.ok(!calls.slice(publicSearchStart).some(c=>c.name==='playerCardService'&&c.payload.action==='search'));
  const cardStart=calls.length;
  await page.locator('[data-ladder-name-results] [data-action="card-open"][data-uid="alice"]').click();
