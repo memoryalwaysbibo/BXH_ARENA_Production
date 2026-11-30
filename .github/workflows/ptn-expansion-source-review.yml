@@ -26,4 +26,9 @@ jobs:
       - run: python3 -m py_compile operator/PTN_expansion_family_writer_review.py operator/PTN_expansion_family_writer_repair.py
       - run: python3 operator/PTN_expansion_family_writer_review.py --self-test
       - run: python3 operator/PTN_expansion_family_writer_repair.py --self-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 -m py_compile operator/PTN_expansion_package_syntax_review.py
+      - run: python3 operator/PTN_expansion_package_syntax_review.py --self-test
       - run: bash -n operator/PTN_expansion_cloudshell_review.sh
