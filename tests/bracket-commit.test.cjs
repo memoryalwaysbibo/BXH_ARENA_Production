@@ -212,6 +212,26 @@ test('actual cloud transaction and server-only private/public readback enforce v
  assert.equal(await h.api.pushUpdate('ROOM',{...clone(candidate),startedAt:2},{bracketStartSignature:api.signature(candidate)}),true);
 });
 
+test('ordinary official draw leaves room metadata and fixed staff assignments untouched',async()=>{
+ let fixtureSource=fs.readFileSync('tests/assignment-cloud-confirmation.test.cjs','utf8').split("\ntest('staff save")[0];
+ fixtureSource=fixtureSource.replace('window:{},console:','window:{BXHBracketCommit:bracketApi},console:').replace("return {api:context.api,docs,reads,stale,logs,","return {context,api:context.api,docs,reads,stale,logs,");
+ const outer={require,bracketApi:api};vm.createContext(outer);vm.runInContext(fixtureSource+'\nglobalThis.h=harness();globalThis.initial=room();',outer);
+ const h=outer.h;h.context.buildPublicMirrorFields=s=>clone(s);
+ const old=clone(outer.initial),priv=h.docs.get('tournaments/ROOM'),pub=h.docs.get('publicTournaments/ROOM');
+ Object.assign(priv,{eventAuthority:'official',visibility:'public',hostName:'Original host'});
+ Object.assign(pub,{eventAuthority:'official',visibility:'public',hostName:'Original host'});
+ const fixed=['createdBy','createdByName','ownerUid','createdByRole','eventAuthority','visibility','hostName','assignedStaffUids','refereeStationAssignments','refereeStationNames','refereeStationUids','refereeStationRestrictionEnabled'];
+ const preserve=doc=>Object.fromEntries(fixed.filter(k=>Object.prototype.hasOwnProperty.call(doc,k)).map(k=>[k,clone(doc[k])]));
+ const beforePrivate=preserve(priv),beforePublic=preserve(pub);
+ const candidate={...clone(old),drawnAt:1,bracketSize:2,matches:[{id:'new',bracket:'SE',round:0,indexInRound:0,a:{playerId:'a'},b:{playerId:'b'}}],bracketDraw:{id:'draw-one'}};
+ const receipt=await h.api.pushUpdate('ROOM',candidate,{bracketCommit:{baseSignature:api.signature(old)}});
+ assert.equal(receipt.committed,true);
+ assert.deepEqual(preserve(h.docs.get('tournaments/ROOM')),beforePrivate);
+ assert.deepEqual(preserve(h.docs.get('publicTournaments/ROOM')),beforePublic);
+ assert.equal(api.signature(receipt.data),api.signature(receipt.publicData));
+ assert.equal(h.reads.length,0);
+});
+
 test('failed transaction cannot mutate the saved candidate fences before retry',async()=>{
  const h=fixture(),write=h.ctx.write;let first=true;h.ctx.write=async(s,o)=>{if(first){first=false;s.qrCheckinRevision=999;s.matches[0].id='mutated';return false;}return write(s,o);};
  const c=h.make();assert.equal(await c.begin(),true);assert.equal(h.local.matches[0].id,'m1');assert.equal(h.local.qrCheckinRevision,undefined);assert.equal(h.count,1);

@@ -3886,6 +3886,15 @@ if(testerSession){
             data.meta.registrationStatus=data.meta.eventCancelled?"cancelled":data.startedAt?"started":"closed";
             privatePayload.registrationStatus=data.meta.registrationStatus;publicPayload.registrationStatus=data.meta.registrationStatus;
           }
+          // An ordinary official draw owns the bracket, not room ownership,
+          // visibility or fixed staff assignments. Keep existing metadata exactly
+          // as stored, including legacy optional fields that were never created.
+          // Other management workflows retain their existing write contracts.
+          if(options.bracketCommit&&!options.adminOperationalOverride&&!options.externalBracketImport&&fencedDoc.eventAuthority==="official"){
+            for(const key of ['createdBy','createdByName','ownerUid','createdByRole','eventAuthority','visibility','hostName',
+              'assignedStaffUids','refereeStationAssignments','refereeStationNames','refereeStationUids','refereeStationRestrictionEnabled'])delete privatePayload[key];
+            for(const key of ['ownerUid','eventAuthority','visibility','hostName'])delete publicPayload[key];
+          }
           const onsiteFence=advanceOnsiteWriteFence(snap.exists()?snap.data():{},data,onsiteInputRevision,qrInputRevision);
           Object.assign(privatePayload,onsiteFence,courtLifecycleWritePatch(snap.exists()?snap.data():{},data));
           Object.assign(publicPayload,onsiteFence);
