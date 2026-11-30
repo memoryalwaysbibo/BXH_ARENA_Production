@@ -16,6 +16,7 @@ const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replac
 const ensureRegistrationFormDraft=()=>{},canManageOnsiteWaitlist=()=>true,getEffectiveRegistrationStatus=()=>null,REGISTRATION_STATUS_LABELS={};
 const renderHalfHourDatetimeDraft=id=>'<input id="'+id+'" type="datetime-local">';
 const communityDateTimeValue=()=>'',showToast=()=>toastCount++,render=()=>{},syncSettingsDraftFromDom=()=>{};
+${core.match(/^function isV3ManagementRoom\(\)\{[^\n]*\}/m)[0]}
 ${['registrationGameIdDisabled','registrationParticipantNameMode','onsiteRegistrationSettingsLocked','managedRegistrationSettingsNotice','reportManagedRegistrationSettings','renderRegistrationSettingsPanel'].map(n=>fn(core,n)).join('\n')}
 ${fn(community,'renderCommunitySettings')}
 function handle(action,target){${action('open-registration-waitlist')} ${action('set-registration-enabled')} ${action('set-registration-draft-name-mode')}}

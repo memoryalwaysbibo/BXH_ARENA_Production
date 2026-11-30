@@ -917,8 +917,10 @@
     if(!allowAnonymous&&(!authReady || !authHandle || !authHandle.currentUser)) throw new Error("auth-required");
     if(!functionsHandle || !fnx) throw new Error("service-unavailable");
     try{
-      if(['hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee'].includes(payload?.action))){
-        const verified = await withTimeout(ensureHunterClashAppCheck().then(()=>true),15000,false);
+      const v3Call=name==='createRegistrationRoomV3'||name==='registrationFlowV3';
+      if(v3Call||['hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee'].includes(payload?.action))){
+        const verification=ensureHunterClashAppCheck().then(()=>true);
+        const verified = await withTimeout(v3Call?verification.catch(()=>false):verification,15000,false);
         if(!verified){const err=new Error('網站驗證未完成，請重新嘗試。');err.code='functions/permission-denied';err.details={reason:'app-check-unavailable'};throw err;}
         if(epoch!==engagementSessionEpoch || uid!==(firebaseUser&&firebaseUser.uid)) throw new Error('stale-session');
       }
@@ -1285,11 +1287,13 @@
       courtLifecycleEpoch:Number(state.courtLifecycleEpoch||0),
       callRevision:Number(state.callRevision||0),
       registrationRosterRevision:Number(state.registrationRosterRevision||0),
+      ...(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3?{registrationFlowVersion:3}:{}),
       ...(state.meta?.eventAuthority==="community"&&state.meta.communityQuickRegistration===true&&Number.isSafeInteger(state.communityParticipantCount)&&state.communityParticipantCount>=0?{communityParticipantCount:state.communityParticipantCount}:{}),
       ...(state.onsiteWaitlistServerOwned===true?{onsiteWaitlistRuntimeRevision:state.onsiteWaitlistRuntimeRevision}:{}),
       systemClosure:state.systemClosure?{reason:'idle-24h',label:state.systemClosure.label||'',closedAt:state.systemClosure.closedAt||null,lastActivityAt:state.systemClosure.lastActivityAt||null,restoredAt:state.systemClosure.restoredAt||null}:null,
       eventInfo:buildPublicEventInfo(state),
       meta: {
+        ...(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3?{registrationFlowVersion:3}:{}),
         name: (state.meta && state.meta.name) || "",
         location: (state.meta && state.meta.location) || "",
         date: (state.meta && state.meta.date) || "",
@@ -1644,12 +1648,27 @@
     restoreRegistrationFeedback(){getPlayerRegistrationFeedback()?.restore();},
     hasPendingRegistrationCancellation(code){return getPlayerRegistrationFeedback()?.cancellationPending(code)===true;},
 
-    async cancelRegistrationAsPlayer(code){
+    async cancelRegistrationAsPlayer(code,expectedAttemptId){
       const uid = (authReady && authHandle && authHandle.currentUser) ? authHandle.currentUser.uid : null;
       if(!uid) throw { code: "auth-required" };
       const feedback=getPlayerRegistrationFeedback();
       if(feedback?.cancellationPending(code)){void feedback.recheck(code);throw Error('registration-cancellation-pending');}
       const selectionDoc=await fx.getDoc(fx.doc(dbHandle,"publicTournaments",code));
+      if(selectionDoc.exists()&&selectionDoc.data().registrationFlowVersion===3){
+        if(authHandle?.currentUser?.uid!==uid)throw Error('auth-required');
+        // A card's attempt ID identifies the exact signup being cancelled.
+        // Older membership cards may omit it; read only this player's hold.
+        let attemptId=expectedAttemptId;
+        if(!attemptId){
+          const mine=await registrationV3Operation({action:'mine',code});
+          if(mine?.ok!==true||!mine.hold?.attemptId||!['pending_review','confirmed','waitlist'].includes(mine.hold.status))throw Error('not-active-registration');
+          attemptId=mine.hold.attemptId;
+        }
+        if(authHandle?.currentUser?.uid!==uid)throw Error('auth-required');
+        const result=await registrationV3Operation({action:'cancel',code,expectedAttemptId:attemptId});
+        if(result?.ok!==true||result.status!=='cancelled')throw Error('registration-operation-unconfirmed');
+        return {...result,v3Cancellation:true};
+      }
       if(selectionDoc.exists()&&selectionDoc.data().registrationSelection)return window.engagementService.lotteryRegistration({code,action:'cancel'});
       const mine=await window.engagementService.familyRegistration({action:'mine',code});
       if(!mine?.ok)throw Error('unavailable');
@@ -2825,6 +2844,7 @@
         const view=Object.assign({code},d,{parsedData});
         return {
           systemClosed:d.systemClosed===true, eventCancelled:d.eventCancelled===true, registrationSelection:d.registrationSelection||null,
+          ...(d.registrationFlowVersion===3?{registrationFlowVersion:3,cancellationDeadline:d.cancellationDeadline}:{}),
           name: d.name||"", date: d.eventDate||"", startAt: d.startAt||"",
           location: d.location||"", battleMode:(d.battleMode||(parsedData&&parsedData.meta&&parsedData.meta.battleMode))==="team"?"team":"individual",
           teamSize:Math.max(3,Number(d.teamSize||(parsedData&&parsedData.meta&&parsedData.meta.teamSize))||3),
@@ -3088,6 +3108,8 @@
     },
 
     async createRoom(data){
+      if(data?.registrationFlowVersion===3||data?.meta?.registrationFlowVersion===3)throw Error('registration-v3-required');
+
       if(typeof window!=="undefined")window.__BXH_LAST_ROOM_CREATE_REASON=null;
       if(!cloudEnabled) return null;
       try{
@@ -3690,7 +3712,7 @@ if(testerSession){
         const bracketReceipt=await fx.runTransaction(dbHandle,async tx=>{
           const ref=fx.doc(dbHandle,"tournaments",normalized),snap=await tx.get(ref);
           if(options.bracketCommit&&!snap.exists())throw new Error('bracket-room-not-found');
-          const overrideProfile=options.adminOperationalOverride
+          const overrideProfile=(options.adminOperationalOverride||options.externalBracketImport)
             ?await tx.get(fx.doc(dbHandle,USERS_COLLECTION,actorUid)):null;
           if(snap.exists()){
             const remoteDoc=snap.data()||{};
@@ -3730,6 +3752,25 @@ if(testerSession){
               delete privatePayload.hostName;
               delete publicPayload.hostName;
             }
+            if(remoteDoc.registrationFlowVersion===3){
+              if(!remoteState||!data.meta||(data.registrationFlowVersion!==3&&data.meta.registrationFlowVersion!==3))throw Error("registration-v3-required");
+              if(Number(data.registrationRosterRevision||0)!==Number(remoteState.registrationRosterRevision||0))throw Error("registration-v3-roster-stale");
+              // V3 registration counts/settings are owned by the backend, not
+              // the legacy full-room serializer. Preserve their exact types,
+              // including zero waitlist capacity, across draw/start/score saves.
+              for(const [top,meta] of [
+                ["registrationEnabled","registrationEnabled"],["registrationOpenAt","registrationOpenAt"],["registrationCloseAt","registrationCloseAt"],
+                ["registrationStatus","registrationStatus"],["capacity","registrationCapacity"],["waitlistEnabled","waitlistEnabled"],
+                ["waitlistCapacity","waitlistCapacity"],["registrationVisibility","registrationVisibility"],["publishedAt","publishedAt"],
+                ["cancellationDeadline","cancellationDeadline"],["visibility",null]
+              ]){
+                delete privatePayload[top];delete publicPayload[top];
+                if(meta&&Object.prototype.hasOwnProperty.call(remoteState.meta||{},meta))data.meta[meta]=remoteState.meta[meta];
+              }
+              const rosterIds=s=>JSON.stringify((s.players||[]).map(p=>[String(p.id||""),String(p.registrationId||""),String(p.registrationUid||""),String(p.teamId||""),Number(p.teamMemberSlot||0)]).sort());
+              if(rosterIds(remoteState)!==rosterIds(data))throw Error("registration-v3-roster-stale");
+              data.registrationFlowVersion=3;data.meta.registrationFlowVersion=3;
+            }
             if(remoteState){
               if(remoteState.bracketDraw||options.bracketCommit||options.bracketStartSignature){
                 if(!window.BXHBracketCommit)throw new Error('bracket-verifier-unavailable');
@@ -3745,8 +3786,15 @@ if(testerSession){
               for(const m of remoteState.matches||[]){if(m.forceDetached||m.dispatchRevision){const incoming=dispatchById.get(m.id);if(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station))throw new Error("court-dispatch-stale");}}
               if(remoteState.courtRetirementPlan){
                 if(Number(remoteState.courtRetirementPlan.revision)!==Number(data.courtRetirementPlan?.revision))throw new Error("court-lifecycle-stale");
-                const byId=new Map((data.matches||[]).map(m=>[m.id,m]));
-                for(const m of remoteState.matches||[]){const incoming=byId.get(m.id);if(!m.isBye&&(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station)))throw new Error("court-dispatch-stale");}
+                if(options.externalBracketImport===true&&options.bracketCommit&&overrideProfile?.exists()&&window.BXHExternalBracketImport){
+                  // New administrator draw, already protected by the authoritative
+                  // base-signature check above. Validate role and both unplayed
+                  // states before replacing the completed plan's forecasts.
+                  window.BXHExternalBracketImport.checkPrestartCourtReplacement(remoteState,data,overrideProfile.data(),actorUid);
+                }else{
+                  const byId=new Map((data.matches||[]).map(m=>[m.id,m]));
+                  for(const m of remoteState.matches||[]){const incoming=byId.get(m.id);if(!m.isBye&&(!incoming||Number(incoming.dispatchRevision||0)!==Number(m.dispatchRevision||0)||Number(incoming.station)!==Number(m.station)))throw new Error("court-dispatch-stale");}
+                }
                 data.courtRetirementPlan=remoteState.courtRetirementPlan;data.meta.stations=remoteState.meta.stations;
               }
               if(Number(remoteState.registrationRosterRevision||0)!==Number(data.registrationRosterRevision||0)) throw new Error("registration-roster-stale");
@@ -3853,6 +3901,28 @@ if(testerSession){
             privatePayload.registrationAutoFillEnabled=false;publicPayload.registrationAutoFillEnabled=false;
             data.meta.registrationStatus=data.meta.eventCancelled?"cancelled":data.startedAt?"started":"closed";
             privatePayload.registrationStatus=data.meta.registrationStatus;publicPayload.registrationStatus=data.meta.registrationStatus;
+          }
+          // An ordinary official draw owns the bracket, not room ownership,
+          // visibility or fixed staff assignments. Keep existing metadata exactly
+          // as stored, including legacy optional fields that were never created.
+          // Other management workflows retain their existing write contracts.
+          if(options.bracketCommit&&!options.adminOperationalOverride&&!options.externalBracketImport&&fencedDoc.eventAuthority==="official"){
+            for(const key of ['createdBy','createdByName','ownerUid','createdByRole','eventAuthority','visibility','hostName',
+              'assignedStaffUids','refereeStationAssignments','refereeStationNames','refereeStationUids','refereeStationRestrictionEnabled'])delete privatePayload[key];
+            for(const key of ['ownerUid','eventAuthority','visibility','hostName'])delete publicPayload[key];
+            // Drawing matches does not edit the event's descriptive settings.
+            // Keep the authoritative metadata in the state projection and leave
+            // the existing root fields untouched, including absent legacy fields.
+            const canonical=typeof fencedDoc.data==="string"?JSON.parse(fencedDoc.data):fencedDoc.data;
+            const canonicalMeta=canonical?.meta||{};
+            for(const [root,meta] of [['name','name'],['eventDate','date'],['checkInAt','checkin'],
+              ['startAt','startTime'],['location','location'],['fee','registrationFee'],
+              ['publishedAt','publishedAt'],['eventDescription','eventDescription'],['registrationNotes','registrationNotes']]){
+              delete privatePayload[root];delete publicPayload[root];
+              if(Object.prototype.hasOwnProperty.call(canonicalMeta,meta))data.meta[meta]=canonicalMeta[meta];
+              else delete data.meta[meta];
+            }
+            delete privatePayload.timezone;delete publicPayload.timezone;
           }
           const onsiteFence=advanceOnsiteWriteFence(snap.exists()?snap.data():{},data,onsiteInputRevision,qrInputRevision);
           Object.assign(privatePayload,onsiteFence,courtLifecycleWritePatch(snap.exists()?snap.data():{},data));
@@ -4212,6 +4282,11 @@ if(testerSession){
       }catch(e){return {ok:false,reason:e.message||String(e)};}
     },
 
+    async importHistoricalRefereeResults(data){
+      if(!cloudEnabled||!fnx||!functionsHandle)return {ok:false,reason:'cloud-unavailable'};
+      try{const response=await fnx.httpsCallable(functionsHandle,'importHistoricalRefereeResults',{timeout:65000})(data);return response.data;}
+      catch(error){return {ok:false,reason:error?.message||'cloud-unavailable'};}
+    },
     async commitRefereeCommand(data){
       if(fourCourtLifecycle?.isBucket(data.code))return fourCourtLifecycle.command(data,"commitRefereeCommand");
       if(!cloudEnabled||!fnx||!functionsHandle)return {ok:false,reason:"cloud-unavailable"};

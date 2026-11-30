@@ -1,0 +1,62 @@
+'use strict';
+const {test}=require('node:test');
+const a=require('node:assert/strict');
+const {validatePlan}=require('../modules/main-app/external-bracket-import.js');
+function fixture(n=155){
+ const players=Array.from({length:n+5},(_,i)=>({id:'p'+i,checkedIn:i<n}));
+ const state={id:'room',cloudCode:'BXH-TEST',startedAt:null,archiveStatus:'ongoing',registrationRosterRevision:241,qrCheckinRevision:234,bracketDraw:{id:'old'},meta:{formatType:'single',battleMode:'individual',checkinRequired:true},players,matches:[]};
+ const size=2**Math.ceil(Math.log2(n)),matches=[];
+ let pid=0;
+ for(let r=0;r<Math.log2(size);r++)for(let i=0;i<size/2**(r+1);i++){
+ const x=r===0?{type:'player',playerId:'p'+pid++}:null;
+ const y=r===0&&i<n-size/2?{type:'player',playerId:'p'+pid++}:null;
+ matches.push({round:r,indexInRound:i,bracket:'SE',a:x,b:y,isBye:!!x&&!y,completed:!!x&&!y,winnerId:x&&!y?x.playerId:null});
+ }
+ const plan={type:'bxh-single-elimination-start-preview-v1',previewOnly:true,roomCode:state.cloudCode,roomId:state.id,registrationRosterRevision:241,qrCheckinRevision:234,expectedExistingDrawId:'old',bracketSize:size,participantCount:n,matches};
+ return {plan,state};
+}
+test('155 participants with 101 byes validate exact leaf positions',()=>{const {plan,state}=fixture();const result=validatePlan(plan,state);a.equal(result.size,256);a.equal(result.participants,155);a.equal(result.leaves.filter(x=>x===null).length,101);});
+test('refuses duplicate player or different eligible roster',()=>{const {plan,state}=fixture();plan.matches[1].a.playerId=plan.matches[0].a.playerId;a.throws(()=>validatePlan(plan,state),{code:'external-import-roster'});});
+test('rejects started tournament and prior actual results',()=>{const {plan,state}=fixture();state.startedAt=1;a.throws(()=>validatePlan(plan,state),{code:'external-import-real-play'});state.startedAt=null;state.matches=[{isBye:false,scoreA:1}];a.throws(()=>validatePlan(plan,state),{code:'external-import-real-play'});});
+test('rejects a stale draw revision and incorrect room',()=>{const {plan,state}=fixture();plan.expectedExistingDrawId='changed';a.throws(()=>validatePlan(plan,state),{code:'external-import-stale'});plan.roomId='different';a.throws(()=>validatePlan(plan,state),{code:'external-import-room'});});
+test('rejects imported scores',()=>{const {plan,state}=fixture();plan.matches[0].scoreA=4;a.throws(()=>validatePlan(plan,state),{code:'external-import-real-play'});});
+test('does not update original state or plan',()=>{const {plan,state}=fixture();const before=JSON.stringify([plan,state]);validatePlan(plan,state);a.equal(JSON.stringify([plan,state]),before);});
+const {checkPrestartCourtReplacement}=require('../modules/main-app/external-bracket-import.js');
+function courtFixture(){
+ const {plan,state}=fixture();
+ state.meta.stations=6;
+ state.courtRetirementPlan={status:'completed',targetCount:6,revision:2,courts:{},expansionHeldIds:[]};
+ state.matches=[{id:'old-match',isBye:false,scoreA:0,scoreB:0,status:'ready'}];
+ state.courtAssignments={court1:{currentMatchId:'old-match',status:'ready',lockedAt:null}};
+ const after=JSON.parse(JSON.stringify(state));
+ after.matches=plan.matches.map((m,i)=>({...m,id:'new-'+i}));
+ for(const m of after.matches)if(m.round>0){
+  const refs=[0,1].map(side=>after.matches.find(x=>x.round===m.round-1&&x.indexInRound===m.indexInRound*2+side)?.winnerId||null);
+  [m.a,m.b]=refs.map(id=>id?{type:'player',playerId:id}:null);
+ }
+ after.bracketSize=256;after.bracketDraw={id:'new',actorUid:'admin',revision:2};
+ after.courtAssignments={court1:{currentMatchId:'new-0',status:'ready',lockedAt:null}};
+ return {state,after,profile:{role:'super_admin',active:true}};
+}
+test('quiescent completed retirement plan permits a reviewed pre-start replacement',()=>{const {state,after,profile}=courtFixture();a.equal(checkPrestartCourtReplacement(state,after,profile,'admin').participants,155);});
+test('court replacement refuses unauthorized role and inactive player',()=>{const {state,after,profile}=courtFixture();a.throws(()=>checkPrestartCourtReplacement(state,after,{...profile,role:'player'},'admin'),{code:'external-import-admin-required'});a.throws(()=>checkPrestartCourtReplacement(state,after,{...profile,active:false},'admin'),{code:'external-import-admin-required'});});
+test('court replacement refuses active lock, dispatch, retirement, or stale roster',()=>{for(const [patch,code] of [
+ [(s)=>s.courtAssignments.court1.lockedAt=1,'external-import-active-court'],
+ [(s)=>s.matches[0].dispatchRevision=1,'external-import-dispatch'],
+ [(s)=>s.courtRetirementPlan.status='draining','external-import-court-plan'],
+ [(s)=>s.registrationRosterRevision++,'external-import-stale'],
+ [(s)=>s.matches[0].scoreA=1,'external-import-real-play']]){
+ const {state,after,profile}=courtFixture();patch(state);a.throws(()=>checkPrestartCourtReplacement(state,after,profile,'admin'),{code});
+}});
+test('new court refs must belong to the new draw',()=>{const {state,after,profile}=courtFixture();after.courtAssignments.court1.currentMatchId='old-match';a.throws(()=>checkPrestartCourtReplacement(state,after,profile,'admin'),{code:'external-import-new-court'});});
+
+test('rejects fabricated later-round participant',()=>{const {state,after,profile}=courtFixture();after.matches.find(m=>m.round===2).a={type:'player',playerId:'p0'};a.throws(()=>checkPrestartCourtReplacement(state,after,profile,'admin'),{code:'external-import-propagation'});});
+test('placement changes only the unplayed native draw and clears its forecasts',()=>{
+ const {plan,state}=fixture();const {applyPlacement}=require('../modules/main-app/external-bracket-import.js');
+ const position=validatePlan(plan,state);state.bracketSize=plan.bracketSize;state.drawnAt=12;state.matches=plan.matches.map((m,i)=>({...m,id:'fresh-'+i}));state.courtAssignments={court1:{currentMatchId:'fresh-1'}};
+ const roster=JSON.stringify(state.players),ids=state.matches.map(m=>m.id);applyPlacement(state,position);
+ a.equal(JSON.stringify(state.players),roster);a.deepEqual(state.matches.map(m=>m.id),ids);a.deepEqual(state.courtAssignments,{});
+ a.deepEqual(state.matches.filter(m=>m.round===0).flatMap(m=>[m.a?.playerId||null,m.b?.playerId||null]),position.leaves);
+ a.equal(state.matches.filter(m=>m.isBye&&m.completed).length,101);
+ a.equal(state.matches.filter(m=>!m.isBye&&m.completed).length,0);
+});

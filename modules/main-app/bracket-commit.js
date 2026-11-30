@@ -124,7 +124,7 @@ function create(ctx){
       if(pending.adminOperationalOverride&&!ctx.authorizeOverride?.(pending.adminOperationalOverride))throw Error('admin-override-not-authorized');
       progress('writing');
       acknowledged=await run(()=>{
-       const promise=Promise.resolve(ctx.write(clone(pending.snapshot),{bracketCommit:{baseSignature:pending.baseSignature},...(pending.adminOperationalOverride?{adminOperationalOverride:pending.adminOperationalOverride}:{})}));
+       const promise=Promise.resolve(ctx.write(clone(pending.snapshot),{bracketCommit:{baseSignature:pending.baseSignature},...(pending.externalBracketImport?{externalBracketImport:true}:{}),...(pending.adminOperationalOverride?{adminOperationalOverride:pending.adminOperationalOverride}:{})}));
        inFlightWrite=promise;
        promise.finally(()=>{if(inFlightWrite===promise)inFlightWrite=null;}).catch(()=>{});
        lateWrite=promise;return promise;
@@ -211,7 +211,7 @@ function create(ctx){
   snapshot.updatedAt=Math.max(at,Number(base.updatedAt||0)+1);
   snapshot.bracketDraw={id,revision:Number(base.bracketDraw?.revision||0)+1,at,actorUid:ctx.actorUid};
   snapshot.bracketDrawHistory=[...(base.bracketDrawHistory||[]),snapshot.bracketDraw].slice(-20);
-  pending={baseSignature:signature(base),snapshot:clone(snapshot),...(override?{adminOperationalOverride:clone(override)}:{})};
+  pending={baseSignature:signature(base),snapshot:clone(snapshot),...(options.externalBracketPlan?{externalBracketImport:true}:{}),...(override?{adminOperationalOverride:clone(override)}:{})};
   try{keep();}catch{error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry(!override);
  }
@@ -341,7 +341,11 @@ function createServer(ctx){
   }catch(e){
    if(!ctx.current())return false;
    if(['functions/failed-precondition','functions/invalid-argument','functions/not-found'].includes(e.code))clear();
-   error=pending?'confirmation-timeout':e.details?.reason||e.message;result='failed';
+   // A definitive authorization rejection must not be presented as a timeout.
+   // Keep the pending operation ID; do not grant access or change retry semantics.
+   const authorizationError=['permission-denied','functions/permission-denied','firestore/permission-denied'].includes(e.code)?'permission-denied':
+    ['unauthenticated','functions/unauthenticated','firestore/unauthenticated'].includes(e.code)?'unauthenticated':'';
+   error=authorizationError||(pending?'confirmation-timeout':e.details?.reason||e.message);result='failed';
    if(!pending&&kind==='draw'){
     try{const latest=await readPair();if(ctx.current()&&!latest.data.startedAt){
      difference=rosterDifference(ctx.state(),latest.data);

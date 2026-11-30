@@ -1,6 +1,57 @@
 (function(){
   'use strict';
   let ctx=null,boundKey='',modal=false,busy=false,settings=null,rows=[],message='',timer=null,scanStarted='',scanResult=null,scanBusy=false,scanPlayers=null;
+  // Display-only preferences. Never refresh or submit attendance on a zoom action.
+  const zoomKey='bxh.qr-checkin.zoom';
+  const zoomOptions=[100,150,200];
+  let zoom=100,fullDisplay=null;
+  try{const saved=Number(window.localStorage.getItem(zoomKey));if(zoomOptions.includes(saved))zoom=saved;}catch{}
+  function zoomControls(){return '<div data-qr-zoom-controls style="display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:8px 0"><span style="align-self:center">QR 大小</span>'+zoomOptions.map(n=>'<button type="button" class="btn btn-ghost" data-qr-checkin="zoom-'+n+'" aria-pressed="'+(zoom===n)+'" style="min-height:44px;color:#111;border:1px solid #777;background:'+(zoom===n?'#dbeafe':'#fff')+'">'+n+'%</button>').join('')+'</div>';}
+  function drawCode(id,fullscreen=false){
+    const box=document.getElementById(id);if(!box||!modal||!settings?.enabled)return;
+    const width=box.clientWidth;
+    const maxSize=Math.floor(Math.min(width*.84,fullscreen?Math.max(80,window.innerHeight-180)*.84:Infinity));
+    const size=Math.max(1,Math.min(fullscreen?Infinity:280*zoom/100,maxSize));
+    box.style.paddingBlock=Math.ceil(size*.08)+'px';
+    if(box.dataset.qrSize!==String(size)){delete box.dataset.url;box.dataset.qrSize=String(size);}
+    ctx.qr(id,qrUrl(),size);
+  }
+  function drawDisplays(){
+    if(!modal||!settings?.enabled){closeFullDisplay();return;}
+    drawCode('qr-checkin-code');
+    if(fullDisplay)drawCode('qr-checkin-full-code',true);
+  }
+  function setZoom(value){
+    if(!zoomOptions.includes(value)||!modal||!settings?.enabled)return;
+    zoom=value;try{window.localStorage.setItem(zoomKey,String(zoom));}catch{}
+    for(const b of document.querySelectorAll('[data-qr-zoom-controls] button')){
+      const active=b.dataset.qrCheckin==='zoom-'+zoom;b.setAttribute('aria-pressed',String(active));b.style.background=active?'#dbeafe':'#fff';
+    }
+    const manager=document.getElementById('qr-checkin-manager');
+    if(manager)manager.style.maxWidth=(zoom===100?420:zoom===150?580:760)+'px';
+    drawDisplays();
+  }
+  function closeFullDisplay(){
+    if(!fullDisplay)return;
+    const old=fullDisplay;fullDisplay=null;
+    if(document.fullscreenElement&&old.contains(document.fullscreenElement))document.exitFullscreen?.().catch(()=>{});
+    old.remove();
+  }
+  function openFullDisplay(){
+    if(!modal||!settings?.enabled||fullDisplay)return;
+    const dialog=document.createElement('dialog');
+    dialog.setAttribute('aria-label','全螢幕 QR 報到');
+    dialog.style.cssText='position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;border:0;background:#fff;color:#111;padding:12px;overflow:auto;text-align:center;z-index:2147483647';
+    dialog.innerHTML='<div style="background:#fff;color:#111;min-height:100%;text-align:center;box-sizing:border-box;overflow:auto;padding:8px"><button type="button" data-qr-checkin="exit-fullscreen" style="min-height:44px;padding:8px 16px;background:#eee;color:#111;border:1px solid #777;border-radius:8px">返回報到管理</button><h3 style="color:#111!important;margin:8px 0">正取選手掃碼報到</h3><div id="qr-checkin-full-code" style="display:flex;justify-content:center;background:#fff"></div><p style="color:#555;margin:4px 0">QR 每 45 秒更新，請掃描現場畫面</p></div>';
+    dialog.addEventListener('cancel',e=>{e.preventDefault();closeFullDisplay();});
+    document.body.appendChild(dialog);fullDisplay=dialog;
+    // The dialog also works on tablets without the native Fullscreen API.
+    if(dialog.showModal)dialog.showModal();else dialog.setAttribute('open','');
+    drawDisplays();
+    const stage=dialog.firstElementChild;
+    if(stage.requestFullscreen)stage.requestFullscreen().catch(()=>{});
+  }
+  window.addEventListener?.('resize',drawDisplays);
   const errorText=(e,action='manage')=>{
     const reason=e?.details&&typeof e.details==='object'?e.details.reason:e?.details;
     const raw=[e?.message||e,reason,e?.code].filter(Boolean).map(String).join(' ');
@@ -11,7 +62,11 @@
       'ambiguous-player':'帳號對應多位選手，請洽工作人員人工報到。',
       'qr-expired':'報到 QR 已過期，請重新掃描現場 QR。',
       'invalid-qr':'報到 QR 無效，請重新掃描現場 QR。',
-      'checkin-closed':'目前未開放報到，請洽現場工作人員。',
+      'checkin-closed':'目前未開放報到，請確認賽事尚未開賽且已啟用報到。',
+      'roster-readback-failed':'正式名單尚未確認同步，請先重新同步名單再開啟 QR。',
+      'registration-operation-unconfirmed':'正式名單同步尚未確認，請稍後重試。',
+      'checkin-state-stale':'報到資料已變更，請重新整理後再開啟。',
+      'deadline-exceeded':'雲端報到服務回應逾時，請更新紀錄確認目前狀態。',
       'feature-unavailable':'本場 QR 報到尚未啟用。',
       'onsite-integration-required':'本場使用現場抽籤，請由工作人員人工報到。',
       'permission-denied':'您沒有本場報到管理權限。'
@@ -49,24 +104,24 @@
   async function refresh(loadHistory=true){
     const k=key(),code=ctx.state().cloudCode;
     const s=await call({action:'status',code});
-    const history=loadHistory?await call({action:'history',code}):null;
     if(!modal||key()!==k)return;
-    settings=s;if(history)rows=history.records||[];
+    if(s?.ok===false||typeof s?.enabled!=='boolean'||(s.enabled&&!s.token))throw Error('checkin-unavailable');
+    settings=s;message='';
     ctx.render();
-    if(s.enabled) {
-      setTimeout(()=>{if(modal&&key()===k&&settings===s)ctx.qr('qr-checkin-code',qrUrl(),280);},0);
-    }
+    setTimeout(()=>{if(modal&&key()===k&&settings===s)drawDisplays();},0);
     clearTimeout(timer);
     timer=setTimeout(()=>{if(modal&&key()===k)refresh(false).catch(e=>{settings=null;message=errorText(e);ctx.render();});},45000);
+    // A slow or failed audit read must not hide a successfully enabled QR.
+    if(loadHistory){try{const history=await call({action:'history',code});if(modal&&key()===k){rows=history.records||[];ctx.render();}}catch(e){if(modal&&key()===k){message='報到狀態已讀取，但異動紀錄尚未確認。';ctx.render();}}}
   }
   async function open(){
     modal=true;settings=null;rows=[];message='正在讀取報到資料…';ctx.render();
-    try{await refresh();message='';}catch(e){message=errorText(e);}
+    try{await refresh();}catch(e){message=errorText(e);}
     ctx.render();
   }
   async function configure(enabled){
-    const k=key();busy=true;ctx.render();
-    try{await call({action:'configure',code:ctx.state().cloudCode,enabled});if(key()!==k)return;await refresh();message='';}
+    const k=key();if(busy||!settings)return;busy=true;message=enabled?'正在確認正式名單並開啟報到…':'正在停止報到…';ctx.render();
+    try{if(enabled&&ctx.prepareRoster)await ctx.prepareRoster();if(key()!==k||!modal)return;message=enabled?'正在開啟 QR 報到，請稍候…':'正在停止報到…';ctx.render();const result=await call({action:'configure',code:ctx.state().cloudCode,enabled});if(key()!==k||!modal)return;if(result?.ok===false)throw Error('checkin-unavailable');await refresh(false);if(settings?.enabled!==enabled)throw Error('checkin-state-stale');}
     catch(e){if(key()===k)message=errorText(e);}
     finally{busy=false;ctx.render();}
   }
@@ -123,11 +178,11 @@
   }
   function renderModal(){
     if(!modal)return '';
-    if(settings?.enabled)setTimeout(()=>{if(modal&&settings?.enabled)ctx.qr('qr-checkin-code',qrUrl(),280);},0);
+    if(settings?.enabled)setTimeout(drawDisplays,0);else closeFullDisplay();
     const s=ctx.state(),players=s.players||[];
-    return '<div class="modal-overlay"><div class="modal-box" role="dialog" aria-modal="true" aria-label="現場報到"><h2>現場報到</h2><p>'+esc(s.meta?.name)+'｜'+esc(s.cloudCode)+'</p><p>正取 '+players.length+' 人｜已報到 '+players.filter(p=>p.checkedIn).length+' 人｜未報到 '+players.filter(p=>!p.checkedIn).length+' 人</p>'+
+    return '<div class="modal-overlay"><div class="modal-box" id="qr-checkin-manager" style="max-width:'+(zoom===100?420:zoom===150?580:760)+'px" role="dialog" aria-modal="true" aria-label="現場報到"><h2>現場報到</h2><p>'+esc(s.meta?.name)+'｜'+esc(s.cloudCode)+'</p><p>正取 '+players.length+' 人｜已報到 '+players.filter(p=>p.checkedIn).length+' 人｜未報到 '+players.filter(p=>!p.checkedIn).length+' 人</p>'+
       '<div class="btn-row"><button class="btn btn-primary" data-qr-checkin="'+(settings?.enabled?'stop':'start')+'" '+(busy||!settings?'disabled':'')+'>'+(settings?.enabled?'停止報到':'開始報到')+'</button><button class="btn btn-ghost" data-qr-checkin="refresh" '+(busy?'disabled':'')+'>更新紀錄</button><button class="btn btn-ghost" data-qr-checkin="fullscreen" '+(!settings?.enabled?'disabled':'')+'>全螢幕 QR</button></div>'+
-      (settings?.enabled?'<div id="qr-checkin-display" style="text-align:center;background:#fff;color:#111;padding:20px"><h3 style="color:#111!important">正取選手掃碼報到</h3><div id="qr-checkin-code" style="display:flex;justify-content:center"></div><p>QR 每 45 秒更新，請掃描現場畫面</p></div>':'<p>QR 報到未開放</p>')+
+      (settings?.enabled?'<div id="qr-checkin-display" style="text-align:center;background:#fff;color:#111;padding:12px"><h3 style="color:#111!important">正取選手掃碼報到</h3>'+zoomControls()+'<div id="qr-checkin-code" style="display:flex;justify-content:center;background:#fff"></div><p>QR 每 45 秒更新，請掃描現場畫面</p></div>':'<p>QR 報到未開放</p>')+
       '<p role="status">'+esc(message)+'</p><h3>最近 100 筆報到異動</h3><div style="max-height:240px;overflow:auto">'+rows.map(r=>'<p>'+esc(r.name||'報到窗口')+'｜'+esc(({scan:'QR 報到',manual:'人工報到',revoke:'撤銷報到',open:'開啟報到',close:'停止報到'})[r.action]||r.action)+'｜'+esc(time(r.at))+'<br><small>'+((r.playerId||r.accountUid)?'選手帳號：'+esc(r.accountUid||'無連結帳號')+'｜':'')+'操作帳號：'+esc(r.actorUid)+'</small></p>').join('')+'</div><p class="hint">備取請先由工作人員移入正取，再掃碼或人工報到。</p><button class="btn btn-ghost btn-block" data-qr-checkin="close">關閉</button></div></div>';
   }
   document.addEventListener('click',async event=>{
@@ -135,10 +190,12 @@
     event.preventDefault();event.stopImmediatePropagation();
     const a=b.dataset.qrCheckin;
     if(a==='open')await open();
-    if(a==='close'){modal=false;clearTimeout(timer);ctx.render();}
+    if(a==='close'){modal=false;closeFullDisplay();clearTimeout(timer);ctx.render();}
     if(a==='start'||a==='stop')await configure(a==='start');
     if(a==='refresh'){try{await refresh();}catch(e){message=errorText(e);ctx.render();}}
-    if(a==='fullscreen'){try{await document.getElementById('qr-checkin-display')?.requestFullscreen();}catch{ctx.toast('此裝置不支援全螢幕',true);}}
+    if(a==='fullscreen')openFullDisplay();
+    if(a==='exit-fullscreen')closeFullDisplay();
+    if(a.startsWith('zoom-'))setZoom(Number(a.slice(5)));
     if(a==='select'&&!scanBusy)await scan(true,b.dataset.playerId);
     if(a==='retry')await scan(true);
     if(a==='dismiss'&&!scanBusy){clearEntry();scanResult=null;scanPlayers=null;ctx.render();}
@@ -149,7 +206,7 @@
       const loginNotice=document.getElementById('qr-checkin-login-notice');
       if(loginNotice)loginNotice.hidden=!entry()||!!identity();
       const nextKey=key();
-      if(boundKey!==nextKey){modal=false;settings=null;scanStarted='';scanResult=null;scanPlayers=null;clearTimeout(timer);boundKey=nextKey;}
+      if(boundKey!==nextKey){modal=false;closeFullDisplay();settings=null;scanStarted='';scanResult=null;scanPlayers=null;clearTimeout(timer);boundKey=nextKey;}
       if(entry()&&identity()&&!scanBusy)setTimeout(()=>scan(),0);
     },
     button(){return '<button class="btn btn-primary" data-qr-checkin="open">現場報到 QR／紀錄</button>';},

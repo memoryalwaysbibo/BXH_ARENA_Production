@@ -22,6 +22,15 @@ exports.commitRefereeCommand=onCall({region:'asia-east1',timeoutSeconds:30,maxIn
  }
 });
 
+// Explicit super-administrator historical import; not a live scoring command.
+const historicalResults=require('./historical-results.cjs').createHistoricalResultsHandler(getFirestore());
+exports.importHistoricalRefereeResults=onCall({region:'asia-east1',timeoutSeconds:60,maxInstances:2,invoker:'public'},async request=>{
+ try{return await historicalResults(request);}catch(error){
+  const code=error.message==='unauthenticated'?'unauthenticated':error.message==='permission-denied'?'permission-denied':'failed-precondition';
+  throw new HttpsError(code,error.message);
+ }
+});
+
 // Definitions are discoverable while the bucket runtime remains closed by default.
 const {onDocumentWritten}=require('firebase-functions/v2/firestore');
 const {createBucketRuntimeDefinitions}=require('./bucket-runtime-entry.cjs');

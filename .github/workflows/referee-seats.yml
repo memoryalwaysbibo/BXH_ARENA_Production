@@ -18,7 +18,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - name: Unit and existing assignment regressions
-        run: node --test tests/pass-return.test.cjs tests/pass-return-ui.test.cjs referee-seats/score-diagnostics.test.cjs referee-seats/partner.test.cjs referee-seats/partner-ui.test.cjs referee-seats/core.test.cjs referee-seats/service.test.cjs referee-seats/cloud.test.cjs referee-seats/scoring.test.cjs referee-seats/dispatch.test.cjs referee-seats/scoring-bridge.test.cjs tests/assignment-cloud-confirmation.test.cjs tests/event-staff-permission.test.cjs tests/referee-fault-core.test.cjs tests/referee-fault-ui.test.cjs tests/referee-score-v2-ui.test.cjs tests/community-room-cloud-sync.test.cjs tests/staff-assignment-realname.test.cjs tests/module-seam-contracts.test.cjs tests/referee-preseat-safety.test.cjs tests/mailbox-inline.test.cjs referee-seats/auto-init-core.test.cjs
+        run: node --test tests/pass-return.test.cjs tests/pass-return-ui.test.cjs referee-seats/score-diagnostics.test.cjs referee-seats/partner.test.cjs referee-seats/partner-ui.test.cjs referee-seats/core.test.cjs referee-seats/service.test.cjs referee-seats/cloud.test.cjs referee-seats/scoring.test.cjs referee-seats/historical-results.test.cjs referee-seats/dispatch.test.cjs referee-seats/scoring-bridge.test.cjs tests/assignment-cloud-confirmation.test.cjs tests/event-staff-permission.test.cjs tests/referee-fault-core.test.cjs tests/referee-fault-ui.test.cjs tests/referee-score-v2-ui.test.cjs tests/community-room-cloud-sync.test.cjs tests/staff-assignment-realname.test.cjs tests/module-seam-contracts.test.cjs tests/referee-preseat-safety.test.cjs tests/mailbox-inline.test.cjs referee-seats/auto-init-core.test.cjs
       - name: Install isolated test dependencies
         run: npm install --prefix /tmp/seat-test-deps --no-save --ignore-scripts playwright@1.55.0 firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11 firebase-admin@13.10.0 acorn@8 acorn-walk@8
       - name: Verify trusted engine is reproducible from reviewed source
@@ -34,7 +34,7 @@ jobs:
       - name: Firestore compilation, guard and actual service transactions
         env:
           NODE_PATH: /tmp/seat-test-deps/node_modules
-        run: /tmp/seat-test-deps/node_modules/.bin/firebase emulators:exec --only firestore --project demo-referee-seat-compile --config referee-seats/firebase.emulator.json 'node --test referee-seats/rules.test.cjs referee-seats/full-rules.test.cjs referee-seats/firestore.test.cjs referee-seats/auto-create-firestore.test.cjs'
+        run: /tmp/seat-test-deps/node_modules/.bin/firebase emulators:exec --only firestore --project demo-referee-seat-compile --config referee-seats/firebase.emulator.json 'node --test referee-seats/rules.test.cjs referee-seats/full-rules.test.cjs referee-seats/firestore.test.cjs referee-seats/auto-create-firestore.test.cjs referee-seats/historical-results.test.cjs'
       - name: Install Chromium
         run: node /tmp/seat-test-deps/node_modules/playwright/cli.js install --with-deps chromium
       - name: Three devices and mobile layouts with simulated backend
