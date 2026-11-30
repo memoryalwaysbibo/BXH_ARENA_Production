@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {createRoomHandler}=require('./create-room.cjs');
-function fixture(role='super_admin'){
+function fixture(role='super_admin',now=1){
  const data=new Map([['users/actor',{active:true,role}]]);
  const ref=path=>({path,collection:n=>ref(path+'/'+n),doc:n=>ref(path+'/'+n)});
  const db={doc:ref,async runTransaction(fn){
@@ -11,7 +11,7 @@ function fixture(role='super_admin'){
    create:(r,v)=>{assert(!draft.has(r.path));draft.set(r.path,v);}});
   for(const [k,v] of draft)data.set(k,v);return result;
  }};
- const create=createRoomHandler({db,newCode:()=> 'BXH-ABC123',newId:()=> 'new-room'});
+ const create=createRoomHandler({db,clock:()=>now,newCode:()=> 'BXH-ABC123',newId:()=> 'new-room'});
  const input={operationId:'create-001',name:'V3',location:'Arena',eventDate:'2027-01-01',startAt:'13:00',stations:4,capacity:192,registrationOpenAt:10,registrationCloseAt:100,cancellationDeadline:90};
  return {data,call:(patch={},app={})=>create({auth:{uid:'actor'},app,data:{...input,...patch}})};
 }
@@ -105,4 +105,17 @@ test('enchantment candidate preserves the existing general individual single-eli
  }
  for(const invalid of [{battleMode:'team',teamSize:3,capacity:2},{ladderMode:'ranked'},{bronzeMatch:true},{formatType:'roundrobin'}])
   await assert.rejects(fixture().call({playMode:'enchantment',...invalid}),/invalid-room-settings/);
+});
+test('optional scheduled start and private publication preference are preserved',async()=>{
+ const f=fixture(),r=await f.call({startAt:'',registrationVisibility:'private'});
+ const room=f.data.get('tournaments/'+r.code);
+ assert.equal(room.startAt,'');assert.equal(room.registrationV3PublishVisibility,'private');
+ assert.equal(f.data.get('publicTournaments/'+r.code).visibility,'private');
+ await assert.rejects(f.call({startAt:'',registrationVisibility:'public'}),/operation-conflict/);
+});
+
+test('expired registration window leaves no orphaned cloud draft',async()=>{
+ const f=fixture('super_admin',100);
+ await assert.rejects(f.call(),/invalid-room-settings/);
+ assert.equal(f.data.size,1);
 });

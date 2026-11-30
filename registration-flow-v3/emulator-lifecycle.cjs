@@ -98,6 +98,22 @@ async function waitlistCase(team){
  assert.equal(JSON.parse(end.bracketView).players.length,0);
  return {caseName:team?'team-waitlist-fifo':'individual-waitlist-fifo',ok:true,checks:['bounded-waitlist','fifo-promotion','approval-required','reject-release','cancel-release','summary'],scope:'Firestore emulator; direct API factories, no production or browser'};
 }
+async function privateOptionalStartCase(){
+ const suffix=randomBytes(5).toString('hex'),admin='admin-'+suffix,player='p-'+suffix,now=Date.now();
+ const batch=db.batch();batch.set(db.doc('users/'+admin),{active:true,role:'super_admin'});
+ batch.set(db.doc('users/'+player),{active:true,role:'player',realName:'Synthetic',phone:'000',profileCompleted:true});await batch.commit();
+ const created=await createRoomHandler({db})({auth:{uid:admin},app:{},data:{name:'Synthetic private ranked',location:'Emulator',capacity:2,stations:1,eventDate:new Date(now+86400000).toISOString().slice(0,10),startAt:'',registrationVisibility:'private',ladderMode:'ranked',bronzeMatch:true,registrationOpenAt:now-1000,registrationCloseAt:now+3600000,cancellationDeadline:now+7200000,operationId:'create-'+suffix}});
+ const code=created.code,api=createApi({db}),call=(uid,action,extra={})=>api({auth:{uid},app:{},data:{code,action,...extra}});
+ await call(admin,'publishRoom');
+ const room=db.doc('tournaments/'+code),pub=db.doc('publicTournaments/'+code);
+ assert.equal((await pub.get()).data().visibility,'private');assert.equal((await room.get()).data().startAt,'');
+ await assert.rejects(call(player,'join',{operationId:'join-'+suffix}),/permission-denied/);
+ await assert.rejects(call(player,'setVisibility',{registrationVisibility:'public'}),/permission-denied/);
+ await call(admin,'setVisibility',{registrationVisibility:'public'});
+ assert.equal((await pub.get()).data().visibility,'public');
+ assert.equal((await call(player,'join',{operationId:'join-'+suffix})).status,'pending_review');
+ return {caseName:'ranked-private-optional-start',ok:true,checks:['create','publish-private','private-admission-denied','owner-visibility','public-admission'],scope:'Firestore emulator; direct API factories'};
+}
 async function main(){
  const cases=[
   ['legacy-default',{}],
@@ -109,7 +125,7 @@ async function main(){
  ];
  const results=[];
  for(const [name,settings] of cases)results.push(await runCase(settings,name));
- results.push(await waitlistCase(false),await waitlistCase(true));
+ results.push(await waitlistCase(false),await waitlistCase(true),await privateOptionalStartCase());
  console.log(JSON.stringify({ok:true,results},null,2));
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>db.terminate());
