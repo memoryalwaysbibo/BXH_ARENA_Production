@@ -38,3 +38,13 @@ test('self cancellation follows deadline; assigned staff can administer other pl
  assert.equal(authorizeCancel({...ctx,registrationId:'another'}),false);
  assert.equal(authorizeCancel({...ctx,uid:'staff',registrationId:'another',user:{...user,role:'staff'}}),true);
 });
+
+test('actual start or drawn bracket closes admission even if scheduled deadline is still open',async()=>{
+ const {authorizeJoin}=createAuthorizers({db:{doc:x=>x}});
+ const ctx={uid:'player',registrationId:'player',user,room,now:50,code:'BXH-ABC123'};
+ for(const change of [{startedAt:20},{bracketSize:2,matches:[{}]}]) {
+  const r={...room,data:JSON.stringify({meta:{},players:[],matches:[],...change})};
+  assert.equal(await authorizeJoin({...ctx,room:r}),false);
+ }
+ assert.equal(await authorizeJoin({...ctx,room:{...room,tournamentPhase:'live'}}),false);
+});
