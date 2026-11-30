@@ -1,0 +1,4 @@
+{
+  "indexes": [{"collectionGroup":"checkinAudit","queryScope":"COLLECTION","fields":[{"fieldPath":"playerId","order":"ASCENDING"},{"fieldPath":"at","order":"DESCENDING"}]}],
+  "fieldOverrides": []
+}

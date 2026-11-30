@@ -501,3 +501,11 @@ test('independent account transfer after discovery blocks the old guardian',asyn
  const x=await seedFamily();await x.choose();await db.doc('familyPlayers/u1').update({profiles:[{id:'child1',guardianUid:'u1',accountUid:'independent',transferStatus:'completed'},{id:'child2',guardianUid:'u1'}]});
  await assert.rejects(x.child('child1'),/not-confirmed/);assert.deepEqual((await x.choose()).players.map(p=>p.id),['p1','row-child2']);
 });
+
+test('player-specific history is paginated, authorized, and captures actor snapshots without changing first attendance',async()=>{
+ const x=await seed();await db.doc('users/manager').update({realName:'Fixture Manager'});
+ const first=await x.command({action:'manual',playerId:'p1',operationId:'history-manual-001'});await x.command({action:'revoke',playerId:'p1',operationId:'history-revoke-001'});await x.command({action:'manual',playerId:'p1',operationId:'history-manual-002'});await x.scan('u2');
+ const p1=await x.command({action:'history',playerId:'p1',limit:2});assert.equal(p1.records.length,2);assert(p1.nextCursor);assert(p1.records.every(r=>r.playerId==='p1'&&r.actorName==='Fixture Manager'&&r.actorRole==='admin'));assert(p1.records.every(r=>r.firstAt===first.firstAt));
+ const p2=await x.command({action:'history',playerId:'p1',limit:2,cursor:p1.nextCursor});assert.equal(p2.records.length,1);assert.equal(p2.nextCursor,null);
+ await assert.rejects(x.command({action:'history',playerId:'p2',cursor:p1.nextCursor}),/history-cursor-stale/);await assert.rejects(handle({auth:{uid:'u1'},data:{code:x.code,action:'history',playerId:'p1'}}),/permission-denied/);
+});

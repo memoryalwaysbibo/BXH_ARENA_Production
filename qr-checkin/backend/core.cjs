@@ -69,6 +69,7 @@ function transition({code,uid,user,parentUser,room,state,registration,registrati
   if(!active(user))fail('account-unavailable');
   if(config?.enabled!==true||config?.writerGuardsVerified!==true||!Array.isArray(config.roomCodes)||!config.roomCodes.includes(code))fail('feature-unavailable');
   const isManager=manager(user,uid,room,state,{parentUser,now});
+  const actor={actorUid:uid,actorName:[user.realName,user.displayName,user.gameId].find(x=>typeof x==='string'&&x.trim())||null,actorRole:typeof user.role==='string'?user.role:null};
   if(!['scan','candidates','status','history','configure','manual','revoke'].includes(d.action))fail('invalid-action');
   if(!['scan','candidates'].includes(d.action)&&!isManager)fail('permission-denied');
   const settings=room.qrCheckin||{enabled:false,session:''};
@@ -81,7 +82,7 @@ function transition({code,uid,user,parentUser,room,state,registration,registrati
   mutable(room,state,allowOnsite);
   if(d.action==='configure') {
     if(typeof d.enabled!=='boolean')fail('invalid-enabled');
-    return {settings:{enabled:d.enabled,session:newSession},audit:{action:d.enabled?'open':'close',actorUid:uid,method:'manual',at:now},result:{ok:true,enabled:d.enabled}};
+    return {settings:{enabled:d.enabled,session:newSession},audit:{action:d.enabled?'open':'close',...actor,method:'manual',at:now},result:{ok:true,enabled:d.enabled}};
   }
   if(d.action==='candidates') {
     if(settings.enabled!==true)fail('checkin-closed');
@@ -112,9 +113,9 @@ function transition({code,uid,user,parentUser,room,state,registration,registrati
     return {result,operation:d.action==='scan'?null:{actorUid:uid,action:d.action,playerId:player.id,result}};
   }
   const method=d.action==='scan'?'qr':'manual';
-  const nextReceipt={playerId:player.id,name:player.name,accountUid:player.registrationUid||player.uid||player.accountUid||null,code,firstAt:receipt?.firstAt||(checked?now:null),currentAt:checked?now:null,checkedIn:checked,method,actorUid:uid};
+  const nextReceipt={playerId:player.id,name:player.name,accountUid:player.registrationUid||player.uid||player.accountUid||null,code,firstAt:receipt?.firstAt||(checked?now:null),currentAt:checked?now:null,checkedIn:checked,method,...actor};
   const result={ok:true,checkedIn:checked,name:player.name,firstAt:nextReceipt.firstAt,currentAt:nextReceipt.currentAt};
-  return {playerId:player.id,receipt:nextReceipt,audit:{action:d.action,playerId:player.id,name:player.name,accountUid:nextReceipt.accountUid,registrationId:player.registrationId||null,checkedIn:checked,firstAt:nextReceipt.firstAt,currentAt:nextReceipt.currentAt,actorUid:uid,method,at:now},operation:d.action==='scan'?null:{actorUid:uid,action:d.action,playerId:player.id,result},result};
+  return {playerId:player.id,receipt:nextReceipt,audit:{action:d.action,playerId:player.id,name:player.name,accountUid:nextReceipt.accountUid,registrationId:player.registrationId||null,checkedIn:checked,firstAt:nextReceipt.firstAt,currentAt:nextReceipt.currentAt,...actor,previousCheckedIn:player.checkedIn===true,previousFirstAt:receipt?.firstAt??null,previousCurrentAt:receipt?.currentAt??null,method,at:now},operation:d.action==='scan'?null:{actorUid:uid,action:d.action,playerId:player.id,result},result};
 }
 // Integrate into EVERY trusted state writer, after its roster projection.
 // The ledger stays authoritative even if a manager tab holds an old snapshot.

@@ -1,7 +1,7 @@
 'use strict';
 const {onCall,HttpsError}=require('firebase-functions/v2/https');
 const {defineSecret}=require('firebase-functions/params');
-const {getFirestore,Timestamp}=require('firebase-admin/firestore');
+const {getFirestore,Timestamp,FieldPath}=require('firebase-admin/firestore');
 const crypto=require('node:crypto');
 const {transition,scanPlayer,digest,CheckinError}=require('./core.cjs');
 const onsite=require('./onsite-context.cjs');
@@ -26,7 +26,7 @@ function createCheckinHandler(db,secretValue){return async request=>{
     }else if(publicRoom.qrCheckinManaged===true||state.qrCheckinManaged===true)throw new CheckinError('checkin-state-stale');
     let player;
     if(d.action==='scan')player=scanPlayer(state.players,uid,d.playerId);
-    else player=(state.players||[]).find(p=>p.id===d.playerId);
+    else if(d.action==='manual'||d.action==='revoke')player=(state.players||[]).find(p=>p.id===d.playerId);
     const receiptRef=player?ref.collection('checkinReceipts').doc(digest(player.id)):null;
     const operationRef=typeof d.operationId==='string'?ref.collection('checkinOperations').doc(digest(uid+':'+d.operationId)):null;
     const registrationRef=player?.registrationId?ref.collection('registrations').doc(player.registrationId):null;
@@ -44,8 +44,20 @@ function createCheckinHandler(db,secretValue){return async request=>{
     const config=cfgSnap.data(),onsiteReady=room.onsiteWaitlistServerOwned===true&&config?.onsiteIntegrationVerified===true;
     const output=transition({code,uid,user:userSnap.data(),parentUser:parentSnap?.data(),room,state,registration:registrationSnap?.data(),registrations,familyProfiles,receipt:receiptSnap?.data(),operation:operationSnap?.data(),config,d,now,secret:secretValue(),newSession:session,onsiteReady});
     if(d.action==='history') {
-      const history=await tx.get(ref.collection('checkinAudit').orderBy('at','desc').limit(100));
-      return {ok:true,records:history.docs.map(s=>({...s.data(),at:s.data().at.toMillis()}))};
+      const collection=ref.collection('checkinAudit'),record=s=>{const row=s.data();return {...row,at:typeof row.at?.toMillis==='function'?row.at.toMillis():Number.isFinite(row.at)?row.at:null};};
+      if(d.playerId!==undefined){
+        if(typeof d.playerId!=='string'||!d.playerId||d.playerId.length>200||d.playerId.includes('/')||![...(state.players||[]),...(state.waitlistPlayers||[])].some(p=>p.id===d.playerId))throw new CheckinError('not-confirmed');
+        const limit=d.limit??25;if(!Number.isInteger(limit)||limit<1||limit>50)throw new CheckinError('invalid-operation');
+        let query=collection.where('playerId','==',d.playerId).orderBy('at','desc').orderBy(FieldPath.documentId(),'desc');
+        if(d.cursor!==undefined&&d.cursor!==null){
+          if(typeof d.cursor!=='string'||!d.cursor||d.cursor.length>512||d.cursor.includes('/'))throw new CheckinError('invalid-operation');
+          const cursor=await tx.get(collection.doc(d.cursor));if(!cursor.exists||cursor.data().playerId!==d.playerId)throw new CheckinError('history-cursor-stale');query=query.startAfter(cursor);
+        }
+        const page=await tx.get(query.limit(limit+1)),docs=page.docs.slice(0,limit);
+        return {ok:true,playerId:d.playerId,records:docs.map(record),nextCursor:page.docs.length>limit?docs.at(-1).id:null};
+      }
+      const history=await tx.get(collection.orderBy('at','desc').limit(100));
+      return {ok:true,records:history.docs.map(record)};
     }
     if(publicRoom.systemClosed===true||publicRoom.eventCancelled===true||publicRoom.deletionStatus||['completed','archived'].includes(publicRoom.archiveStatus)||['live','settling','done','cancelled'].includes(publicRoom.tournamentPhase)){
       if(d.action==='status')return {ok:true,enabled:false,token:null,expiresAt:null};
@@ -85,13 +97,14 @@ function createCheckinHandler(db,secretValue){return async request=>{
       // partial tournament or expose the private state through this endpoint.
       const mirror=JSON.parse(publicPatch.bracketView||publicRoom.bracketView||'{}');
       mirror.players=(state.players||[]).map(p=>({id:p.id,name:p.name,checkedIn:p.checkedIn===true}));
+      mirror.registrationRosterRevision=Number(state.registrationRosterRevision||0);mirror.qrCheckinRevision=revision;mirror.updatedAt=now;
       if(aggregate&&!drawCommit){const runtime=onsite.advanceRuntime(room,state,mirror);Object.assign(privatePatch,runtime);Object.assign(publicPatch,runtime);}
       tx.update(ref,{...privatePatch,qrCheckinManaged:true,qrCheckinRevision:revision,data:JSON.stringify(state),updatedAt:now});
       tx.update(pub,{...publicPatch,qrCheckinManaged:true,qrCheckinRevision:revision,bracketView:JSON.stringify(mirror),updatedAt:now});
       if(drawCommit)tx.create(ref.collection('onsiteWaitlistOperations').doc(drawCommit.operation.id),drawCommit.operation);
       tx.set(receiptRef,r);
     }
-    if(output.audit)tx.create(ref.collection('checkinAudit').doc(auditId),{...output.audit,code,eventName:state.meta?.name||'',at:Timestamp.fromMillis(now)});
+    if(output.audit)tx.create(ref.collection('checkinAudit').doc(auditId),{...output.audit,operationId:typeof d.operationId==='string'?d.operationId:auditId,registrationRosterRevision:Number(state.registrationRosterRevision||0),qrCheckinRevision:revision,code,eventName:state.meta?.name||'',at:Timestamp.fromMillis(now)});
     if(output.operation)tx.create(operationRef,output.operation);
     return {...output.result,code,eventName:state.meta?.name||''};
   });}catch(e){
