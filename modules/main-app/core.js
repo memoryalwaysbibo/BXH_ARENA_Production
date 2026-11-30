@@ -16397,9 +16397,14 @@ function renderLadderSeasonHistory(p){
   if(!keys.length) return '<div class="empty-state">尚無已結束賽季紀錄</div>';
   return `<div class="rank-scroll"><table class="rank-table"><thead><tr><th>賽季</th><th>最終積分</th><th>最終階級</th><th>最終排名</th></tr></thead><tbody>${keys.map(k=>{const x=h[k]||{};return `<tr><td>${esc(k)}</td><td>${Number(x.finalPoints||0)} PT</td><td>${esc(x.finalRankTier||"—")}</td><td>${x.finalRanking?`NO.${x.finalRanking}`:"—"}</td></tr>`;}).join("")}</tbody></table></div>`;
 }
+// Event awards are calculated by the system even when a manager triggers settlement.
+// The persisted actorName/actorUid remain unchanged for audit; adjustments show the operator.
+function ladderTransactionActorLabel(transaction){
+  return transaction.type==="event"?"BXH AUTO":(transaction.actorName||transaction.actorUid||"—");
+}
 function renderLadderTransactionList(logs){
   if(!logs||!logs.length) return '<div class="empty-state">尚無積分紀錄</div>';
-  return `<div class="rank-scroll"><table class="rank-table"><thead><tr><th>時間</th><th>玩家</th><th>類型</th><th>異動</th><th>賽季</th><th>原因／賽事</th><th>操作人</th></tr></thead><tbody>${logs.slice(0,100).map(x=>`<tr><td>${x.createdAtMs?new Date(x.createdAtMs).toLocaleString():"—"}</td><td>${esc(x.playerName||"—")}</td><td>${x.type==="event"?"賽事積分":x.type==="adjustment"?"手動更正":esc(x.type||"—")}</td><td>${Number(x.delta||x.pointsEarned||0)>=0?"+":""}${Number(x.delta||x.pointsEarned||0)}</td><td>${esc(x.seasonId||"—")}</td><td>${esc(x.reason||x.eventName||"—")+(x.scoring?`<br><small>V1｜${Number(x.scoring.effectiveCount)||0} 人 ×${Number(x.scoring.multiplier).toFixed(3)}｜${Number(x.scoring.basePoints)||0}＋${Number(x.scoring.weightedBonus)||0} 分</small>`:"")}</td><td>${esc(x.actorName||x.actorUid||"—")}</td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="rank-scroll"><table class="rank-table"><thead><tr><th>時間</th><th>玩家</th><th>類型</th><th>異動</th><th>賽季</th><th>原因／賽事</th><th>操作人</th></tr></thead><tbody>${logs.slice(0,100).map(x=>`<tr><td>${x.createdAtMs?new Date(x.createdAtMs).toLocaleString():"—"}</td><td>${esc(x.playerName||"—")}</td><td>${x.type==="event"?"賽事積分":x.type==="adjustment"?"手動更正":esc(x.type||"—")}</td><td>${Number(x.delta||x.pointsEarned||0)>=0?"+":""}${Number(x.delta||x.pointsEarned||0)}</td><td>${esc(x.seasonId||"—")}</td><td>${esc(x.reason||x.eventName||"—")+(x.scoring?`<br><small>V1｜${Number(x.scoring.effectiveCount)||0} 人 ×${Number(x.scoring.multiplier).toFixed(3)}｜${Number(x.scoring.basePoints)||0}＋${Number(x.scoring.weightedBonus)||0} 分</small>`:"")}</td><td>${esc(ladderTransactionActorLabel(x))}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 function deriveDoubleElimPlacements(st){
