@@ -36,3 +36,12 @@ test('attendance conflict supports cloud, local and explicit per-ID merge withou
  const d=detailedRoomDifference(a,b);assert.deepEqual(planAttendanceResolution(d,'cloud').changes,[]);assert.equal(planAttendanceResolution(d,'local').changes.length,2);assert.deepEqual(planAttendanceResolution(d,'merge',{a:'local',b:'cloud'}).changes,[{playerId:'a',expectedCheckedIn:false,checkedIn:true}]);assert.deepEqual(planAttendanceResolution(d,'merge').unresolved,['a','b']);
  b.players[1].id='different';assert(planAttendanceResolution(detailedRoomDifference(a,b),'local').unsupported.length>0);
 });
+test('conflict center renders grouped side-by-side identities and versions, escaping all fixture values',()=>{
+ const {detailedRoomDifference,renderConflictDetails}=require('../modules/main-app/bracket-commit.js');
+ const a=state([{id:'one',name:'同名',playerNo:'01',gameId:'<img src=x>',checkedIn:true},{id:'two',name:'同名',playerNo:'02',gameId:'two',checkedIn:false}]);
+ const b=structuredClone(a);b.players[0].checkedIn=false;b.players[1].id='three';b.waitlistPlayers=[{id:'two',name:'同名',playerNo:'02',gameId:'two'}];
+ a.matches=[{id:'match',a:{playerId:'one'},b:{playerId:'two'},station:1,scoreA:0}];b.matches=[{...a.matches[0],b:{playerId:'three'},station:2,scoreA:1}];a.updatedAt=10;b.updatedAt=20;
+ const d=detailedRoomDifference(a,b),before=JSON.stringify(d),html=renderConflictDetails(d,[{field:'registrationRosterRevision',local:1,cloud:2}]);
+ for(const expected of ['名單及報到（3 筆）','配對（1 筆）','動態派場（1 筆）','比分及賽果（1 筆）','版本及最後更新時間','registrationRosterRevision','&lt;img src=x&gt;','未報到','已報到','正取','備取','one','two','three','無此資料'])assert(html.includes(expected),expected);
+ assert(!html.includes('<img src=x>'));assert.equal(JSON.stringify(d),before);assert(renderConflictDetails().includes('無差異'));
+});

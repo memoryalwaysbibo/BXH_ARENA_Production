@@ -11571,7 +11571,7 @@ function bracketCommitStatusHtml(inRosterOverview=false){
   if(diff.revisions?.length)diffLines.push('<li>名單或報到版本已更新：'+diff.revisions.map(x=>esc(x.field)+' '+esc(x.local)+' → '+esc(x.cloud)).join('、')+'</li>');
   if(diff.pairingChanged)diffLines.push('<li>雲端對戰表與本次配對不同。</li>');
  }
- const detailed=diff?.details&&!s.busy&&!uploaded&&canOperateCurrentTournament()?'<details><summary>逐筆名單、配對、派場及比分差異</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(JSON.stringify(diff.details,null,2))+'</pre></details>':'';
+ const detailed=diff?.details&&!s.busy&&!uploaded&&canOperateCurrentTournament()?(window.BXHBracketCommit?.renderConflictDetails?.(diff.details,diff.revisions)||''):'';
  const diffDetail=(diffLines.length||detailed)?'<div class="banner warn" role="alert"><b>雲端資料差異</b><p>本頁 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人；請核對差異。原配對不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul>'+detailed+'</div>':'';
  const detail=c.server?(uploaded?(s.action==='start'?'已讀回正式開賽狀態。':'已核對公私對戰表。'):s.pending?'重試會沿用同一筆操作，並重新核對雲端結果。':'請依下列原因核對名單或對戰表，再重新操作。'):message;
  return rosterUpdate+'<section class="panel" role="status" aria-live="polite" aria-busy="'+s.busy+'"><b>'+title+'</b>'+(s.busy?'<p><progress aria-label="資料上傳中" style="width:100%;max-width:320px"></progress></p>':'')+'<p>'+detail+'</p>'+
@@ -11647,11 +11647,14 @@ async function openAttendanceConflict(){
  const controller=bracketCommitController(),context={roomId:state.id,code:state.cloudCode,uid:currentAuthUid()},localSignature=JSON.stringify([window.BXHBracketCommit.signature(state),window.BXHBracketCommit.courtForecastSignature(state),(state.players||[]).map(p=>[p.id,p.checkedIn===true])]);
  const current=()=>peoplePromotionContextCurrent(context)&&canOpenAttendanceConflict()&&controller===bracketCommitController()&&JSON.stringify([window.BXHBracketCommit.signature(state),window.BXHBracketCommit.courtForecastSignature(state),(state.players||[]).map(p=>[p.id,p.checkedIn===true])])===localSignature;
  const preview=await controller.inspectPrestart();if(!current())return;
- if(!preview?.ok){showToast('目前無法確認公私快照，尚未異動',true);return;}
+ if(!preview?.ok){
+  if(preview?.reason==='public-private-conflict'){openModal({type:'generic',title:'管理端與公開端資料不一致',messageIsHtml:true,message:'<p>目前僅供核對；不會自動同步、重抽或開賽。公開端可能省略部分非公開欄位。</p>'+window.BXHBracketCommit.renderConflictDetails(preview.details,preview.revisions,['管理端','公開端']),confirmLabel:'關閉',onConfirm:()=>{}});return;}
+  showToast('目前無法確認公私快照，尚未異動',true);return;
+ }
  const details=preview.changes?.details||{},rows=(details.players||[]).filter(x=>x.local&&x.cloud&&x.local.rosterStatus==='confirmed'&&x.cloud.rosterStatus==='confirmed'&&x.local.checkedIn!==x.cloud.checkedIn);
  const label=x=>[x.local.name,x.local.playerNo,x.local.gameId,x.id].filter(Boolean).join('｜');
  const rowHtml=rows.map((row,i)=>'<div class="field"><label>'+esc(label(row))+'｜現場 '+(row.local.checkedIn?'已報到':'未報到')+'／雲端 '+(row.cloud.checkedIn?'已報到':'未報到')+'</label><select id="attendance-choice-'+i+'"><option value="">選擇來源</option><option value="local">現場</option><option value="cloud">雲端</option></select></div>').join('');
- openModal({type:'generic',title:'資料衝突處理｜報到',messageIsHtml:true,message:'<p>現場與雲端詳細差異 '+rows.length+' 筆報到。其他名單、配對、派場及比分差異須使用其既有處理流程。</p><label>處理模式<select id="attendance-resolution-mode"><option value="cloud">以雲端為準（唯讀載入）</option><option value="local">以現場為準（報到欄位）</option><option value="merge">逐筆人工合併（報到欄位）</option></select></label>'+rowHtml,confirmLabel:'預覽處理',onConfirm:()=>{
+ openModal({type:'generic',title:'資料衝突處理｜報到',messageIsHtml:true,message:'<p>現場與雲端詳細差異 '+rows.length+' 筆報到。其他名單、配對、派場及比分差異須使用其既有處理流程。</p>'+window.BXHBracketCommit.renderConflictDetails(details,preview.changes?.revisions||[])+'<label>處理模式<select id="attendance-resolution-mode"><option value="cloud">以雲端為準（唯讀載入）</option><option value="local">以現場為準（報到欄位）</option><option value="merge">逐筆人工合併（報到欄位）</option></select></label>'+rowHtml,confirmLabel:'預覽處理',onConfirm:()=>{
   if(!current())return;
   const mode=document.getElementById('attendance-resolution-mode')?.value||'cloud';
   const choices=Object.fromEntries(rows.map((r,i)=>[r.id,document.getElementById('attendance-choice-'+i)?.value]));

@@ -72,3 +72,9 @@ test('a draw receipt with same pairing but mismatching public roster or station 
   assert.equal(await c.begin(),false);assert.equal(h.success,0);assert(c.blocked());assert.equal(h.writes.length,1);
  }
 });
+test('public/private conflict preview explains exact mismatch but never applies or writes',async()=>{
+ const h=fixture(),c=h.make();h.pub={...h.remote,players:[{id:'a'},{id:'c'}],drawnAt:999};
+ const d=await c.inspectPrestart();assert.equal(d.ok,false);assert.equal(d.reason,'public-private-conflict');assert.deepEqual(d.details.players.map(x=>x.id),['b','c']);assert(d.revisions.find(x=>x.field==='drawnAt'&&x.cloud===999));
+ const html=api.renderConflictDetails(d.details,d.revisions,['管理端','公開端']);assert(html.includes('<th>管理端</th>'));assert(html.includes('<th>公開端</th>'));
+ assert.equal(await c.refreshPrestart(),false);assert.equal(h.applied,0);assert.equal(h.writes.length,0);
+});

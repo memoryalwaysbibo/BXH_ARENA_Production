@@ -16,6 +16,20 @@ function detailedRoomDifference(local={},cloud={}){
  const courts=s=>index(Object.entries(s.courtAssignments||{}).map(([id,c])=>({...c,id})),'id',c=>({currentMatchId:c.currentMatchId??null,nextMatchId:c.nextMatchId??null,status:c.status??null}));
  return {players:diff(a,b),pairings:diff(m,n,x=>({round:x.round??null,bracket:x.bracket??null,a:x.a?.playerId??null,b:x.b?.playerId??null,teamIds:x.teamIds??null})),dispatch:diff(m,n,x=>({station:x.station??null,revision:x.dispatchRevision??0,status:x.status??null})),courts:diff(courts(local),courts(cloud)),results:diff(m,n,x=>({scoreA:x.scoreA??null,scoreB:x.scoreB??null,completed:!!x.completed,winnerId:x.winnerId??null,loserId:x.loserId??null,confirmedAt:x.confirmedAt??null})),duplicatePlayerIds:{local:a.duplicates,cloud:b.duplicates},duplicateMatchIds:{local:m.duplicates,cloud:n.duplicates},updatedAt:{local:local.updatedAt??null,cloud:cloud.updatedAt??null},drawId:{local:local.bracketDraw?.id??null,cloud:cloud.bracketDraw?.id??null}};
 }
+// Present private diagnostics as grouped, escaped side-by-side values, without a write.
+function renderConflictDetails(details={},revisions=[],labels=['現場','雲端']){
+ const escape=v=>String(v??'未記錄').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const names={name:'姓名',playerNo:'參賽編號',gameId:'遊戲 ID',rosterStatus:'正備取',checkedIn:'報到',round:'輪次',bracket:'樹狀圖區域',a:'選手 A ID',b:'選手 B ID',teamIds:'隊伍 ID',station:'裁判台',revision:'派場版本',status:'狀態',currentMatchId:'目前場次',nextMatchId:'下一場次',scoreA:'A 比分',scoreB:'B 比分',completed:'已完成',winnerId:'勝方 ID',loserId:'敗方 ID',confirmedAt:'確認時間'};
+ const format=(k,v)=>k==='checkedIn'?(v?'已報到':'未報到'):k==='rosterStatus'?({confirmed:'正取',waitlist:'備取'}[v]||v):typeof v==='boolean'?(v?'是':'否'):Array.isArray(v)?v.join('、'):v;
+ const value=o=>o==null?'無此資料':Object.entries(o).filter(([k])=>k!=='id').map(([k,v])=>escape(names[k]||k)+'：'+escape(format(k,v))).join('<br>');
+ const row=(id,l,c)=>'<tr><th scope="row" style="overflow-wrap:anywhere">'+escape(id)+'</th><td style="overflow-wrap:anywhere">'+l+'</td><td style="overflow-wrap:anywhere">'+c+'</td></tr>';
+ const table=rows=>'<div style="overflow-x:auto"><table style="width:100%;table-layout:fixed;text-align:left"><thead><tr><th>識別碼／欄位</th><th>'+escape(labels[0])+'</th><th>'+escape(labels[1])+'</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
+ const groups=[['players','名單及報到'],['pairings','配對'],['dispatch','動態派場'],['courts','裁判台'],['results','比分及賽果']];
+ const sections=groups.map(([key,label])=>{const rows=details[key]||[];return '<details><summary>'+label+'（'+rows.length+' 筆）</summary>'+(rows.length?table(rows.map(x=>row(x.id,value(x.local),value(x.cloud)))):'<p>無差異</p>')+'</details>';});
+ const meta=[row('最後更新時間',escape(details.updatedAt?.local),escape(details.updatedAt?.cloud)),row('抽籤 ID',escape(details.drawId?.local),escape(details.drawId?.cloud)),...revisions.map(x=>row(x.field,escape(x.local),escape(x.cloud)))];
+ for(const [k,label] of [['duplicatePlayerIds','重複選手 ID'],['duplicateMatchIds','重複場次 ID']]){const d=details[k]||{};if(d.local?.length||d.cloud?.length)meta.push(row(label,escape((d.local||[]).join('、')||'無'),escape((d.cloud||[]).join('、')||'無')));}
+ return '<section aria-label="資料差異明細"><p>以唯一識別碼比較，不以同名或人數判定相同。</p>'+sections.join('')+'<details><summary>版本及最後更新時間</summary>'+table(meta)+'</details></section>';
+}
 // Build only a reviewed attendance patch. Any other disagreement must use
 // its owning workflow; never turn a local snapshot into a broad overwrite.
 function planAttendanceResolution(details,mode,selections={}){
@@ -363,19 +377,26 @@ function create(ctx){
  function previewToken(s){
   return JSON.stringify([s.id,s.bracketDraw?.id||null,signature(s),courtForecastSignature(s),publicForecastSignature(s),s.registrationRosterRevision,s.qrCheckinRevision,s.callRevision,s.onsiteWaitlistRuntimeRevision,s.entrySelectionRevision]);
  }
- async function readVerifiedPrestart(previous){
+ async function readPrestartComparison(previous){
   const latest=await deadline(ctx.read());
-  if(!ctx.current()||latest?.ok!==true||latest.data?.id!==previous.id||latest.data.startedAt||latest.data.archiveStatus!=='ongoing'||
-     !latest.publicData||signature(latest.data)!==signature(latest.publicData)||publicForecastSignature(latest.data)!==publicForecastSignature(latest.publicData)||
-     (latest.publicData.bracketDraw?.id!=null&&latest.publicData.bracketDraw.id!==latest.data.bracketDraw?.id))return null;
-  return latest.data;
+  if(!ctx.current()||latest?.ok!==true||latest.data?.id!==previous.id||latest.data.startedAt||latest.data.archiveStatus!=='ongoing'||!latest.publicData)return null;
+  const ok=signature(latest.data)===signature(latest.publicData)&&publicForecastSignature(latest.data)===publicForecastSignature(latest.publicData)&&
+     (latest.publicData.bracketDraw?.id==null||latest.publicData.bracketDraw.id===latest.data.bracketDraw?.id);
+  return {ok,data:latest.data,publicData:latest.publicData};
  }
+ async function readVerifiedPrestart(previous){const latest=await readPrestartComparison(previous);return latest?.ok?latest.data:null;}
  async function inspectPrestart(){
   if(busy||pending||!ctx.current()||!ctx.cloud())return false;
   const previous=ctx.state();if(previous.startedAt)return false;
   busy=true;ctx.changed();
   try{
-   const latest=await readVerifiedPrestart(previous);if(!latest)return false;
+   const comparison=await readPrestartComparison(previous);if(!comparison)return false;
+   if(!comparison.ok){
+    const {data,publicData}=comparison,details=detailedRoomDifference(data,publicData);
+    const revisions=['drawnAt','bracketSize','registrationRosterRevision','qrCheckinRevision'].map(field=>({field,local:data[field]??null,cloud:publicData[field]??null}));
+    return {ok:false,reason:'public-private-conflict',details,revisions};
+   }
+   const latest=comparison.data;
    const eligible=(latest.players||[]).filter(p=>p&&(!latest.meta?.checkinRequired||p.checkedIn===true));
    const paired=new Set((latest.matches||[]).filter(m=>m.bracket==='SE'&&m.round===0).flatMap(m=>[m.a?.playerId,m.b?.playerId]).filter(Boolean));
    return {ok:true,token:previewToken(latest),changes:rosterDifference(previous,latest),eligible:eligible.length,paired:paired.size,
@@ -494,7 +515,7 @@ function createServer(ctx){
    catch{return false;}
   }};
 }
-const api={signature,cancelSnapshot,detailedRoomDifference,planAttendanceResolution,rosterDifference,prestartRosterMatches,courtForecastSignature,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,cancelSnapshot,detailedRoomDifference,renderConflictDetails,planAttendanceResolution,rosterDifference,prestartRosterMatches,courtForecastSignature,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 
