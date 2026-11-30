@@ -214,6 +214,11 @@ const styles=['core-competition','auth-player','player-center-hunter','lobby-com
    assert.equal(await page.evaluate(()=>fixture.catchups),caughtUp,'repeat snapshots must not loop owner writes');
    assert.equal(await page.getByRole('cell',{name:'新報名選手',exact:true}).count(),1);
    await page.screenshot({path:path.join(output,size.name+'-host-roster.png'),fullPage:true,animations:'disabled'});
+   const nav=await page.locator('.people-subnav [data-section]').evaluateAll(nodes=>nodes.map(x=>x.getAttribute('data-section')));assert.deepEqual(nav,['confirmed','pending','checked','waitlist','tools','bracket']);
+   await page.evaluate(()=>{peopleRosterSection='checked';render();});
+   await page.getByRole('cell',{name:'新報名選手',exact:true}).waitFor({state:'visible'});assert.equal(await page.evaluate(()=>fixture.saves),savesBeforeRoster);
+   assert.equal(await page.locator('[data-section="staff"]').count(),1,'legacy staff management remains accessible');
+
    await page.evaluate(()=>{peopleRosterSection='tools';render();fixture.originalJoin=window.cloudSync.joinRoom;window.cloudSync.joinRoom=async(...args)=>{await new Promise(resolve=>fixture.releaseRosterRead=resolve);return fixture.originalJoin(...args)};});
    await page.locator('.btn-primary[data-action="load-online-roster"]').click();
    await page.waitForFunction(()=>typeof fixture.releaseRosterRead==='function');

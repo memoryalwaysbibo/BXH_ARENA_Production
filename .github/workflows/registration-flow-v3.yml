@@ -39,3 +39,15 @@ jobs:
         env:
           NODE_PATH: /tmp/v3-deps/node_modules
           GCLOUD_PROJECT: demo-bxh-registration-v3
+  shared-create-browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix /tmp/v3-create-browser --no-save playwright@1.55.0
+      - run: /tmp/v3-create-browser/node_modules/.bin/playwright install --with-deps chromium
+      - run: node registration-flow-v3/browser-create.cjs
+        env:
+          NODE_PATH: /tmp/v3-create-browser/node_modules
