@@ -496,7 +496,11 @@
       decorateRankingTemplate(template);
       var oldSearch=template.content.querySelector("#player-card-query");
       var oldPanel=oldSearch&&oldSearch.closest("details");
-      if(oldPanel)oldPanel.outerHTML=ladderSearchPanelHtml();
+      if(oldPanel){
+        var searchTemplate=document.createElement("template");
+        searchTemplate.innerHTML=ladderSearchPanelHtml();
+        oldPanel.replaceWith(searchTemplate.content);
+      }
       var filter=template.content.querySelector(".ladder-location-filter");
       if(filter) filter.insertAdjacentHTML("afterend",subnavHtml());
       else if(hero) hero.insertAdjacentHTML("afterend",subnavHtml());
