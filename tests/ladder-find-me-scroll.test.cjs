@@ -54,3 +54,17 @@ test("reports a failed scroll rather than treating the highlight as success",()=
   assert.equal(h.notices.length,1);
   assert.match(h.notices[0],/無法自動捲動/);
 });
+
+test("public ranking name search uses displayed names across the full ranked rows, independently of card privacy",()=>{
+ const start=source.indexOf("  function ladderSearchRows(");
+ const end=source.indexOf("  function ladderSearchResultsHtml()",start);
+ const context=vm.createContext({});
+ vm.runInContext(source.slice(start,end),context);
+ const rows=Array.from({length:30},(_,i)=>({playerName:"Player "+i,__rank:i+1}));
+ rows.push({playerName:"卡比獸",__rank:31,searchable:false,cardPublic:false,realName:"Private"});
+ rows.push({publicName:"ＫＡＢＩ",__rank:32});
+ assert.equal(context.ladderSearchRows(rows,"卡比")[0].__rank,31);
+ assert.equal(context.ladderSearchRows(rows,"kabi")[0].__rank,32);
+ assert.equal(context.ladderSearchRows(rows,"Private").length,0);
+ assert.equal(context.ladderSearchRows(rows,"   ").length,0);
+});
