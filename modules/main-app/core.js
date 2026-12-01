@@ -11726,8 +11726,22 @@ function bracketCommitStatusHtml(inRosterOverview=false){
  failureDetail+diffDetail+
  (s.pending&&(appPhase==='app'||appPhase==='community-room')?'<button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="confirmed">停止等待，返回管理</button>':'')+
  (s.pending?'<button class="btn btn-primary" data-action="bracket-commit-submit" '+(s.busy?'disabled':'')+'>'+(s.action==='start'?(s.busy?'確認開賽中…':'重試確認開賽'):(s.busy?(cloud?'上傳中…':'儲存中…'):(cloud?'重試上傳':'重試儲存')))+'</button>':'')+
- (cloud&&s.canDiscard?'<button class="btn btn-ghost" data-action="bracket-commit-discard">'+(diffLines.length?'載入雲端名單並解除等待':'取消上傳')+'</button>':'')+
+ (cloud&&s.canDiscard?'<button class="btn btn-ghost" data-action="bracket-commit-discard">'+(diffLines.length?'維持雲端資料':'取消上傳')+'</button>':'')+
  (s.pending&&!s.busy&&s.result==='failed'&&canOfferAdminOperationalOverride()&&!adminOperationalOverrideBusy?'<button class="btn btn-danger" data-action="admin-force-reconfirm">管理員強制提交原配對</button>':'')+'</section>';
+}
+// A version choice is a read-only reconciliation through the existing controller.
+// Re-read on confirmation rather than treating the displayed preview as authority.
+function confirmBracketCloudRosterChoice(){
+ const controller=bracketCommitController(),status=controller?.status();
+ if(!controller?.discard||!status?.canDiscard)return;
+ if(!status.difference||status.busy){void controller.discard();return;}
+ const roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
+ const diff=status.difference;
+ const countText="正取：現場 "+diff.localCount+" 人／雲端 "+diff.cloudCount+" 人"+(diff.waitlist?"；備取：現場 "+diff.waitlist.localCount+" 人／雲端 "+diff.waitlist.cloudCount+" 人":"");
+ openModal({type:"generic",title:"維持雲端資料？",message:countText+"。\n\n確認後重新讀取最新雲端名單，並解除本次未確認的配對等待；不會提交現場名單或改寫雲端資料。",cancelLabel:"返回核對",confirmLabel:"確認維持雲端",onConfirm:()=>{
+  if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||bracketCommitController()!==controller||controller.status().busy||!controller.status().canDiscard)return;
+  return controller.discard();
+ }});
 }
 function bracketDrawButtonHtml(){
  if(bracketCommitController()?.status().pending)return '';
@@ -22732,7 +22746,7 @@ function handleAction(action, target){
   }
   if(action==='bracket-commit-submit'){void bracketCommitController()?.submit();return;}
   if(action==='bracket-commit-retry'){void bracketCommitController()?.retry();return;}
-  if(action==='bracket-commit-discard'){void bracketCommitController()?.discard?.();return;}
+  if(action==='bracket-commit-discard'){confirmBracketCloudRosterChoice();return;}
   if(['draw-bracket','reset-bracket','start-tournament','admin-force-draw','admin-force-start'].includes(action)&&typeof adminRosterBusyOrPending==='function'&&adminRosterBusyOrPending()){showToast('請先核實上一筆名單覆核，再操作對戰表',true);return;}
   if(['draw-bracket','reset-bracket','start-tournament'].includes(action)&&window.BXHBracketCommit&&bracketCommitBlocked()){showToast('對戰表尚未上傳成功，請先重試上傳',true);return;}
   if(peopleOnsiteWaitlistManaged()){

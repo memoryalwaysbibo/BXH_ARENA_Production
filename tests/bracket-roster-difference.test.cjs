@@ -50,5 +50,16 @@ test('management notice expands full differences without triggering any write',(
  vm.createContext(ctx);vm.runInContext(fn,ctx);
  const html=ctx.bracketCommitStatusHtml();
  assert.match(html,/現場與雲端資料差異/);assert.match(html,/展開完整差異/);assert.match(html,/現場9（現場 10／雲端 —）/);
- assert.match(html,/載入雲端名單並解除等待/);assert(!html.includes('local-9'));
+ assert.match(html,/維持雲端資料/);assert(!html.includes('local-9'));
+});
+
+test('choosing the cloud roster asks before read-only discard and checks the room and actor again',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const core=fs.readFileSync('modules/main-app/core.js','utf8');
+ const fn=core.slice(core.indexOf('function confirmBracketCloudRosterChoice('),core.indexOf('function bracketDrawButtonHtml('));
+ const local=state([{id:'local',name:'甲'}]),cloud=state([{id:'cloud',name:'乙'}]);
+ let count=0,actor='staff';const modals=[];const controller={status:()=>({busy:false,canDiscard:true,difference:rosterDifference(local,cloud)}),discard:async()=>{count++;}};
+ const ctx={state:local,bracketCommitController:()=>controller,currentAuthUid:()=>actor,openModal:m=>modals.push(m)};
+ vm.createContext(ctx);vm.runInContext(fn,ctx);ctx.confirmBracketCloudRosterChoice();assert.equal(count,0);assert.match(modals[0].message,/不會提交現場名單/);
+ actor='different';await modals[0].onConfirm();assert.equal(count,0);actor='staff';ctx.confirmBracketCloudRosterChoice();await modals[1].onConfirm();assert.equal(count,1);
 });
