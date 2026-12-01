@@ -80,3 +80,26 @@ test('cloud choice requires another confirmation when roster identity changes de
  assert.equal(await c.discard(),false);assert.equal(applied,0);assert.equal(c.blocked(),true);
  assert.equal(await c.discard(),true);assert.equal(applied,1);assert.equal(writes,1);
 });
+
+test('cloud roster choice never applies a private roster while the public confirmed roster is stale',async()=>{
+ let local=state([{id:'local',name:'甲'}]),cloud=state([{id:'cloud',name:'乙'}],2),pub=state([{id:'cloud',name:'乙'}],1),applied=0;
+ const memory=new Map(),storage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
+ const c=createServer({key:'mirror',code:'BXH-TEST',roomId:'room-1',storage,current:()=>true,state:()=>local,operationId:()=> 'op',
+  send:async()=>{throw Object.assign(Error('roster-stale'),{code:'functions/failed-precondition',details:{reason:'registration-roster-stale'}});},
+  read:async()=>({ok:true,data:cloud,publicData:pub}),apply:x=>{local=x;applied++;},changed:()=>{},success:()=>assert.fail('unexpected success')});
+ assert.equal(await c.begin(),false);
+ assert.equal(await c.discard(),false);assert.equal(applied,0);assert.equal(c.blocked(),true);
+ assert.equal(c.status().error,'cloud-readback-unconfirmed');
+ pub=state([{id:'cloud',name:'乙'}],2);
+ assert.equal(await c.discard(),true);assert.equal(applied,1);
+});
+
+test('pre-draw roster review is read-only and stops submission until the operator chooses cloud',async()=>{
+ let local=state([{id:'local',name:'甲'}]),cloud=state([{id:'cloud',name:'乙'}]),reads=0,writes=0,applied=0;
+ const c=createServer({key:'pre-draw',code:'BXH-TEST',roomId:'room-1',current:()=>true,state:()=>local,
+  read:async()=>{reads++;return {ok:true,data:cloud,publicData:cloud};},send:async()=>{writes++;},apply:x=>{local=x;applied++;},changed:()=>{}});
+ assert.equal(await c.reviewRoster(),false);assert.equal(reads,1);assert.equal(writes,0);assert.equal(applied,0);
+ assert.equal(c.status().canDiscard,true);assert.equal(await c.begin(),false);
+ assert.equal(await c.discard(),true);assert.equal(applied,1);assert.equal(writes,0);
+ assert.equal(await c.reviewRoster(),true);assert.equal(c.blocked(),false);
+});

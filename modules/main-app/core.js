@@ -27397,6 +27397,9 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     };
     const syncThenDraw=async()=>{
       if(lifecycle?.server&&lifecycle!==bracketCommitController())return;
+      // Compare the current onsite roster before the normal sync can replace it.
+      if(lifecycle?.server&&lifecycle.reviewRoster&&!(await lifecycle.reviewRoster()))return;
+      if(lifecycle?.server&&lifecycle!==bracketCommitController())return;
       const rosterSyncStartedAt=Date.now();
       let rosterSynced=false;
       try{

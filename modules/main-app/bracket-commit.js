@@ -28,6 +28,18 @@ function rosterDifference(local={},remote={}){
  if(!changed(confirmed)&&!changed(waitlist)&&!revisions.length&&!pairingChanged)return null;
  return {...confirmed,waitlist,revisions,pairingChanged};
 }
+// Public projection omits waitlist and private identity fields. Compare only
+// fields present in both documents; never equate matching pairing with a roster.
+function confirmedRosterMatches(privateData,publicData){
+ const key=s=>{
+  if(!Array.isArray(s?.players))return null;
+  const rows=s.players.map(p=>[String(p?.id??''),String(p?.name??''),Boolean(p?.checkedIn)]);
+  if(rows.some(r=>!r[0])||new Set(rows.map(r=>r[0])).size!==rows.length)return null;
+  return JSON.stringify([Number(s.registrationRosterRevision||0),rows]);
+ };
+ const left=key(privateData),right=key(publicData);
+ return left!==null&&left===right;
+}
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;
  if(options.bracketCommit){
@@ -230,6 +242,7 @@ function create(ctx){
   busy=true;ctx.changed();
   try{
    if(ctx.cloud()){const latest=await deadline(ctx.read());if(!latest?.ok||!latest.publicData||signature(latest.data)!==signature(latest.publicData)||
+    (difference&&!confirmedRosterMatches(latest.data,latest.publicData))||
     // The production public whitelist intentionally omits bracketDraw (it
     // contains the actor UID). Compare public pairing structure; only check
     // the operation ID when a projection explicitly includes it.
@@ -380,6 +393,19 @@ function createServer(ctx){
   }catch(e){error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry();
  }
+ async function reviewRoster(){
+  if(busy||pending||difference||!ctx.current())return false;
+  action='draw';busy=true;phase='checking';error='';result='';ctx.changed();
+  try{
+   const latest=await readPair();
+   if(latest.data.startedAt||latest.data.archiveStatus==='completed')throw Error('bracket-started');
+   if(!confirmedRosterMatches(latest.data,latest.publicData))throw Error('cloud-readback-unconfirmed');
+   difference=rosterDifference(ctx.state(),latest.data);
+   if(difference){previewKey=choiceKey(ctx.state(),latest.data);error='bracket-roster-changed';result='failed';return false;}
+   return true;
+  }catch(e){error=e.message;result='failed';return false;}
+  finally{busy=false;if(ctx.current())ctx.changed();}
+ }
  async function discard(){
   // Only a definitive failed-precondition with no pending operation permits
   // this read-only choice. Do not discard uncertain or rejected writes.
@@ -388,6 +414,7 @@ function createServer(ctx){
   try{
    const latest=await readPair();
    if(latest.data.startedAt||latest.data.archiveStatus==='completed')throw Error('bracket-started');
+   if(!confirmedRosterMatches(latest.data,latest.publicData))throw Error('cloud-readback-unconfirmed');
    const next=rosterDifference(ctx.state(),latest.data);
    const key=choiceKey(ctx.state(),latest.data);
    if(key!==previewKey){
@@ -398,14 +425,14 @@ function createServer(ctx){
   finally{busy=false;if(ctx.current())ctx.changed();}
  }
  return {server:true,begin:options=>submit('draw',options),start:confirmEarlyStart=>submit('start',{confirmEarlyStart}),
-  retry,discard,submit:()=>pending?retry():submit('draw'),blocked:()=>busy||!!pending||!!difference,
+  retry,discard,reviewRoster,submit:()=>pending?retry():submit('draw'),blocked:()=>busy||!!pending||!!difference,
   status:()=>({action,busy,pending:!!pending,canDiscard:!busy&&!pending&&!!difference,error,result,phase,difference}),async verify(snapshot){
    if(busy||pending||difference)return false;
    try{const latest=await readPair();return !busy&&!pending&&!latest.data.startedAt&&latest.data.bracketDraw?.id===snapshot.bracketDraw?.id&&signature(ctx.state())===signature(snapshot)&&signature(latest.data)===signature(snapshot);}
    catch{return false;}
   }};
 }
-const api={signature,rosterDifference,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,rosterDifference,confirmedRosterMatches,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 
