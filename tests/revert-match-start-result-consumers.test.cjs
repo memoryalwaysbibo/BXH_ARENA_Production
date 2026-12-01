@@ -18,3 +18,19 @@ test('existing Hunter record builder sees only active match IDs and replacement 
  assert.deepEqual(records[0].rounds.map(x=>x.type),['spin','extreme']);
  assert.equal(waiting.archive.matches[0].winnerId,'a');
 });
+test('existing Hunter cloud reader excludes unsettled original and replacement until final archive',async()=>{
+ const build=loadBuilder(),cloud=fs.readFileSync(path.join(__dirname,'../modules/cloud/cloud-runtime.js'),'utf8');
+ const begin=cloud.indexOf('async queryMyHunterMatches('),end=cloud.indexOf('// 輕量讀取',begin);
+ assert(begin>=0&&end>begin);
+ const m={id:'old-match',a:{playerId:'a'},b:{playerId:'b'},scoreA:4,scoreB:0,winnerId:'a',loserId:'b',completed:true,resultMethod:'score',log:[{side:'A',type:'burst',points:2},{side:'A',type:'burst',points:2}]};
+ let state={id:'room',cloudCode:'BXH-TEST',archiveStatus:'ongoing',startedAt:10,meta:{eventAuthority:'official',playMode:'standard'},players:[{id:'a',name:'A'},{id:'b',name:'B'}],matches:[m]},phase='settling';
+ const c=vm.createContext({authReady:true,authHandle:{currentUser:{uid:'u1'}},personalPublicDocs:new Map(),fx:{doc:()=>null,getDoc:async()=>({exists:()=>true,data:()=>({tournamentPhase:phase,eventAuthority:'official',bracketView:JSON.stringify(state)})})},dbHandle:{},window:{},console:{warn:()=>{}},reconstructPublicStateFromDoc:(_code,d)=>JSON.parse(d.bracketView),buildHunterTournamentMatchRecords:build});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/domain-utils.js'),'utf8'),c);
+ vm.runInContext('api=({'+cloud.slice(begin,end)+'});',c);c.api.queryMyRegistrations=async()=>[{tournamentCode:'BXH-TEST',localPlayerId:'a',status:'confirmed'}];
+ async function check(){const r=await c.api.queryMyHunterMatches();assert.equal(r.skipped.length,0);return r.records;}
+ assert.equal((await check()).length,0);
+ phase='waiting';state={...state,startedAt:null,matches:[]};assert.equal((await check()).length,0);
+ phase='settling';state={...state,startedAt:20,matches:[{...m,id:'new-match',winnerId:'b',loserId:'a',scoreA:0,scoreB:4,log:[{side:'B',type:'spin',points:1},{side:'B',type:'extreme',points:3}]}]};assert.equal((await check()).length,0);
+ phase='done';state.archiveStatus='completed';const result=await check();assert.equal(result.length,1);assert.equal(result[0].matchId,'new-match');assert.equal(result[0].isWin,false);
+ assert.deepEqual(Array.from(result[0].roundsPerspective,x=>x.type),['spin','extreme']);
+});
