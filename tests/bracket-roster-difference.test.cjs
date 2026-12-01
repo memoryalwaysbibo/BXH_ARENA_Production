@@ -18,10 +18,15 @@ test('server draw rejection reads cloud roster and explains differences without 
   operationId:()=> '00000000-0000-4000-8000-000000000001',send:async()=>{sendCount++;throw Object.assign(Error('roster-stale'),{code:'functions/failed-precondition',details:{reason:'registration-roster-stale'}});},
   read:async()=>({ok:true,data:cloud,publicData:cloud}),apply:x=>{local=x;applied++;},changed:()=>{},success:()=>{throw Error('unexpected success');}});
  assert.equal(await c.begin(),false);
- assert.equal(sendCount,1);assert.equal(applied,1);
+ assert.equal(sendCount,1);assert.equal(applied,0);
+ assert.equal(c.blocked(),true);
  assert.equal(c.status().pending,false);
  assert.equal(c.status().difference.onlyCloud.names[0],'乙');
  assert.equal(c.status().error,'registration-roster-stale');
+ assert.equal(c.status().canDiscard,true);
+ assert.equal(await c.begin(),false);
+ assert.equal(await c.discard(),true);
+ assert.equal(applied,1);assert.equal(sendCount,1);assert.equal(c.blocked(),false);
 });
 
 test('compares same-name players by ID, shows all differences and waitlist changes',()=>{
@@ -62,4 +67,16 @@ test('choosing the cloud roster asks before read-only discard and checks the roo
  const ctx={state:local,bracketCommitController:()=>controller,currentAuthUid:()=>actor,openModal:m=>modals.push(m)};
  vm.createContext(ctx);vm.runInContext(fn,ctx);ctx.confirmBracketCloudRosterChoice();assert.equal(count,0);assert.match(modals[0].message,/不會提交現場名單/);
  actor='different';await modals[0].onConfirm();assert.equal(count,0);actor='staff';ctx.confirmBracketCloudRosterChoice();await modals[1].onConfirm();assert.equal(count,1);
+});
+
+test('cloud choice requires another confirmation when roster identity changes despite matching names',async()=>{
+ let local=state([{id:'local',name:'甲'}]),cloud=state([{id:'first',name:'同名'}]),applied=0,writes=0;
+ const memory=new Map(),storage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
+ const c=createServer({key:'changed',code:'BXH-TEST',roomId:'room-1',storage,current:()=>true,state:()=>local,operationId:()=> 'op',
+  send:async()=>{writes++;throw Object.assign(Error('roster-stale'),{code:'functions/failed-precondition',details:{reason:'registration-roster-stale'}});},
+  read:async()=>({ok:true,data:cloud,publicData:cloud}),apply:x=>{local=x;applied++;},changed:()=>{},success:()=>assert.fail('unexpected success')});
+ assert.equal(await c.begin(),false);
+ cloud=state([{id:'second',name:'同名'}]);
+ assert.equal(await c.discard(),false);assert.equal(applied,0);assert.equal(c.blocked(),true);
+ assert.equal(await c.discard(),true);assert.equal(applied,1);assert.equal(writes,1);
 });

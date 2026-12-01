@@ -11738,7 +11738,7 @@ function confirmBracketCloudRosterChoice(){
  const roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
  const diff=status.difference;
  const countText="正取：現場 "+diff.localCount+" 人／雲端 "+diff.cloudCount+" 人"+(diff.waitlist?"；備取：現場 "+diff.waitlist.localCount+" 人／雲端 "+diff.waitlist.cloudCount+" 人":"");
- openModal({type:"generic",title:"維持雲端資料？",message:countText+"。\n\n確認後重新讀取最新雲端名單，並解除本次未確認的配對等待；不會提交現場名單或改寫雲端資料。",cancelLabel:"返回核對",confirmLabel:"確認維持雲端",onConfirm:()=>{
+ openModal({type:"generic",title:"維持雲端資料？",message:countText+"。\n\n確認後重新讀取最新雲端名單，並解除本次未確認的配對等待；若名單再次變更，需重新確認。不會提交現場名單或改寫雲端資料。",cancelLabel:"返回核對",confirmLabel:"確認維持雲端",onConfirm:()=>{
   if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||bracketCommitController()!==controller||controller.status().busy||!controller.status().canDiscard)return;
   return controller.discard();
  }});

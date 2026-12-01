@@ -288,7 +288,9 @@ function create(ctx){
 }
 function createServer(ctx){
  const key='bxh-v2-lifecycle:'+ctx.key;
- let pending=null,busy=false,error='',result='',phase='',action='draw',difference=null;
+ let pending=null,busy=false,error='',result='',phase='',action='draw',difference=null,previewKey='';
+ const rosterKey=s=>JSON.stringify([signature(s),s.startedAt,s.archiveStatus,s.registrationRosterRevision,s.qrCheckinRevision,s.onsiteWaitlistRuntimeRevision,s.entrySelectionRevision,...['players','waitlistPlayers'].map(k=>(s[k]||[]).map(p=>[p?.id,p?.name,Boolean(p?.checkedIn)]))]);
+ const choiceKey=(local,remote)=>JSON.stringify([rosterKey(local),rosterKey(remote)]);
  try{
   const saved=JSON.parse(ctx.storage?.getItem(key)||'null');
   if(['draw','start'].includes(saved?.action)&&saved.data?.operationId&&saved.data.code===ctx.code&&saved.data.roomId===ctx.roomId){
@@ -358,14 +360,15 @@ function createServer(ctx){
    if(!pending&&kind==='draw'){
     try{const latest=await readPair();if(ctx.current()&&!latest.data.startedAt){
      difference=rosterDifference(ctx.state(),latest.data);
-     if(difference)ctx.apply(latest.data);
+     previewKey=choiceKey(ctx.state(),latest.data);
+     // Retain the local roster until the operator explicitly accepts the cloud readback.
     }}catch{}
    }
    return false;
   }finally{busy=false;if(ctx.current())ctx.changed();}
  }
  async function submit(kind,options={}){
-  if(busy||!ctx.current()||options.adminOperationalOverride)return false;
+  if(busy||difference||!ctx.current()||options.adminOperationalOverride)return false;
   if(pending)return pending.action===kind?retry():false;
   const snapshot=ctx.state();action=kind;
   const data={code:ctx.code,roomId:ctx.roomId,rosterRevision:options.rosterRevision??snapshot.registrationRosterRevision??0,
@@ -377,10 +380,27 @@ function createServer(ctx){
   }catch(e){error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry();
  }
+ async function discard(){
+  // Only a definitive failed-precondition with no pending operation permits
+  // this read-only choice. Do not discard uncertain or rejected writes.
+  if(busy||pending||!difference||!ctx.current())return false;
+  busy=true;ctx.changed();
+  try{
+   const latest=await readPair();
+   if(latest.data.startedAt||latest.data.archiveStatus==='completed')throw Error('bracket-started');
+   const next=rosterDifference(ctx.state(),latest.data);
+   const key=choiceKey(ctx.state(),latest.data);
+   if(key!==previewKey){
+    difference=next;previewKey=key;error='bracket-roster-changed';return false;
+   }
+   ctx.apply(latest.data);difference=null;error='';result='';return true;
+  }catch(e){error=e.message;return false;}
+  finally{busy=false;if(ctx.current())ctx.changed();}
+ }
  return {server:true,begin:options=>submit('draw',options),start:confirmEarlyStart=>submit('start',{confirmEarlyStart}),
-  retry,submit:()=>pending?retry():submit('draw'),blocked:()=>busy||!!pending,
-  status:()=>({action,busy,pending:!!pending,error,result,phase,difference}),async verify(snapshot){
-   if(busy||pending)return false;
+  retry,discard,submit:()=>pending?retry():submit('draw'),blocked:()=>busy||!!pending||!!difference,
+  status:()=>({action,busy,pending:!!pending,canDiscard:!busy&&!pending&&!!difference,error,result,phase,difference}),async verify(snapshot){
+   if(busy||pending||difference)return false;
    try{const latest=await readPair();return !busy&&!pending&&!latest.data.startedAt&&latest.data.bracketDraw?.id===snapshot.bracketDraw?.id&&signature(ctx.state())===signature(snapshot)&&signature(latest.data)===signature(snapshot);}
    catch{return false;}
   }};
