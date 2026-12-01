@@ -33,7 +33,7 @@ test('remake previews only after initial confirm, cancel preserves results and s
 test('real roster block includes entry after unchanged live badge and no local capability fallback',()=>{
  const core=fs.readFileSync(require.resolve('../modules/main-app/core.js'),'utf8');
  assert.match(core,/比賽中"\)\+'<\/span>':''\}\$\{typeof revertMatchStartEntry==='function'\?revertMatchStartEntry\(\)\?\.html\(\)/);
- assert.match(core,/const api=window\.BXHRevertMatchStart,adapter=window\.cloudSync\?\.revertMatchStartV1/);
+ assert.match(core,/const api=window\.BXHRevertMatchStart,cloud=window\.cloudSync/);
  assert.match(core,/revertEntry\?\.status\(\)\.pending&&revertReadback!==revertEntry/);
  assert.match(core,/function peopleRosterMutationLocked\(\)\{\s*return \(typeof revertMatchStartEntry===\"function\"&&!!revertMatchStartEntry\(\)\?\.blocked\(\)\)/);
 });
@@ -49,4 +49,17 @@ test('actual core integration stays dormant without adapter and does not fetch c
  ctx.window.cloudSync.revertMatchStartV1={capability:()=>null,submit:()=>{writes++;},read:()=>{reads++;},preview:()=>{reads++;}};
  assert.equal(ctx.revertMatchStartEntry().html(),'');assert.equal(ctx.bracketCommitBlocked(),false);
  assert.equal(reads,0);assert.equal(writes,0);
+});
+
+test('callable transport binds cached capability to actor/room/draw, invalidates on submit and ignores stale reply',async()=>{
+ const {createTransport}=require('../modules/main-app/revert-match-start.js');
+ let snap={actorUid:'a',roomId:'r',code:'BXH-DEMO',drawId:'old',startedAt:10},resolve;
+ const calls=[],adapter=createTransport({current:()=>snap,invoke:envelope=>{
+  calls.push(envelope);return envelope.action==='capability'?new Promise(r=>resolve=r):Promise.resolve({ok:true});
+ }});
+ assert.equal(adapter.capability(snap),null);assert.equal(calls.length,0);
+ const pending=adapter.refresh(snap);assert.deepEqual(calls[0],{action:'capability',payload:{roomId:'r',code:'BXH-DEMO',drawId:'old',startedAt:10}});
+ const old=snap;snap={...snap,actorUid:'b'};resolve({ok:true,...old,verifiedRoom:true,authorized:true});assert.equal(await pending,null);assert.equal(adapter.capability(snap),null);
+ const next=adapter.refresh(snap);resolve({ok:true,...snap,verifiedRoom:true,authorized:true});assert.equal((await next).authorized,true);
+ assert.equal(adapter.capability(snap).actorUid,'b');await adapter.submit({operationId:'fixture'});assert.equal(adapter.capability(snap),null);
 });

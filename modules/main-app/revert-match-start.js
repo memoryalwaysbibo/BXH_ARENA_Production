@@ -136,6 +136,28 @@ function createRemakeChoice(ctx){
  }
  return {prepare,keep,confirm,status:()=>({busy,ready:!!preview})};
 }
+// Candidate callable transport: auth and App Check are supplied by the existing
+// cloud transport factory. Never cache capability across actor/room/draw changes.
+function createTransport({invoke,current}){
+ if(typeof invoke!=='function'||typeof current!=='function')throw Error('revert-transport-required');
+ let cached=null,generation=0;
+ const fields=['actorUid','code','roomId','drawId','startedAt'];
+ const same=(a,b)=>!!a&&!!b&&fields.every(k=>a[k]===b[k]);
+ const invalidate=()=>{generation++;cached=null;};
+ async function refresh(snapshot){
+  invalidate();const token=generation;
+  if(!same(snapshot,current()))return null;
+  const payload=Object.fromEntries(fields.filter(k=>k!=='actorUid').map(k=>[k,snapshot[k]]));
+  try{
+   const result=await invoke({action:'capability',payload});
+   if(token!==generation||!same(snapshot,current())||result?.ok!==true||!same(result,snapshot))return null;
+   cached={...result};return {...cached};
+  }catch{return null;}
+ }
+ const call=(action,payload)=>invoke({action,payload});
+ return Object.freeze({refresh,invalidate,capability:snapshot=>same(snapshot,current())&&same(snapshot,cached)?{...cached}:null,
+  submit:payload=>{invalidate();return call('submit',payload);},read:payload=>call('read',payload),preview:payload=>call('preview',payload)});
+}
 // Runtime entry contract. Capability must come from a verified server adapter
 // bound to the current actor, room and draw; rendering never fetches evidence.
 function createEntry(ctx){
@@ -184,7 +206,7 @@ function renderButton(model){
  return '<button type="button" class="btn btn-danger" data-action="revert-match-start"'+(model.disabled?' disabled':'')+hint+'>'+model.label+'</button>';
 }
 function buttonHtml(input){return renderButton(buttonModel(input));}
-const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice,createEntry});
+const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice,createEntry,createTransport});
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.BXHRevertMatchStart=api;
 })(typeof window!=='undefined'?window:globalThis);

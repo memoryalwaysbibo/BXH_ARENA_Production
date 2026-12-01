@@ -11690,16 +11690,31 @@ function bracketCommitController(){
 // capability and the three server endpoints. No fallback to local score/role.
 let revertMatchStartContext=null;
 function revertMatchStartEntry(){
- const api=window.BXHRevertMatchStart,adapter=window.cloudSync?.revertMatchStartV1;
+ const api=window.BXHRevertMatchStart,cloud=window.cloudSync;
+ let adapter=cloud?.revertMatchStartV1;
+ if(!api||(!adapter&&window.BXH_REVERT_MATCH_START_RELEASE_V1!==true))return null;
  const roomId=state.id,code=state.cloudCode,actorUid=currentAuthUid(),epoch=engagementSessionEpoch;
- if(!api||!code||!actorUid||!adapter||!['capability','submit','read','preview'].every(k=>typeof adapter[k]==='function'))return null;
+ if(!api||!code||!actorUid)return null;
+ const snapshot=()=>({roomId:state.id,code:state.cloudCode,actorUid:currentAuthUid(),drawId:state.bracketDraw?.id,startedAt:state.startedAt,status:tournamentStatus()});
  const key=JSON.stringify([actorUid,code,roomId]);
+ if(!adapter&&window.BXH_REVERT_MATCH_START_RELEASE_V1===true){
+  adapter=revertMatchStartContext?.key===key&&revertMatchStartContext.epoch===epoch&&revertMatchStartContext.cloud===cloud?revertMatchStartContext.adapter:cloud?.createRevertMatchStartV1Transport?.(snapshot);
+ }
+ if(!adapter||!['capability','submit','read','preview'].every(k=>typeof adapter[k]==='function'))return null;
  if(revertMatchStartContext?.key===key&&revertMatchStartContext.epoch===epoch&&revertMatchStartContext.adapter===adapter)return revertMatchStartContext.entry;
- const current=()=>state.id===roomId&&state.cloudCode===code&&currentAuthUid()===actorUid&&engagementSessionEpoch===epoch&&window.cloudSync?.revertMatchStartV1===adapter;
+ const current=()=>state.id===roomId&&state.cloudCode===code&&currentAuthUid()===actorUid&&engagementSessionEpoch===epoch&&window.cloudSync===cloud&&(cloud.revertMatchStartV1===adapter||window.BXH_REVERT_MATCH_START_RELEASE_V1===true);
  let storage;try{storage=window.sessionStorage;}catch{}
  const entry=api.createEntry({key,storage,current,
-  snapshot:()=>({roomId,code,actorUid,drawId:state.bracketDraw?.id,startedAt:state.startedAt,status:tournamentStatus()}),
-  capability:snapshot=>current()&&canOperateCurrentTournament()?adapter.capability(snapshot):null,
+  snapshot,
+  capability:snapshot=>{
+   if(!current()||!canOperateCurrentTournament())return null;
+   const cap=adapter.capability(snapshot);
+   // Local evidence can only make the button more conservative; never grant
+   // remake or ordinary eligibility based on local matches.
+   if(cap?.scoreEvidence==='clear'&&(state.matches||[]).some(m=>m&&!m.isBye&&(m.scoreA>0||m.scoreB>0||m.completed||m.winnerId||m.loserId||m.log?.length||m.faultActions?.length)))
+    return {...cap,scoreEvidence:'recorded',remakeAuthorized:false,remakeVerified:false};
+   return cap;
+  },
   operationId:()=>window.crypto.randomUUID(),modal:openModal,flush:flushCloudStateWrites,
   submit:request=>adapter.submit(request),read:request=>adapter.read(request),preview:request=>adapter.preview(request),
   apply:snapshot=>{
@@ -11712,7 +11727,17 @@ function revertMatchStartEntry(){
   success:()=>{publicTournamentsCache=null;myRegistrationsCache=null;resetAdminRegistrationsCache();activeTab='people';peopleRosterSection='bracket';render();showToast('撤銷開賽成功');},
   rejected:()=>showToast('雲端已拒絕撤銷開賽，已核對原賽事狀態。',true),warn:message=>showToast(message,true)
  });
- revertMatchStartContext={key,epoch,adapter,entry};return entry;
+ revertMatchStartContext={key,epoch,cloud,adapter,entry,current,snapshot,requested:null};return entry;
+}
+// One capability request when the operator enters a particular live draw's
+// existing management panel. No polling, listener or render-driven retry.
+function prepareRevertMatchStartCapability(){
+ if(window.BXH_REVERT_MATCH_START_RELEASE_V1!==true||!canOperateCurrentTournament()||!state.startedAt||!state.bracketDraw?.id)return;
+ const entry=revertMatchStartEntry(),ctx=revertMatchStartContext;
+ if(!entry||entry.blocked()||typeof ctx?.adapter.refresh!=='function')return;
+ const snap=ctx.snapshot(),key=JSON.stringify([snap.drawId,snap.startedAt]);
+ if(ctx.requested===key)return;ctx.requested=key;
+ void ctx.adapter.refresh(snap).then(()=>{if(ctx.current())renderPreservingScroll();});
 }
 function revertMatchStartStatusHtml(){
  const entry=revertMatchStartEntry(),s=entry?.status();if(!entry?.blocked())return '';
@@ -14284,6 +14309,7 @@ function registrationSourceLabel(row){
   return "玩家自行報名";
 }
 function renderPeopleManagement(){
+  if(typeof prepareRevertMatchStartCapability==="function"&&peopleRosterSection==="bracket")prepareRevertMatchStartCapability();
   if(typeof staffRosterReadOnly==='function'&&staffRosterReadOnly())return renderStaffRegistrationRoster();
   const online=!!(state.meta&&state.meta.registrationEnabled);
   const needsCheckin=!!(state.meta&&state.meta.checkinRequired);
@@ -23100,6 +23126,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="people-section"){
     const section=target.getAttribute("data-section");
     if(["confirmed","pending","checked","waitlist","tools","staff","bracket"].includes(section)){
+      if(section==='bracket'&&peopleRosterSection!=='bracket'&&typeof revertMatchStartContext!=='undefined'&&revertMatchStartContext)revertMatchStartContext.requested=null;
       peopleRosterSection=section;
       renderPreservingScroll();
     }
