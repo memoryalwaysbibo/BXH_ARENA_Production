@@ -61,3 +61,31 @@ test('preview includes every round through the final and carries byes without in
  assert.deepEqual(p.rounds[1][0].b,{kind:'winner',round:1,position:2,label:'第 1 輪第 2 場勝者'});
  assert(!JSON.stringify(p).includes('winnerId'));
 });
+
+test('preview cloud readback confirms matching eligible identities but rejects stale or unconfirmed state',()=>{
+ const {checkPreviewReadback}=require('../modules/main-app/bracket-commit.js');
+ const local={id:'r',registrationRosterRevision:1,meta:{checkinRequired:true},players:[{id:'a',name:'甲',checkedIn:true},{id:'b',name:'乙',checkedIn:true},{id:'c',name:'丙',checkedIn:false}]};
+ const pool=createPreviewPool(local.players.slice(0,2),1),remote=structuredClone(local);
+ const pair={ok:true,data:remote,publicData:structuredClone(remote)};
+ assert.equal(checkPreviewReadback(pool,local,pair),'matched');
+ pair.publicData.players[0].checkedIn=false;
+ assert.equal(checkPreviewReadback(pool,local,pair),'cloud-readback-unconfirmed');
+ pair.data.players[0].checkedIn=false;
+ assert.equal(checkPreviewReadback(pool,local,pair),'preview-roster-changed');
+ assert.equal(checkPreviewReadback(pool,local,{ok:false}),'cloud-readback-unconfirmed');
+});
+
+test('cloud preview inspection only reads and ignores a late response after account changes',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const core=fs.readFileSync('modules/main-app/core.js','utf8');
+ const source=core.slice(core.indexOf('let compactDrawPreviewContext=null;'),core.indexOf('function bracketDrawButtonHtml(){'));
+ const state={id:'r',cloudCode:'TEST',registrationRosterRevision:1,meta:{formatType:'single',battleMode:'individual'},players:[{id:'a',name:'甲'},{id:'b',name:'乙'}],matches:[]};
+ let actor='staff',resolve,reads=0;const notices=[];
+ const ctx={state,window:{BXHBracketCommit:require('../modules/main-app/bracket-commit.js'),cloudSync:{readBracketFromServer:()=>{reads++;return new Promise(r=>resolve=r)}}},
+  firebaseUser:{uid:'staff'},currentAuthUid:()=>actor,canOperateCurrentTournament:()=>true,bracketCommitBlocked:()=>false,entryRosterValid:()=>true,eligiblePlayers:()=>state.players,
+  shuffle:x=>x,seedOrder:()=>[1,2],nextPow2:()=>2,esc:String,openModal(){},showToast:t=>notices.push(t)};
+ vm.createContext(ctx);vm.runInContext(source,ctx);
+ const before=JSON.stringify(state);ctx.openCompactDrawPreview();const pending=ctx.checkCompactDrawPreview();
+ actor='other';resolve({ok:true,data:state,publicData:state});await pending;
+ assert.equal(reads,1);assert.equal(notices.length,0);assert.equal(JSON.stringify(state),before);
+});

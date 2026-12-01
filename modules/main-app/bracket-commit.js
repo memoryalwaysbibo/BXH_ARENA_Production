@@ -103,6 +103,24 @@ function createLocalDrawPreview(pool,shuffle,seedOrder,nextPow2){
  }
  return {revision:pool.revision,size,pairs,rounds};
 }
+// Readback is informative only. A matching preview is not authorization to
+// write or a replacement for the existing formal draw/start contract.
+function checkPreviewReadback(pool,local,latest){
+ if(!latest?.ok||!latest.data||!latest.publicData)return 'cloud-readback-unconfirmed';
+ const remote=latest.data;
+ if(remote.id!==local.id||remote.startedAt||remote.archiveStatus==='completed')return 'room-no-longer-previewable';
+ if(!confirmedRosterMatches(remote,latest.publicData))return 'cloud-readback-unconfirmed';
+ const fields=['registrationRosterRevision','qrCheckinRevision','onsiteWaitlistRuntimeRevision','entrySelectionRevision'];
+ if(fields.some(key=>Number(local[key]||0)!==Number(remote[key]||0))||
+    Boolean(local.meta?.checkinRequired)!==Boolean(remote.meta?.checkinRequired)||
+    (local.meta?.formatType||'single')!==(remote.meta?.formatType||'single')||
+    (local.meta?.battleMode||'individual')!==(remote.meta?.battleMode||'individual')||
+    rosterDifference(local,remote))return 'preview-roster-changed';
+ const entrants=data=>(data.players||[]).filter(p=>!data.meta?.checkinRequired||p?.checkedIn===true);
+ if(!previewPoolStillCurrent(pool,entrants(local),Number(local.registrationRosterRevision||0))||
+    !previewPoolStillCurrent(pool,entrants(remote),Number(remote.registrationRosterRevision||0)))return 'preview-roster-changed';
+ return 'matched';
+}
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;
  if(options.bracketCommit){
@@ -520,7 +538,7 @@ function createServer(ctx){
    catch{return false;}
   }};
 }
-const api={signature,rosterDifference,confirmedRosterMatches,createPreviewPool,previewPoolStillCurrent,createLocalDrawPreview,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,rosterDifference,confirmedRosterMatches,createPreviewPool,previewPoolStillCurrent,createLocalDrawPreview,checkPreviewReadback,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 

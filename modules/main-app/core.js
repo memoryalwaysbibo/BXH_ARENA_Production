@@ -6171,7 +6171,7 @@ function isLineInAppBrowser(){
 
 const ADMIN_ONLY_ACTIONS = new Set([
   "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match",
-  "draw-bracket","preview-bracket-local","save-meta","update-players","load-test","quick-add-players","random-test-roster",
+  "draw-bracket","preview-bracket-local","preview-bracket-check","save-meta","update-players","load-test","quick-add-players","random-test-roster",
   "toggle-checkin-btn","delete-player","people-promote-waitlist","people-move-to-waitlist","people-delete-waitlist","set-checkin-required","unlock-roster",
   "clear-data","import-data","export-data","goto-settings",
   "archive-complete","archive-general-insufficient","save-pause","unarchive-current",
@@ -6186,7 +6186,7 @@ const ADMIN_ONLY_ACTIONS = new Set([
 ]);
 const COMPLETED_TOURNAMENT_MUTATION_ACTIONS = new Set([
   "set-registration-draft-name-mode","set-registration-draft-target-group","set-registration-draft-visibility","community-save-settings","save-staff-assignment",
-  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","preview-bracket-local","save-meta","update-players","load-test","quick-add-players","random-test-roster",
+  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","preview-bracket-local","preview-bracket-check","save-meta","update-players","load-test","quick-add-players","random-test-roster",
   "toggle-checkin-btn","delete-player","people-promote-waitlist","people-move-to-waitlist","people-delete-waitlist","set-checkin-required","unlock-roster","clear-data","import-data","archive-general-insufficient",
   "set-registration-enabled","set-waitlist-enabled","set-registration-visibility","toggle-event-cancelled","save-registration-settings","open-registration-publish-preview",
   "reg-add-quick","reg-mark-noshow","reg-promote","reg-cancel","reg-delete","import-roster-from-registrations","toggle-checkin","load-online-roster","close-checkin-early","start-tournament",
@@ -6194,7 +6194,7 @@ const COMPLETED_TOURNAMENT_MUTATION_ACTIONS = new Set([
 ]);
 
 const COMMUNITY_OWNER_ACTIONS = new Set([
-  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","preview-bracket-local","update-players","quick-add-players","random-test-roster",
+  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","preview-bracket-local","preview-bracket-check","update-players","quick-add-players","random-test-roster",
   "toggle-checkin-btn","delete-player","people-move-to-waitlist","archive-complete","save-pause","reg-add-quick","reg-mark-noshow","reg-promote","reg-cancel","reg-delete",
   "load-online-roster","start-tournament","set-match-in-progress","set-match-ready","pause-match-status","resume-match-status","skip-match","claim-skipped-match","court-swap-start","idle-court-claim","open-quick-confirm","goto-settings"
 ]);
@@ -11797,13 +11797,27 @@ function openCompactDrawPreview(){
   const preview=api.createLocalDrawPreview(pool,shuffle,seedOrder,nextPow2);
   compactDrawPreviewContext={key,pool,preview};
   const columns=preview.rounds.map((round,i)=>'<section style="flex:0 0 180px;min-width:180px;display:flex;flex-direction:column"><b>'+(i===preview.rounds.length-1?'決賽':'第 '+(i+1)+' 輪')+'</b><div style="flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:8px">'+round.map(pair=>'<div class="panel" style="padding:8px;margin:0"><small>第 '+esc(pair.position)+' 場</small><div>'+esc(pair.a?.label||'輪空')+' ／ '+esc(pair.b?.label||'輪空')+'</div></div>').join('')+'</div></section>').join('');
-  const message='<p>有效參賽 '+esc(pool.players.length)+' 人｜'+esc(preview.size)+' 人樹狀圖</p><div role="region" aria-label="本機對戰樹預覽" tabindex="0" style="display:flex;gap:12px;overflow:auto;max-height:55vh;padding:4px">'+columns+'</div><p class="hint">此為未儲存的完整單淘汰預覽，不會寫入雲端、派發裁判台或正式開賽。現行正式抽籤尚未採用此預覽。</p>';
+  const message='<p>有效參賽 '+esc(pool.players.length)+' 人｜'+esc(preview.size)+' 人樹狀圖</p><div role="region" aria-label="本機對戰樹預覽" tabindex="0" style="display:flex;gap:12px;overflow:auto;max-height:55vh;padding:4px">'+columns+'</div><p class="hint">此為未儲存的完整單淘汰預覽，不會寫入雲端、派發裁判台或正式開賽。現行正式抽籤尚未採用此預覽。</p>'+(code?'<button type="button" class="btn btn-ghost" data-action="preview-bracket-check">核對最新雲端抽籤池</button>':'');
   openModal({type:'generic',title:'本機抽籤預覽（未儲存）',message,messageIsHtml:true,cancelLabel:'關閉預覽',confirmLabel:'再次預覽',onConfirm:()=>{
    if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor)return;
    if(!api.previewPoolStillCurrent(pool,eligiblePlayers(),Number(state.registrationRosterRevision||0)))showToast('名單已變動，請重新核對最新抽籤池',true);
    return openCompactDrawPreview();
   }});
  }catch(e){showToast(e.message==='insufficient-preview-players'?'有效選手不足兩人':'抽籤池無法確認，請核對選手識別資料',true);}
+}
+async function checkCompactDrawPreview(){
+ const context=compactDrawPreviewContext,api=window.BXHBracketCommit;
+ const current=()=>context===compactDrawPreviewContext&&context?.key===JSON.stringify([state.id,state.cloudCode,currentAuthUid()])&&canOperateCurrentTournament()&&!state.startedAt&&state.archiveStatus!=='completed'&&!bracketCommitBlocked();
+ if(!context||!api?.checkPreviewReadback||!state.cloudCode||!current()||context.checking)return;
+ if(!window.cloudSync?.readBracketFromServer){showToast('無法核對雲端抽籤池',true);return;}
+ context.checking=true;
+ try{
+  const latest=await window.cloudSync.readBracketFromServer(state.cloudCode);
+  if(!current())return;
+  const result=api.checkPreviewReadback(context.pool,state,latest);
+  showToast(result==='matched'?'預覽名單與最新雲端一致（尚未正式儲存或開賽）':result==='preview-roster-changed'?'現場與雲端名單不同，請返回名單管理核對':'雲端資料未能確認，預覽仍未正式儲存',result!=='matched');
+ }catch(e){if(current())showToast('雲端資料未能確認，預覽仍未正式儲存',true);}
+ finally{context.checking=false;}
 }
 function bracketDrawButtonHtml(){
  if(bracketCommitController()?.status().pending)return '';
@@ -27448,6 +27462,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="preview-bracket-local"){openCompactDrawPreview();return;}
+  if(action==="preview-bracket-check"){void checkCompactDrawPreview();return;}
   if(action==="draw-bracket"){
     const rosterSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
     if(rosterSave&&rosterSave.roomId===state.id&&rosterSave.roomCode===state.cloudCode&&(rosterSave.status==='saving'||(rosterSave.status==='failed'&&rosterSave.players===state.players))){showToast(rosterSave.status==='saving'?'測試名單仍在儲存中，請稍候':'測試名單儲存未確認，請先重新整理或再次建立',true);return;}
