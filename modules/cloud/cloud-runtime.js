@@ -3976,6 +3976,14 @@ if(testerSession){
         return bracketReceipt??true;
       }catch(e){
         if(typeof window!=="undefined") window.__BXH_LAST_CLOUD_ERROR_CODE = (e&&e.code)||(e&&e.message)||"unknown";
+        // Preserve the existing business-validation warning contract without logging raw errors.
+        try {
+          if (e?.message === 'invalid-registration-schedule') {
+            console.warn("雲端同步寫入失敗", {message:'invalid-registration-schedule'});
+          } else if (e?.message === 'community-quick-individual-only') {
+            console.warn("雲端同步寫入失敗", {message:'community-quick-individual-only'});
+          }
+        } catch (_) { /* Diagnostics must not change the original outcome. */ }
         if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure(options.bracketCommit ? 'draw' : 'tournament-sync',code,e);
         if(options.bracketCommit&&['permission-denied','firestore/permission-denied'].includes(e?.code))throw e;
         return false;
