@@ -141,3 +141,14 @@ test('missing explicit save acknowledgement is treated as unconfirmed, not succe
  assert.deepEqual(ctx.state.meta,old);assert.equal(calls.reset,0);
  assert.match(ctx.settingsCloudFeedbackHtml(),/尚未確認儲存/);
 });
+
+test('general cloud save reports access refusal without assuming account role and does not automatically retry',async()=>{
+ const {ctx}=savingContext();
+ ctx.enqueueCloudStateWrite=async()=>{ctx.window.__BXH_LAST_CLOUD_ERROR_CODE='permission-denied';return false;};
+ ctx.queueCloudSyncRetry=()=>assert.fail('must not automatically retry authorization denial');
+ assert.equal(await ctx.saveState({requireCloudAck:true}),false);
+ assert.equal(ctx.cloudAccessLimited,true);
+ assert.equal(ctx.cloudStatus,'connected');
+ assert.match(ctx.cloudAccessMessage,/permission-denied/);
+ assert.match(ctx.cloudAccessMessage,/尚未確認具體拒絕原因/);
+});

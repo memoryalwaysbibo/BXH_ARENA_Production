@@ -8,16 +8,119 @@ function signature(s={}){
 // Compare the pending client roster with a fresh private server read. Never
 // decide that a rejected draw can commit merely because its counts match.
 function rosterDifference(local={},remote={}){
- const byId=players=>new Map((players||[]).filter(p=>p&&p.id!=null).map(p=>[String(p.id),p]));
- const a=byId(local.players),b=byId(remote.players),names=items=>items.slice(0,8).map(p=>String(p.name||p.id||'未知選手'));
- const onlyCloud=[...b].filter(([id])=>!a.has(id)).map(([,p])=>p);
- const onlyLocal=[...a].filter(([id])=>!b.has(id)).map(([,p])=>p);
- const checkin=[...b].filter(([id,p])=>a.has(id)&&Boolean(a.get(id).checkedIn)!==Boolean(p.checkedIn)).map(([,p])=>p);
+ const byId=players=>new Map((players||[]).map((p,i)=>[p,i+1]).filter(([p])=>p&&p.id!=null).map(([p,position])=>[String(p.id),{p,position}]));
+ const name=x=>String(x?.p?.name||'未命名選手');
+ const describe=(left,right)=>({name:name(right||left),localPosition:left?.position??null,cloudPosition:right?.position??null,localCheckedIn:left?Boolean(left.p.checkedIn):null,cloudCheckedIn:right?Boolean(right.p.checkedIn):null});
+ const summarize=rows=>({count:rows.length,names:rows.slice(0,8).map(x=>x.name),rows});
+ const compare=(left,right)=>{
+  const a=byId(left),b=byId(right);
+  return {localCount:(left||[]).length,cloudCount:(right||[]).length,
+   onlyCloud:summarize([...b].filter(([id])=>!a.has(id)).map(([,x])=>describe(null,x))),
+   onlyLocal:summarize([...a].filter(([id])=>!b.has(id)).map(([,x])=>describe(x,null))),
+   checkin:summarize([...b].filter(([id,x])=>a.has(id)&&Boolean(a.get(id).p.checkedIn)!==Boolean(x.p.checkedIn)).map(([id,x])=>describe(a.get(id),x))),
+   identityUncertain:(left||[]).length!==a.size||(right||[]).length!==b.size};
+ };
+ const confirmed=compare(local.players,remote.players),waitlist=compare(local.waitlistPlayers,remote.waitlistPlayers);
  const fields=['registrationRosterRevision','qrCheckinRevision','onsiteWaitlistRuntimeRevision','entrySelectionRevision'];
  const revisions=fields.filter(k=>Number(local[k]||0)!==Number(remote[k]||0)).map(k=>({field:k,local:Number(local[k]||0),cloud:Number(remote[k]||0)}));
  const pairingChanged=!!(local.bracketDraw?.id&&remote.bracketDraw?.id&&signature(local)!==signature(remote));
- if(!onlyCloud.length&&!onlyLocal.length&&!checkin.length&&!revisions.length&&!pairingChanged)return null;
- return {localCount:a.size,cloudCount:b.size,onlyCloud:{count:onlyCloud.length,names:names(onlyCloud)},onlyLocal:{count:onlyLocal.length,names:names(onlyLocal)},checkin:{count:checkin.length,names:names(checkin)},revisions,pairingChanged};
+ const changed=x=>x.onlyCloud.count||x.onlyLocal.count||x.checkin.count||x.identityUncertain;
+ if(!changed(confirmed)&&!changed(waitlist)&&!revisions.length&&!pairingChanged)return null;
+ return {...confirmed,waitlist,revisions,pairingChanged};
+}
+// Public projection omits waitlist and private identity fields. Compare only
+// fields present in both documents; never equate matching pairing with a roster.
+function confirmedRosterMatches(privateData,publicData){
+ const key=s=>{
+  if(!Array.isArray(s?.players))return null;
+  const rows=s.players.map(p=>[String(p?.id??''),String(p?.name??''),Boolean(p?.checkedIn)]);
+  if(rows.some(r=>!r[0])||new Set(rows.map(r=>r[0])).size!==rows.length)return null;
+  return JSON.stringify([Number(s.registrationRosterRevision||0),rows]);
+ };
+ const left=key(privateData),right=key(publicData);
+ return left!==null&&left===right;
+}
+// A read-only local preview projection. The caller supplies participants
+// already selected by the existing eligibility logic. This is not a server
+// receipt, permission grant, or a new authoritative roster.
+function createPreviewPool(eligible,revision,previous=[]){
+ if(!Array.isArray(eligible)||!Number.isSafeInteger(revision)||revision<0)throw Error('invalid-preview-pool');
+ const entries=eligible.map(p=>({id:String(p?.id??''),name:String(p?.name??'').trim()}));
+ if(entries.some(p=>!p.id||!p.name)||new Set(entries.map(p=>p.id)).size!==entries.length)throw Error('invalid-preview-identity');
+ const counts=new Map();
+ for(const p of entries)counts.set(p.name,(counts.get(p.name)||0)+1);
+ const liveNames=new Set(entries.map(p=>p.name));
+ const prior=new Map(previous.map(p=>[p.id,p]));
+ const used=new Set(),labels=new Map();
+ // Reuse existing disambiguated labels while the canonical name is unchanged.
+ // A newly arrived duplicate may require labeling a formerly unique name.
+ for(const p of entries){
+  const old=prior.get(p.id);
+  if(old?.name===p.name&&old.label!==p.name&&!liveNames.has(old.label)&&!used.has(old.label)){
+   labels.set(p.id,old.label);used.add(old.label);
+  }
+ }
+ const suffix=n=>{let out='';for(;n>0;n=Math.floor((n-1)/26))out=String.fromCharCode(65+(n-1)%26)+out;return out;};
+ for(const p of entries){
+  if(labels.has(p.id))continue;
+  let label=p.name;
+  if(counts.get(p.name)>1||used.has(label)){
+   let i=1;do{label=p.name+'-'+suffix(i++);}while(used.has(label)||liveNames.has(label));
+  }
+  labels.set(p.id,label);used.add(label);
+ }
+ return {revision,players:entries.map(p=>({...p,label:labels.get(p.id)}))};
+}
+function previewPoolStillCurrent(pool,eligible,revision){
+ if(!pool||pool.revision!==revision)return false;
+ try{
+  const current=createPreviewPool(eligible,revision,pool.players);
+  const identities=players=>JSON.stringify(players.map(p=>[p.id,p.name]).sort((a,b)=>a[0].localeCompare(b[0])));
+  return identities(pool.players)===identities(current.players);
+ }catch{return false;}
+}
+// Preview only: use the existing single-elimination seeding helpers, without
+// constructing scores, court assignments, public data or any write request.
+function createLocalDrawPreview(pool,shuffle,seedOrder,nextPow2){
+ if(!pool||!Array.isArray(pool.players)||pool.players.length<2)throw Error('insufficient-preview-players');
+ const players=shuffle(pool.players.slice()),size=nextPow2(players.length);
+ const originalIds=new Set(pool.players.map(p=>p.id));
+ const order=seedOrder(size);
+ if(!Array.isArray(order)||order.length!==size||new Set(order).size!==size||
+    order.some(seed=>!Number.isInteger(seed)||seed<1||seed>size)||
+    players.length!==pool.players.length||new Set(players.map(p=>p.id)).size!==players.length||
+    players.some(p=>!originalIds.has(p.id)))throw Error('invalid-preview-layout');
+ const slots=order.map(seed=>seed<=players.length?players[seed-1]:null);
+ const pairs=Array.from({length:size/2},(_,i)=>({position:i+1,a:slots[i*2],b:slots[i*2+1]}));
+ const entrant=p=>p?{kind:'player',id:p.id,label:p.label}:null;
+ const rounds=[pairs.map(p=>({position:p.position,a:entrant(p.a),b:entrant(p.b)}))];
+ for(let r=1;rounds[r-1].length>1;r++){
+  const previous=rounds[r-1];
+  const advance=(match,index)=>{
+   if(!match.a||!match.b)return match.a||match.b;
+   return {kind:'winner',round:r,position:index+1,label:'第 '+r+' 輪第 '+(index+1)+' 場勝者'};
+  };
+  rounds.push(Array.from({length:previous.length/2},(_,i)=>({position:i+1,a:advance(previous[2*i],2*i),b:advance(previous[2*i+1],2*i+1)})));
+ }
+ return {revision:pool.revision,size,pairs,rounds};
+}
+// Readback is informative only. A matching preview is not authorization to
+// write or a replacement for the existing formal draw/start contract.
+function checkPreviewReadback(pool,local,latest){
+ if(!latest?.ok||!latest.data||!latest.publicData)return 'cloud-readback-unconfirmed';
+ const remote=latest.data;
+ if(remote.id!==local.id||remote.startedAt||remote.archiveStatus==='completed')return 'room-no-longer-previewable';
+ if(!confirmedRosterMatches(remote,latest.publicData))return 'cloud-readback-unconfirmed';
+ const fields=['registrationRosterRevision','qrCheckinRevision','onsiteWaitlistRuntimeRevision','entrySelectionRevision'];
+ if(fields.some(key=>Number(local[key]||0)!==Number(remote[key]||0))||
+    Boolean(local.meta?.checkinRequired)!==Boolean(remote.meta?.checkinRequired)||
+    (local.meta?.formatType||'single')!==(remote.meta?.formatType||'single')||
+    (local.meta?.battleMode||'individual')!==(remote.meta?.battleMode||'individual')||
+    rosterDifference(local,remote))return 'preview-roster-changed';
+ const entrants=data=>(data.players||[]).filter(p=>!data.meta?.checkinRequired||p?.checkedIn===true);
+ if(!previewPoolStillCurrent(pool,entrants(local),Number(local.registrationRosterRevision||0))||
+    !previewPoolStillCurrent(pool,entrants(remote),Number(remote.registrationRosterRevision||0)))return 'preview-roster-changed';
+ return 'matched';
 }
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;
@@ -31,9 +134,11 @@ function assertWrite(remote,incoming,options={}){
  if(!remote.startedAt&&incoming.startedAt&&options.bracketStartSignature!==signature(remote))throw Error('bracket-version-conflict');
  return 'write';
 }
+const rosterKey=s=>JSON.stringify([signature(s),s.startedAt,s.archiveStatus,s.registrationRosterRevision,s.qrCheckinRevision,s.onsiteWaitlistRuntimeRevision,s.entrySelectionRevision,...['players','waitlistPlayers'].map(k=>(s[k]||[]).map(p=>[p?.id,p?.name,Boolean(p?.checkedIn)]))]);
+const choiceKey=(local,remote)=>JSON.stringify([rosterKey(local),rosterKey(remote)]);
 function create(ctx){
  let busy=false,pending=null,error='',result='',phase='',inFlightWrite=null;
- let difference=null;
+ let difference=null,previewKey='';
  let phaseAt=0,timings=[],cancelRetry=null;
  function progress(next){
   const now=Date.now();if(phaseAt)timings.push({phase,elapsedMs:now-phaseAt});
@@ -201,7 +306,7 @@ function create(ctx){
   }
  }
  async function begin(options={}){
-  if(busy||pending||!ctx.current())return false;
+  if(busy||pending||difference||!ctx.current())return false;
   const override=options.adminOperationalOverride;
   if(override&&!ctx.authorizeOverride?.(override))return false;
   error='';result='';difference=null;
@@ -215,19 +320,45 @@ function create(ctx){
   try{keep();}catch{error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry(!override);
  }
+ async function reviewRoster(refresh=false){
+  if(busy||pending||(!refresh&&difference)||!ctx.current())return false;
+  if(!ctx.cloud()||ctx.state().meta?.battleMode==='team')return true;
+  busy=true;error='';result='';progress('checking');
+  try{
+   if(ctx.waitForWrites)await deadline(Promise.resolve(ctx.waitForWrites()));
+   if(!ctx.current())return false;
+   const latest=await deadline(ctx.read());
+   if(!ctx.current()||!latest?.ok||latest.data?.id!==ctx.state().id||
+    !latest.publicData||signature(latest.data)!==signature(latest.publicData)||
+    !confirmedRosterMatches(latest.data,latest.publicData))throw Error('cloud-readback-unconfirmed');
+   if(latest.data.startedAt||latest.data.archiveStatus==='completed')throw Error('bracket-started');
+   difference=rosterDifference(ctx.state(),latest.data);
+   if(difference){previewKey=choiceKey(ctx.state(),latest.data);error='bracket-roster-changed';result='failed';return false;}
+   return true;
+  }catch(e){error=e.message;result='failed';return false;}
+  finally{busy=false;if(ctx.current())ctx.changed();}
+ }
  async function discard(){
-  if(!pending||!ctx.current())return;
+  if((!pending&&!difference)||!ctx.current())return;
   if(busy){cancelRetry?.();return;}
   busy=true;ctx.changed();
   try{
    if(ctx.cloud()){const latest=await deadline(ctx.read());if(!latest?.ok||!latest.publicData||signature(latest.data)!==signature(latest.publicData)||
+    (difference&&!confirmedRosterMatches(latest.data,latest.publicData))||
     // The production public whitelist intentionally omits bracketDraw (it
     // contains the actor UID). Compare public pairing structure; only check
     // the operation ID when a projection explicitly includes it.
     (latest.publicData.bracketDraw?.id!=null&&latest.data.bracketDraw?.id!==latest.publicData.bracketDraw.id))throw Error('cloud-readback-unconfirmed');
-    if(!ctx.current())return;ctx.apply(latest.data);}
-   pending=null;keep();error='';result='';
-  }catch(e){error=e.message;}
+    if(!ctx.current())return;
+    if(!pending){
+     if(latest.data?.id!==ctx.state().id||latest.data.startedAt||latest.data.archiveStatus==='completed')throw Error('bracket-started');
+     const next=rosterDifference(ctx.state(),latest.data),key=choiceKey(ctx.state(),latest.data);
+     if(key!==previewKey){difference=next;previewKey=key;error='bracket-roster-changed';return false;}
+    }
+    ctx.apply(latest.data);}
+
+   pending=null;difference=null;previewKey='';keep();error='';result='';return true;
+  }catch(e){error=e.message;return false;}
   finally{busy=false;if(ctx.current())ctx.changed();}
  }
  async function renewOverride(approval){
@@ -272,14 +403,14 @@ function create(ctx){
   finally{busy=false;if(ctx.current())ctx.changed();}
   return resume?retry():false;
  }
- return {begin,retry,discard,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:!!pending&&(!busy||!!cancelRetry),error,result,phase,difference,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
-  if(busy||pending)return false;if(!ctx.cloud())return true;
+ return {begin,retry,discard,reviewRoster,refreshRoster:()=>reviewRoster(true),renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending||!!difference,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:(!!pending&&(!busy||!!cancelRetry))||(!busy&&!pending&&!!difference),error,result,phase,difference,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
+  if(busy||pending||difference)return false;if(!ctx.cloud())return true;
   try{const latest=await deadline(ctx.read());return ctx.current()&&!busy&&!pending&&signature(ctx.state())===signature(snapshot)&&latest?.ok===true&&!latest.data.startedAt&&signature(latest.data)===signature(snapshot)&&signature(latest.publicData)===signature(snapshot);}catch{return false;}
  }};
 }
 function createServer(ctx){
  const key='bxh-v2-lifecycle:'+ctx.key;
- let pending=null,busy=false,error='',result='',phase='',action='draw',difference=null;
+ let pending=null,busy=false,error='',result='',phase='',action='draw',difference=null,previewKey='';
  try{
   const saved=JSON.parse(ctx.storage?.getItem(key)||'null');
   if(['draw','start'].includes(saved?.action)&&saved.data?.operationId&&saved.data.code===ctx.code&&saved.data.roomId===ctx.roomId){
@@ -349,14 +480,15 @@ function createServer(ctx){
    if(!pending&&kind==='draw'){
     try{const latest=await readPair();if(ctx.current()&&!latest.data.startedAt){
      difference=rosterDifference(ctx.state(),latest.data);
-     if(difference)ctx.apply(latest.data);
+     previewKey=choiceKey(ctx.state(),latest.data);
+     // Retain the local roster until the operator explicitly accepts the cloud readback.
     }}catch{}
    }
    return false;
   }finally{busy=false;if(ctx.current())ctx.changed();}
  }
  async function submit(kind,options={}){
-  if(busy||!ctx.current()||options.adminOperationalOverride)return false;
+  if(busy||difference||!ctx.current()||options.adminOperationalOverride)return false;
   if(pending)return pending.action===kind?retry():false;
   const snapshot=ctx.state();action=kind;
   const data={code:ctx.code,roomId:ctx.roomId,rosterRevision:options.rosterRevision??snapshot.registrationRosterRevision??0,
@@ -368,15 +500,46 @@ function createServer(ctx){
   }catch(e){error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry();
  }
+ async function reviewRoster(refresh=false){
+  if(busy||pending||(!refresh&&difference)||!ctx.current())return false;
+  action='draw';busy=true;phase='checking';error='';result='';ctx.changed();
+  try{
+   const latest=await readPair();
+   if(latest.data.startedAt||latest.data.archiveStatus==='completed')throw Error('bracket-started');
+   if(!confirmedRosterMatches(latest.data,latest.publicData))throw Error('cloud-readback-unconfirmed');
+   difference=rosterDifference(ctx.state(),latest.data);
+   if(difference){previewKey=choiceKey(ctx.state(),latest.data);error='bracket-roster-changed';result='failed';return false;}
+   return true;
+  }catch(e){error=e.message;result='failed';return false;}
+  finally{busy=false;if(ctx.current())ctx.changed();}
+ }
+ async function discard(){
+  // Only a definitive failed-precondition with no pending operation permits
+  // this read-only choice. Do not discard uncertain or rejected writes.
+  if(busy||pending||!difference||!ctx.current())return false;
+  busy=true;ctx.changed();
+  try{
+   const latest=await readPair();
+   if(latest.data.startedAt||latest.data.archiveStatus==='completed')throw Error('bracket-started');
+   if(!confirmedRosterMatches(latest.data,latest.publicData))throw Error('cloud-readback-unconfirmed');
+   const next=rosterDifference(ctx.state(),latest.data);
+   const key=choiceKey(ctx.state(),latest.data);
+   if(key!==previewKey){
+    difference=next;previewKey=key;error='bracket-roster-changed';return false;
+   }
+   ctx.apply(latest.data);difference=null;error='';result='';return true;
+  }catch(e){error=e.message;return false;}
+  finally{busy=false;if(ctx.current())ctx.changed();}
+ }
  return {server:true,begin:options=>submit('draw',options),start:confirmEarlyStart=>submit('start',{confirmEarlyStart}),
-  retry,submit:()=>pending?retry():submit('draw'),blocked:()=>busy||!!pending,
-  status:()=>({action,busy,pending:!!pending,error,result,phase,difference}),async verify(snapshot){
-   if(busy||pending)return false;
+  retry,discard,reviewRoster,refreshRoster:()=>reviewRoster(true),submit:()=>pending?retry():submit('draw'),blocked:()=>busy||!!pending||!!difference,
+  status:()=>({action,busy,pending:!!pending,canDiscard:!busy&&!pending&&!!difference,error,result,phase,difference}),async verify(snapshot){
+   if(busy||pending||difference)return false;
    try{const latest=await readPair();return !busy&&!pending&&!latest.data.startedAt&&latest.data.bracketDraw?.id===snapshot.bracketDraw?.id&&signature(ctx.state())===signature(snapshot)&&signature(latest.data)===signature(snapshot);}
    catch{return false;}
   }};
 }
-const api={signature,rosterDifference,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,rosterDifference,confirmedRosterMatches,createPreviewPool,previewPoolStillCurrent,createLocalDrawPreview,checkPreviewReadback,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 

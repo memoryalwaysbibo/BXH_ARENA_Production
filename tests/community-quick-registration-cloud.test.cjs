@@ -794,3 +794,15 @@ test('callable failure retains only known room-create reasons and clears them on
  h.ctx.window.__BXH_LAST_ROOM_CREATE_REASON='unsupported-mode';h.ctx.fnx.httpsCallable=real;
  assert.equal(await h.api.createRoom(data),'BXH-IDLE01');assert.equal(h.ctx.window.__BXH_LAST_ROOM_CREATE_REASON,null);
 });
+
+test('cloud write diagnostic records a generic rejected phase without participant payload or credentials',async()=>{
+ const h=harness(),data=state();
+ await h.api.createCommunityRoom(data);
+ h.ctx.fx.runTransaction=async()=>{throw Object.assign(Error('private details are not diagnostic data'),{code:'permission-denied'});};
+ const before=h.writes.length;
+ assert.equal(await h.api.pushUpdate('LOCAL',data),false);
+ assert.equal(h.writes.length,before);
+ const d=JSON.parse(JSON.stringify(h.ctx.window.__BXH_LAST_CLOUD_WRITE_DIAGNOSTIC));
+ assert.deepEqual(d,{roomCode:'LOCAL',operation:'state-save',phase:'transaction',startedAt:NOW,outcome:'rejected',errorCode:'permission-denied',finishedAt:NOW});
+ assert(!JSON.stringify(d).includes('private details'));
+});

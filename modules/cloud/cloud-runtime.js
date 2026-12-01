@@ -3597,6 +3597,11 @@
 
     async pushUpdate(code, data, options={}){
       if(!cloudEnabled || !code) return false;
+      const diagnostic={roomCode:String(code).toUpperCase(),operation:options.bracketCommit?'draw':options.registrationSettings?'registration-settings':'state-save',phase:'prepare',startedAt:Date.now()};
+      const noteDiagnostic=(outcome,errorCode=null)=>{
+        if(typeof window==="undefined")return;
+        window.__BXH_LAST_CLOUD_WRITE_DIAGNOSTIC={...diagnostic,outcome,errorCode,finishedAt:Date.now()};
+      };
       const onsiteInputRevision=data?.onsiteWaitlistRuntimeRevision;
       const qrInputRevision=data?.qrCheckinRevision;
       try{
@@ -3713,6 +3718,7 @@ if(testerSession){
         const normalized=String(code).toUpperCase();
         const quickWaiting=community&&m.communityQuickRegistration===true&&!data.startedAt&&computeTournamentPhase(data)==="waiting";
         let syncSummary=community&&m.communityQuickRegistration===true&&options.syncCommunitySummary===true;
+        diagnostic.phase='transaction';
         const bracketReceipt=await fx.runTransaction(dbHandle,async tx=>{
           const ref=fx.doc(dbHandle,"tournaments",normalized),snap=await tx.get(ref);
           if(options.bracketCommit&&!snap.exists())throw new Error('bracket-room-not-found');
@@ -3948,14 +3954,18 @@ if(testerSession){
           }
           tx.set(publicRef,publicPayload,{merge:true});
         });
+        diagnostic.phase='confirmed';
         if(syncSummary){
           try{const summary=await this.syncCommunityRegistrationSummary(normalized);data.communityParticipantCount=summary.communityParticipantCount;}
           catch(e){console.warn("[community participant summary pending]",e);}
         }
         if(typeof window!=="undefined") window.__BXH_LAST_CLOUD_ERROR_CODE = null;
+        noteDiagnostic('accepted');
         return bracketReceipt??true;
       }catch(e){
         if(typeof window!=="undefined") window.__BXH_LAST_CLOUD_ERROR_CODE = (e&&e.code)||(e&&e.message)||"unknown";
+        const rawCode=String(e?.code||'unknown');
+        noteDiagnostic('rejected',/^[a-zA-Z0-9_/-]{1,80}$/.test(rawCode)?rawCode:'unknown');
         console.warn("雲端同步寫入失敗", e);
         if(options.bracketCommit&&['permission-denied','firestore/permission-denied'].includes(e?.code))throw e;
         return false;

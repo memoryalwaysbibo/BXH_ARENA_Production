@@ -6171,7 +6171,7 @@ function isLineInAppBrowser(){
 
 const ADMIN_ONLY_ACTIONS = new Set([
   "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match",
-  "draw-bracket","save-meta","update-players","load-test","quick-add-players","random-test-roster",
+  "draw-bracket","preview-bracket-local","preview-bracket-check","save-meta","update-players","load-test","quick-add-players","random-test-roster",
   "toggle-checkin-btn","delete-player","people-promote-waitlist","people-move-to-waitlist","people-delete-waitlist","set-checkin-required","unlock-roster",
   "clear-data","import-data","export-data","goto-settings",
   "archive-complete","archive-general-insufficient","save-pause","unarchive-current",
@@ -6186,7 +6186,7 @@ const ADMIN_ONLY_ACTIONS = new Set([
 ]);
 const COMPLETED_TOURNAMENT_MUTATION_ACTIONS = new Set([
   "set-registration-draft-name-mode","set-registration-draft-target-group","set-registration-draft-visibility","community-save-settings","save-staff-assignment",
-  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","save-meta","update-players","load-test","quick-add-players","random-test-roster",
+  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","preview-bracket-local","preview-bracket-check","save-meta","update-players","load-test","quick-add-players","random-test-roster",
   "toggle-checkin-btn","delete-player","people-promote-waitlist","people-move-to-waitlist","people-delete-waitlist","set-checkin-required","unlock-roster","clear-data","import-data","archive-general-insufficient",
   "set-registration-enabled","set-waitlist-enabled","set-registration-visibility","toggle-event-cancelled","save-registration-settings","open-registration-publish-preview",
   "reg-add-quick","reg-mark-noshow","reg-promote","reg-cancel","reg-delete","import-roster-from-registrations","toggle-checkin","load-online-roster","close-checkin-early","start-tournament",
@@ -6194,7 +6194,7 @@ const COMPLETED_TOURNAMENT_MUTATION_ACTIONS = new Set([
 ]);
 
 const COMMUNITY_OWNER_ACTIONS = new Set([
-  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","update-players","quick-add-players","random-test-roster",
+  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","preview-bracket-local","preview-bracket-check","update-players","quick-add-players","random-test-roster",
   "toggle-checkin-btn","delete-player","people-move-to-waitlist","archive-complete","save-pause","reg-add-quick","reg-mark-noshow","reg-promote","reg-cancel","reg-delete",
   "load-online-roster","start-tournament","set-match-in-progress","set-match-ready","pause-match-status","resume-match-status","skip-match","claim-skipped-match","court-swap-start","idle-court-claim","open-quick-confirm","goto-settings"
 ]);
@@ -7012,7 +7012,7 @@ async function saveState(options={}){
         showToast(cloudAccessMessage, true);
       }else if(lastCode==="permission-denied"){
         cloudAccessLimited = true;
-        cloudAccessMessage = "此帳號沒有執行這項雲端寫入的權限。";
+        cloudAccessMessage = "雲端拒絕本次寫入（permission-denied）；尚未確認具體拒絕原因。";
         cloudStatus = "connected";
       }else{
         cloudAccessLimited = false; cloudAccessMessage = ""; cloudStatus = "error";
@@ -7023,7 +7023,7 @@ async function saveState(options={}){
       await localSavePromise;
       const code=(e&&e.code)||"";
       if(code==="permission-denied"){
-        cloudAccessLimited=true; cloudAccessMessage="此帳號沒有執行這項雲端寫入的權限。"; cloudStatus="connected";
+        cloudAccessLimited=true; cloudAccessMessage="雲端拒絕本次寫入（permission-denied）；尚未確認具體拒絕原因。"; cloudStatus="connected";
       }else{
         cloudAccessLimited=false; cloudAccessMessage=""; cloudStatus="error"; queueCloudSyncRetry(snapshot.id, snapshot.cloudCode);
       }
@@ -11707,27 +11707,126 @@ function bracketCommitStatusHtml(inRosterOverview=false){
  const diff=s.difference;
  const diffLines=[];
  if(diff&&!s.busy&&!uploaded){
-  for(const [key,label] of [['onlyCloud','雲端新增、本頁未有'],['onlyLocal','本頁有、雲端未有'],['checkin','報到狀態已變更']]){
-   const item=diff[key];if(item?.count)diffLines.push('<li>'+label+' '+item.count+' 人：'+item.names.map(esc).join('、')+(item.count>item.names.length?' 等':'')+'</li>');
+  for(const [scope,group] of [['正取',diff],['備取',diff.waitlist]]){
+   if(!group)continue;
+   for(const [key,label] of [['onlyCloud','雲端有、現場未有'],['onlyLocal','現場有、雲端未有'],['checkin','報到狀態不同']]){
+    const item=group[key];if(!item?.count)continue;
+    const rows=Array.isArray(item.rows)?item.rows:[];
+    const rowHtml=rows.map(row=>'<li>'+esc(row.name)+'（現場 '+esc(row.localPosition??'—')+'／雲端 '+esc(row.cloudPosition??'—')+'）'+(key==='checkin'?'：'+(row.localCheckedIn?'已報到':'未報到')+' → '+(row.cloudCheckedIn?'已報到':'未報到'):'')+'</li>').join('');
+    diffLines.push('<li>'+scope+'｜'+label+' '+item.count+' 人：'+item.names.map(esc).join('、')+(item.count>item.names.length?' 等':'')+(rowHtml?'<details><summary>展開完整差異（含名單順序）</summary><ol>'+rowHtml+'</ol></details>':'')+'</li>');
+   }
+   if(group.identityUncertain)diffLines.push('<li>'+scope+'名單有重複或缺少識別碼，需人工核對。</li>');
   }
   if(diff.revisions?.length)diffLines.push('<li>名單或報到版本已更新：'+diff.revisions.map(x=>esc(x.field)+' '+esc(x.local)+' → '+esc(x.cloud)).join('、')+'</li>');
   if(diff.pairingChanged)diffLines.push('<li>雲端對戰表與本次配對不同。</li>');
  }
- const diffDetail=diffLines.length?'<div class="banner warn" role="alert"><b>雲端資料差異</b><p>本頁 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人；請核對後以雲端名單重新抽籤。原配對不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul></div>':'';
+ const diffDetail=diffLines.length?'<div class="banner warn" role="alert"><b>現場與雲端資料差異</b><p>正取：現場 '+esc(diff.localCount)+' 人，雲端 '+esc(diff.cloudCount)+' 人'+(diff.waitlist?'；備取：現場 '+esc(diff.waitlist.localCount)+' 人，雲端 '+esc(diff.waitlist.cloudCount)+' 人':'')+'。請核對名單差異；若要保留現場，請先以原有名單管理功能核對及完成已授權異動，再按重新核對名單；不會自行覆蓋雲端。</p><ul>'+diffLines.join('')+'</ul></div>':'';
  const detail=accessDenied?accessMessage+(s.pending?(s.action==='start'?' 本次開賽操作已保留；重試會沿用同一筆操作。':' 本次抽籤操作已保留；重試不會重新產生新的配對操作。'):''):c.server?(uploaded?(s.action==='start'?'已讀回正式開賽狀態。':'已核對公私對戰表。'):s.pending?'重試會沿用同一筆操作，並重新核對雲端結果。':'請依下列原因核對名單或對戰表，再重新操作。'):message;
  return rosterUpdate+'<section class="panel" role="status" aria-live="polite" aria-busy="'+s.busy+'"><b>'+title+'</b>'+(s.busy?'<p><progress aria-label="資料上傳中" style="width:100%;max-width:320px"></progress></p>':'')+'<p>'+detail+'</p>'+
  failureDetail+diffDetail+
- (s.pending&&(appPhase==='app'||appPhase==='community-room')?'<button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="confirmed">停止等待，返回管理</button>':'')+
+ (diff&&!s.pending&&!s.busy&&c.refreshRoster?'<button class="btn btn-ghost" data-action="bracket-roster-refresh">重新核對名單</button>':'')+
+ ((s.pending||diff)&&(appPhase==='app'||appPhase==='community-room')?'<button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="confirmed">'+(diff?'保留現場，返回名單核對':'停止等待，返回管理')+'</button>':'')+
  (s.pending?'<button class="btn btn-primary" data-action="bracket-commit-submit" '+(s.busy?'disabled':'')+'>'+(s.action==='start'?(s.busy?'確認開賽中…':'重試確認開賽'):(s.busy?(cloud?'上傳中…':'儲存中…'):(cloud?'重試上傳':'重試儲存')))+'</button>':'')+
- (cloud&&s.canDiscard?'<button class="btn btn-ghost" data-action="bracket-commit-discard">'+(diffLines.length?'載入雲端名單並解除等待':'取消上傳')+'</button>':'')+
+ (cloud&&s.canDiscard?'<button class="btn btn-ghost" data-action="bracket-commit-discard">'+(diffLines.length?'維持雲端資料':'取消上傳')+'</button>':'')+
  (s.pending&&!s.busy&&s.result==='failed'&&canOfferAdminOperationalOverride()&&!adminOperationalOverrideBusy?'<button class="btn btn-danger" data-action="admin-force-reconfirm">管理員強制提交原配對</button>':'')+'</section>';
+}
+// A version choice is a read-only reconciliation through the existing controller.
+// Re-read on confirmation rather than treating the displayed preview as authority.
+function formatRosterDecisionSummary(diff){
+ const lines=["正取：現場 "+diff.localCount+" 人／雲端 "+diff.cloudCount+" 人"];
+ for(const [scope,group] of [["正取",diff],["備取",diff.waitlist]]){
+  if(!group)continue;
+  if(scope==="備取")lines.push("備取：現場 "+group.localCount+" 人／雲端 "+group.cloudCount+" 人");
+  for(const [key,label] of [["onlyCloud","僅雲端"],["onlyLocal","僅現場"],["checkin","報到不同"]]){
+   const item=group[key];if(!item?.count)continue;
+   lines.push(scope+"｜"+label+" "+item.count+" 人："+(item.rows||[]).map(row=>row.name+"（現場 "+(row.localPosition??"—")+"／雲端 "+(row.cloudPosition??"—")+"）").join("、"));
+  }
+  if(group.identityUncertain)lines.push(scope+"：識別碼有重複或缺漏，需人工核對。");
+ }
+ if(diff.revisions?.length)lines.push("名單或報到版本已更新。");
+ if(diff.pairingChanged)lines.push("對戰表版本不同。");
+ return lines.join("\n");
+}
+// A diagnostic note is local to this account/room/session; it is not a
+// server receipt, authorization grant, or permission to replace a roster.
+function keepRosterDecisionNote(context,diff,choice,reason){
+ if(!context.actor)return;
+ try{
+  const key="bxh-roster-decision-note:"+JSON.stringify([context.actor,context.code,context.roomId]);
+  window.sessionStorage.setItem(key,JSON.stringify({choice,reason,at:Date.now(),roomId:context.roomId,code:context.code,actor:context.actor,
+   counts:{local:diff.localCount,cloud:diff.cloudCount,localWaitlist:diff.waitlist?.localCount??0,cloudWaitlist:diff.waitlist?.cloudCount??0},
+   revisions:diff.revisions||[],status:"local-note-only"}));
+ }catch(e){}
+}
+function confirmBracketCloudRosterChoice(){
+ const controller=bracketCommitController(),status=controller?.status();
+ if(!controller?.discard||!status?.canDiscard)return;
+ if(!status.difference||status.busy){void controller.discard();return;}
+ const roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
+ const diff=status.difference;
+ openModal({type:"generic",title:"維持雲端資料？",message:formatRosterDecisionSummary(diff)+"。\n\n確認後重新讀取最新雲端名單，並解除本次未確認的配對等待；若名單再次變更，需重新確認。不會提交現場名單或改寫雲端資料。",cancelLabel:"返回核對",confirmLabel:"確認維持雲端",rosterDecisionNote:true,onConfirm:()=>{
+  if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||bracketCommitController()!==controller||controller.status().busy||!controller.status().canDiscard||JSON.stringify(controller.status().difference)!==JSON.stringify(diff))return;
+  const reason=typeof document==="undefined"?"":String(document.getElementById("roster-decision-reason")?.value||"").trim().slice(0,200);
+  keepRosterDecisionNote({roomId,code,actor},diff,"cloud",reason);
+  return controller.discard();
+ }});
+}
+function confirmBracketOnsiteRosterReview(){
+ const controller=bracketCommitController(),status=controller?.status();
+ if(!status?.difference||status.busy)return;
+ const roomId=state.id,code=state.cloudCode,actor=currentAuthUid(),diff=status.difference;
+ openModal({type:"generic",title:"保留現場名單，返回核對？",message:formatRosterDecisionSummary(diff)+"\n\n保留現場資料與本次裁決備註。請使用現有名單管理功能完成合法異動，再重新核對；此選擇不會直接同步或開賽。",cancelLabel:"返回",confirmLabel:"保留現場，返回核對",rosterDecisionNote:true,onConfirm:()=>{
+  if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||bracketCommitController()!==controller||controller.status().busy||JSON.stringify(controller.status().difference)!==JSON.stringify(diff))return;
+  const reason=typeof document==="undefined"?"":String(document.getElementById("roster-decision-reason")?.value||"").trim().slice(0,200);
+  keepRosterDecisionNote({roomId,code,actor},diff,"onsite-review",reason);
+  if(appPhase==="community-room")communityRoomActiveTab="people";else activeTab="people";
+  peopleRosterSection="confirmed";render();
+ }});
+}
+let compactDrawPreviewContext=null;
+function openCompactDrawPreview(){
+ const api=window.BXHBracketCommit;
+ if(!api?.createLocalDrawPreview||!canOperateCurrentTournament()||state.startedAt||state.archiveStatus==='completed'||
+    state.systemClosure&&!state.systemClosure.restoredAt||state.meta?.battleMode==='team'||(state.meta?.formatType||'single')!=='single'||
+    bracketCommitBlocked()||!entryRosterValid()||window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid))return;
+ const roomId=state.id,code=state.cloudCode,actor=currentAuthUid(),revision=Number(state.registrationRosterRevision||0);
+ const key=JSON.stringify([roomId,code,actor]);
+ try{
+  const previous=compactDrawPreviewContext?.key===key?compactDrawPreviewContext.pool.players:[];
+  const pool=api.createPreviewPool(eligiblePlayers(),revision,previous);
+  const preview=api.createLocalDrawPreview(pool,shuffle,seedOrder,nextPow2);
+  compactDrawPreviewContext={key,pool,preview};
+  const columns=preview.rounds.map((round,i)=>'<section style="flex:0 0 180px;min-width:180px;display:flex;flex-direction:column"><b>'+(i===preview.rounds.length-1?'決賽':'第 '+(i+1)+' 輪')+'</b><div style="flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:8px">'+round.map(pair=>'<div class="panel" style="padding:8px;margin:0"><small>第 '+esc(pair.position)+' 場</small><div>'+esc(pair.a?.label||'輪空')+' ／ '+esc(pair.b?.label||'輪空')+'</div></div>').join('')+'</div></section>').join('');
+  const message='<p>有效參賽 '+esc(pool.players.length)+' 人｜'+esc(preview.size)+' 人樹狀圖</p><div role="region" aria-label="本機對戰樹預覽" tabindex="0" style="display:flex;gap:12px;overflow:auto;max-height:55vh;padding:4px">'+columns+'</div><p class="hint">此為未儲存的完整單淘汰預覽，不會寫入雲端、派發裁判台或正式開賽。現行正式抽籤尚未採用此預覽。</p>'+(code?'<button type="button" class="btn btn-ghost" data-action="preview-bracket-check">核對最新雲端抽籤池</button>':'');
+  openModal({type:'generic',title:'本機抽籤預覽（未儲存）',message,messageIsHtml:true,cancelLabel:'關閉預覽',confirmLabel:'再次預覽',onConfirm:()=>{
+   if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor)return;
+   if(!api.previewPoolStillCurrent(pool,eligiblePlayers(),Number(state.registrationRosterRevision||0)))showToast('名單已變動，請重新核對最新抽籤池',true);
+   return openCompactDrawPreview();
+  }});
+ }catch(e){showToast(e.message==='insufficient-preview-players'?'有效選手不足兩人':'抽籤池無法確認，請核對選手識別資料',true);}
+}
+async function checkCompactDrawPreview(){
+ const context=compactDrawPreviewContext,api=window.BXHBracketCommit;
+ const current=()=>context===compactDrawPreviewContext&&context?.key===JSON.stringify([state.id,state.cloudCode,currentAuthUid()])&&canOperateCurrentTournament()&&!state.startedAt&&state.archiveStatus!=='completed'&&!bracketCommitBlocked();
+ if(!context||!api?.checkPreviewReadback||!state.cloudCode||!current()||context.checking)return;
+ if(!window.cloudSync?.readBracketFromServer){showToast('無法核對雲端抽籤池',true);return;}
+ context.checking=true;
+ try{
+  const latest=await window.cloudSync.readBracketFromServer(state.cloudCode);
+  if(!current())return;
+  const result=api.checkPreviewReadback(context.pool,state,latest);
+  showToast(result==='matched'?'預覽名單與最新雲端一致（尚未正式儲存或開賽）':result==='preview-roster-changed'?'現場與雲端名單不同，請返回名單管理核對':'雲端資料未能確認，預覽仍未正式儲存',result!=='matched');
+ }catch(e){if(current())showToast('雲端資料未能確認，預覽仍未正式儲存',true);}
+ finally{context.checking=false;}
 }
 function bracketDrawButtonHtml(){
  if(bracketCommitController()?.status().pending)return '';
  const rosterSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
  const rosterSaving=rosterSave&&rosterSave.roomId===state.id&&rosterSave.roomCode===state.cloudCode&&(rosterSave.status==='saving'||(rosterSave.status==='failed'&&rosterSave.players===state.players));
  const groupDrawRequired=window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)===true;
- return (groupDrawRequired?'':adminOverrideButtonsHtml())+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(rosterSaving||groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
+ const previewAvailable=window.BXHBracketCommit?.createLocalDrawPreview&&!rosterSaving&&!groupDrawRequired&&!state.startedAt&&!bracketCommitBlocked()&&state.meta?.battleMode!=='team'&&(state.meta?.formatType||'single')==='single'&&entryRosterValid();
+ const previewButton=previewAvailable?'<button class="btn btn-ghost" data-action="preview-bracket-local">本機抽籤預覽</button>':'';
+ return previewButton+(groupDrawRequired?'':adminOverrideButtonsHtml())+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(rosterSaving||groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
 }
 async function verifyBracketBeforeStart(){
  const c=bracketCommitController();if(!c)return true;
@@ -14001,15 +14100,16 @@ async function peopleRecoverPromotion(context,name,error){
       cancelLabel:"稍後處理",confirmLabel:"重新核對雲端",onConfirm:()=>peopleRecoverPromotion(context,name,error)});
     return;
   }
-  openModal({type:"generic",title:"雲端名單已有更新",message:comparison+"\n\n先同步最新資料，再確認是否重新操作。",
+  const denial=['permission-denied','unauthenticated'].includes(String(error?.code||'').split('/').pop());
+  openModal({type:"generic",title:denial?"雲端未接受名單異動":"現場與雲端資料不一致",message:comparison+(denial?"\n\n本次操作未通過雲端權限核對，不能以資料版本選擇取代權限。可先同步最新雲端名單。":"\n\n先核對最新雲端資料，再決定是否採用現場的原操作。"),
     cancelLabel:"保留操作，返回",confirmLabel:"同步雲端資料",
     onConfirm:async()=>{
       if(!current())return;
       await peopleApplyCloudRosterResult(latest,"已同步雲端名單");
-      if(!current()||!latest.retryable)return;
-      openModal({type:"generic",title:"重新確認升正取",
-        message:"「"+name+"」目前仍是備取。是否依最新資料重新送出？系統會重新檢查權限、名額與賽事狀態。",
-        cancelLabel:"維持雲端資料",confirmLabel:"依最新資料重新操作",
+      if(!current()||!latest.retryable||denial)return;
+      openModal({type:"generic",title:"請選擇名單處理方式",
+        message:"「"+name+"」目前仍是備取。維持雲端：保留目前名單，不再送出。使用現場：依最新資料重新申請本次升正取；系統仍會檢查權限、名額與賽事狀態，並不覆蓋其他選手。",
+        cancelLabel:"維持雲端資料",confirmLabel:"使用現場（重新送出原操作）",
         onConfirm:()=>{
           if(!current())return;
           if(String(error?.code||"")==="operation-outdated")window.BXHRosterRecovery?.finish(context,context.operationId);
@@ -14352,7 +14452,7 @@ function renderPeopleManagement(){
   const testRosterSaving=testRosterSaveCurrent&&testRosterSave.status==='saving';
   const testRosterStatusHtml=!testRosterSaveCurrent?'':testRosterSaving
     ?`<div class="banner warn" role="status" aria-live="polite">${testRosterSave.roomCode?'雲端儲存中…':'本機儲存中…'}｜測試名單 ${testRosterSave.count} 人，請稍候。</div>`
-    :testRosterSave.status==='failed'?`<div class="banner warn" role="alert">測試名單儲存未確認（${esc(testRosterSave.error)}）。請重新整理或再次建立測試名單。</div>`
+    :testRosterSave.status==='failed'?`<div class="banner warn" role="alert">測試名單儲存未確認（${esc(testRosterSave.error)}）。${testRosterSave.diagnostic?`診斷：${esc(testRosterSave.diagnostic.phase)}／${esc(new Date(testRosterSave.diagnostic.at).toLocaleString())}。`:""}請重新整理或再次建立測試名單。</div>`
     :`<p class="hint" role="status">${testRosterSave.roomCode?'雲端儲存完成':'本機儲存完成'}：測試名單 ${testRosterSave.count} 人。</p>`;
   const toolsPanel=`
     ${online||isCommunityQuickRegistration(state)?`<div class="panel"><div class="panel-title">線上名單同步</div><p class="hint">線上報名會自動更新正取與備取名單，並保留已完成的報到狀態；下方按鈕可手動重試。</p><div class="btn-row"><button class="btn btn-primary" data-action="load-online-roster" aria-busy="${peopleRosterBusy?'true':'false'}" ${!state.cloudCode||state.startedAt||peopleRosterBusy?'disabled':''}>${peopleRosterBusy?'名單處理中…':'同步最新正取名單'}</button><button class="btn btn-ghost" data-action="load-admin-registrations" ${!state.cloudCode?'disabled':''}>同步正備取資料</button></div>${peopleRosterSyncStatusHtml()}</div>`:''}
@@ -19949,6 +20049,7 @@ function renderModal(){
   if(mm.type==="player-password-change"&&!isCurrentPlayerPasswordModal(mm)){pendingModal=null;return "";}
   let body = mm.messageIsHtml ? `<div class="modal-rich-content">${mm.message||""}</div>` : `<p>${esc(mm.message).replace(/\n/g,"<br>")}</p>`;
   if(mm.showNewTournamentRegistrationVersion===true)body+=renderNewTournamentRegistrationVersion();
+  if(mm.rosterDecisionNote)body+='<div class="field"><label for="roster-decision-reason">裁決備註（選填）</label><textarea id="roster-decision-reason" maxlength="200" rows="2" placeholder="例如：依現場核對結果處理"></textarea><p class="hint">僅保留在本次瀏覽器工作階段，非正式後端稽核紀錄，不代表儲存或開賽成功。</p></div>';
   mm.confirmDisabled = false;
   if(mm.type==="ladder-adjust")body=renderLadderAdjustmentBody(mm);
   if(mm.type==='court-force-exit'){
@@ -20939,7 +21040,7 @@ function topbarCloudIndicatorDescriptor(){
     || adminRegistrationsLoading
     || cloudTestBusy;
   if(!configured) return { key:"local", en:"OFFLINE", label:"離線模式" };
-  if(cloudAccessLimited) return { key:"limited", en:"ACCESS LIMITED", label:"帳號權限受限" };
+  if(cloudAccessLimited) return { key:"limited", en:"ACCESS LIMITED", label:"雲端操作受限" };
   if(cloudStatus==="error") return { key:"error", en:"LINK ERROR", label:"雲端連線異常" };
   if(busy) return { key:"connecting", en:"CONNECTING", label:"正在連線" };
   if(cloudAvailable() || cloudStatus==="connected") return { key:"connected", en:"LIVE SYNC", label:"雲端同步正常" };
@@ -20997,7 +21098,7 @@ function cloudStatusBarHtml(){
 
   if(state.cloudCode){
     const dotClass = cloudAccessLimited ? "yellow" : (cloudStatus==="connected" ? "green" : (cloudStatus==="connecting" ? "yellow" : (cloudStatus==="error" ? "red" : "gray")));
-    const label = cloudAccessLimited ? "⚠ 帳號權限受限" : (cloudStatus==="connected" ? "☁ 雲端已同步" : (cloudStatus==="connecting" ? "☁ 同步中…" : (cloudStatus==="error" ? "⚠ 雲端連線異常" : "☁ 僅本機")));
+    const label = cloudAccessLimited ? "⚠ 雲端操作受限" : (cloudStatus==="connected" ? "☁ 雲端已同步" : (cloudStatus==="connecting" ? "☁ 同步中…" : (cloudStatus==="error" ? "⚠ 雲端連線異常" : "☁ 僅本機")));
     let actionBtns = "";
     if(hasAdminAccess()){
       if(cloudStatus!=="connected"){ actionBtns += `<button class="btn btn-ghost" data-action="cloud-retry-connect">重試連線</button>`; }
@@ -21008,7 +21109,7 @@ function cloudStatusBarHtml(){
     }
     return `<div class="cloud-status-bar">
       <span class="cloud-dot-v2 ${dotClass}"></span>
-      <span>${label}</span>
+      <span title="${cloudAccessLimited?esc(cloudAccessMessage||"本次雲端操作未通過確認"):""}">${label}</span>
       <span class="cloud-code-chip">${state.cloudCode ? `代碼 ${esc(state.cloudCode)}` : "草稿賽事｜尚未發布"}</span>
       ${testBtn}
       ${actionBtns}
@@ -21024,7 +21125,7 @@ function cloudStatusBarHtml(){
     } else if(cloudStatus==="connecting"){
       label = "☁ 建立雲端賽事中…"; dotClass = "yellow";
     } else if(cloudAccessLimited){
-      label = "⚠ 帳號權限受限｜雲端仍已連線"; dotClass = "yellow";
+      label = "⚠ 雲端操作受限｜雲端仍已連線"; dotClass = "yellow";
     } else if(cloudStatus==="error"){
       label = "⚠ 雲端連線失敗，暫時使用本機模式"; dotClass = "red";
       actionBtns += `<button class="btn btn-ghost" data-action="cloud-retry-connect">重試連線</button>`;
@@ -21103,7 +21204,7 @@ function adminManagementContextHtml(){
   const configured=(typeof window!=="undefined"&&window.cloudSync&&window.cloudSync.isConfigured&&window.cloudSync.isConfigured());
   let cloudAlert="";
   if(cloudAccessLimited){
-    cloudAlert=`<span class="admin-context-cloud-alert warn"><span class="cloud-dot-v2 yellow"></span>帳號權限受限</span>`;
+    cloudAlert=`<span class="admin-context-cloud-alert warn" title="${esc(cloudAccessMessage||"本次雲端操作未通過確認")}"><span class="cloud-dot-v2 yellow"></span>雲端操作受限</span>`;
   }else if(cloudStatus==="error"){
     cloudAlert=`<span class="admin-context-cloud-alert"><span class="cloud-dot-v2 red"></span>雲端連線異常</span><button class="btn btn-ghost btn-sm" data-action="cloud-retry-connect">重試連線</button>`;
   }else if(!configured){
@@ -22717,14 +22818,24 @@ function handleAction(action, target){
     showToast('候補抽選尚未完成，房間設定暫停儲存與發布；請至「人員管理 → 備取／現場抽籤」完成抽選後再操作。',true);return;
   }
   if(action==='bracket-commit-manage'){
-    if((appPhase!=='app'&&appPhase!=='community-room')||!bracketCommitController()?.status().pending)return;
+    const status=bracketCommitController()?.status();
+    if((appPhase!=='app'&&appPhase!=='community-room')||(!status?.pending&&!status?.difference))return;
+    if(status.difference&&!status.busy&&target.getAttribute('data-section')!=='bracket'){confirmBracketOnsiteRosterReview();return;}
     if(appPhase==='community-room')communityRoomActiveTab='people';else activeTab='people';
     peopleRosterSection=target.getAttribute('data-section')==='bracket'?'bracket':'confirmed';
     render();return;
   }
   if(action==='bracket-commit-submit'){void bracketCommitController()?.submit();return;}
   if(action==='bracket-commit-retry'){void bracketCommitController()?.retry();return;}
-  if(action==='bracket-commit-discard'){void bracketCommitController()?.discard?.();return;}
+  if(action==='bracket-commit-discard'){confirmBracketCloudRosterChoice();return;}
+  if(action==='bracket-roster-refresh'){
+    const controller=bracketCommitController(),status=controller?.status();
+    if(!status?.difference||status.pending||status.busy||!controller.refreshRoster)return;
+    const roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
+    void controller.refreshRoster().then(ok=>{
+      if(ok&&state.id===roomId&&state.cloudCode===code&&currentAuthUid()===actor&&controller===bracketCommitController())showToast('現場與雲端名單已一致，請重新抽籤');
+    });return;
+  }
   if(['draw-bracket','reset-bracket','start-tournament','admin-force-draw','admin-force-start'].includes(action)&&typeof adminRosterBusyOrPending==='function'&&adminRosterBusyOrPending()){showToast('請先核實上一筆名單覆核，再操作對戰表',true);return;}
   if(['draw-bracket','reset-bracket','start-tournament'].includes(action)&&window.BXHBracketCommit&&bracketCommitBlocked()){showToast('對戰表尚未上傳成功，請先重試上傳',true);return;}
   if(peopleOnsiteWaitlistManaged()){
@@ -26101,7 +26212,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     state.testDataDismissed=true;
     state.meta.checkinClosedEarly=false;
     state.meta.checkinClosedAt=null;
-    const progress={roomId:state.id,roomCode:state.cloudCode,count:requested,players:state.players,status:'saving'};
+    const progress={roomId:state.id,roomCode:state.cloudCode,count:requested,players:state.players,status:'saving',startedAt:Date.now()};
     const expectsCloud=!!state.cloudCode;
     const cloudReady=!expectsCloud||(cloudAvailable()&&currentRole!=="guest");
     window.__BXH_TEST_ROSTER_SAVE_STATUS=progress;
@@ -26113,6 +26224,11 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
         const ok=await saveState({requireCloudAck:expectsCloud});
         progress.status=ok===true&&cloudReady?'saved':'failed';
         if(progress.status==='failed')progress.error=!cloudReady?'cloud-unavailable':String(window.__BXH_LAST_CLOUD_ERROR_CODE||'save-unconfirmed').slice(0,80);
+        if(progress.status==='failed'){
+          const diagnostic=window.__BXH_LAST_CLOUD_WRITE_DIAGNOSTIC;
+          if(diagnostic?.roomCode===progress.roomCode&&diagnostic.outcome==='rejected'&&diagnostic.startedAt>=progress.startedAt)
+            progress.diagnostic={phase:diagnostic.phase,at:diagnostic.finishedAt};
+        }
       }catch(e){progress.status='failed';progress.error=String(e?.code||'save-unconfirmed').slice(0,80);}
       if(!current())return;
       render();
@@ -27345,6 +27461,8 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     });
     return;
   }
+  if(action==="preview-bracket-local"){openCompactDrawPreview();return;}
+  if(action==="preview-bracket-check"){void checkCompactDrawPreview();return;}
   if(action==="draw-bracket"){
     const rosterSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
     if(rosterSave&&rosterSave.roomId===state.id&&rosterSave.roomCode===state.cloudCode&&(rosterSave.status==='saving'||(rosterSave.status==='failed'&&rosterSave.players===state.players))){showToast(rosterSave.status==='saving'?'測試名單仍在儲存中，請稍候':'測試名單儲存未確認，請先重新整理或再次建立',true);return;}
@@ -27375,6 +27493,9 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     };
     const syncThenDraw=async()=>{
       if(lifecycle?.server&&lifecycle!==bracketCommitController())return;
+      // Compare the current onsite roster before the normal sync can replace it.
+      if(lifecycle?.reviewRoster&&!(await lifecycle.reviewRoster()))return;
+      if(lifecycle?.reviewRoster&&lifecycle!==bracketCommitController())return;
       const rosterSyncStartedAt=Date.now();
       let rosterSynced=false;
       try{

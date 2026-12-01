@@ -43,7 +43,7 @@ test('offline read preserves the intent and offers recheck or return, then reuse
 test('conflict requires cloud sync and explicit retry, resending intent only',async()=>{
  let n=0;const h=harness({mutate:async()=>{if(++n===1)throw Object.assign(Error('changed'),{code:'registration-state-conflict'});return remote();},read:async()=>remote({status:'waitlist',achieved:false,retryable:true})});
  await h.s.peoplePromoteOnline('candidate','Synthetic');assert.equal(h.calls.length,1);assert.equal(h.modals[0].confirmLabel,'同步雲端資料');
- await h.modals[0].onConfirm();assert.equal(h.calls.length,1);assert.equal(h.modals[1].cancelLabel,'維持雲端資料');
+ await h.modals[0].onConfirm();assert.equal(h.calls.length,1);assert.equal(h.modals[1].cancelLabel,'維持雲端資料');assert.equal(h.modals[1].confirmLabel,'使用現場（重新送出原操作）');assert.match(h.modals[1].message,/不覆蓋其他選手/);
  await h.modals[1].onConfirm();assert.equal(h.calls.length,2);assert.equal(h.calls[0][3].operationId,h.calls[1][3].operationId);assert.deepEqual(Object.keys(h.calls[1][3]).sort(),['expandBy','operationId']);
 });
 test('cloud cancellation is retained with no retry or overwrite option',async()=>{
@@ -71,3 +71,14 @@ function readHarness({status='confirmed',mismatch=false}={}){
 }
 test('consistent readback identifies completed promotion without writing anything',async()=>{const s=readHarness(),r=await s.api.readRegistrationRosterRecovery('BXH-TEST','candidate');assert.equal(r.achieved,true);assert.equal(r.retryable,false);});
 test('divergent mirrors cannot be treated as a completed promotion',async()=>{const s=readHarness({mismatch:true}),r=await s.api.readRegistrationRosterRecovery('BXH-TEST','candidate');assert.equal(r.achieved,false);assert.equal(r.countsAgree,false);});
+
+test('definitive permission denial offers only cloud reconciliation, not local replay',async()=>{
+ const h=harness({mutate:async()=>{throw Object.assign(Error('denied'),{code:'functions/permission-denied'});},read:async()=>remote({status:'waitlist',achieved:false,retryable:true})});
+ await h.s.peoplePromoteOnline('candidate','Synthetic');assert.match(h.modals[0].message,/不能以資料版本選擇取代權限/);
+ await h.modals[0].onConfirm();assert.equal(h.applied.length,1);assert.equal(h.modals.length,1);assert.equal(h.calls.length,1);
+});
+test('cloud choice does not replay the pending promotion',async()=>{
+ const h=harness({mutate:async()=>{throw lost();},read:async()=>remote({status:'waitlist',achieved:false,retryable:true})});
+ await h.s.peoplePromoteOnline('candidate','Synthetic');await h.modals[0].onConfirm();
+ assert.equal(h.modals[1].cancelLabel,'維持雲端資料');assert.equal(h.calls.length,1);assert.equal(h.applied.length,1);
+});
