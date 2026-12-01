@@ -74,3 +74,10 @@ test('V3 confirmation retains backend-owned registration status and roster revis
  assert.equal(confirmed({...v3,publicData:{...v3.publicData,registrationRosterRevision:6}},request),false);
  assert.equal(confirmed({...v3,receipt:success.receipt},request),false);
 });
+
+test('QR-managed success requires the same advanced revision in both authoritative snapshots',()=>{
+ const qr={...success,receipt:{...success.receipt,qrCheckinRevision:5},privateData:{...success.privateData,qrCheckinManaged:true,qrCheckinRevision:5},publicData:{...success.publicData,qrCheckinManaged:true,qrCheckinRevision:5}};
+ assert.equal(confirmed(qr,request),true);
+ assert.equal(confirmed({...qr,publicData:{...qr.publicData,qrCheckinRevision:4}},request),false);
+ assert.equal(confirmed({...qr,receipt:success.receipt},request),false);
+});

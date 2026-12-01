@@ -35,6 +35,7 @@ function confirmed(readback,request){
  const {receipt,privateData,publicData}=readback||{};
  return readback?.ok===true&&receipt?.ok===true&&receipt.operationId===request.operationId&&
    receipt.roomId===request.roomId&&receipt.code===request.code&&receipt.oldDrawId===request.drawId&&
+   (receipt.qrCheckinRevision!=null?Number.isSafeInteger(receipt.qrCheckinRevision)&&receipt.qrCheckinRevision>0&&privateData?.qrCheckinManaged===true&&publicData?.qrCheckinManaged===true&&privateData.qrCheckinRevision===receipt.qrCheckinRevision&&publicData.qrCheckinRevision===receipt.qrCheckinRevision:privateData?.qrCheckinManaged!==true)&&
    (receipt.registrationVersion===3?(privateData?.registrationFlowVersion===3&&privateData.meta?.registrationFlowVersion===3&&publicData?.registrationFlowVersion===3&&publicData.meta?.registrationFlowVersion===3&&Number.isSafeInteger(privateData.registrationRosterRevision)&&privateData.registrationRosterRevision>=0&&privateData.registrationRosterRevision===publicData.registrationRosterRevision):privateData?.registrationFlowVersion!==3)&&
    (request.mode==='remake'?receipt.mode==='remake'&&receipt.confirmationDigest===request.confirmationDigest&&privateData?.bracketDraw?.remade===true:receipt.mode!=='remake')&&
    typeof receipt.drawId==='string'&&receipt.drawId.length>0&&receipt.drawId!==request.drawId&&Number.isSafeInteger(receipt.drawRevision)&&receipt.drawRevision>0&&
