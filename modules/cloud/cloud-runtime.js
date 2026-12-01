@@ -3551,7 +3551,7 @@
 
     async adminRecoverOnsiteWaitlist(payload){
       try { return await callEngagementFunction('adminRecoverOnsiteWaitlist',payload,60000); }
-      catch (e) { logTournamentOperationFailure('waitlist-recovery',payload?.code,e); throw e; }
+      catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure('waitlist-recovery',payload?.code,e); throw e; }
     },
     async readAdminOnsiteRecoveryFromServer(code){
       if(!cloudEnabled||!fx.getDocFromServer)return {ok:false};
@@ -3570,7 +3570,7 @@
 
     async adminOverrideRoster(payload){
       try { return await callEngagementFunction('adminOverrideRoster',payload,60000); }
-      catch (e) { logTournamentOperationFailure('roster-save',payload?.code,e); throw e; }
+      catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure('roster-save',payload?.code,e); throw e; }
     },
     async readAdminRosterFromServer(payload){
       if(!cloudEnabled||!fx.getDocFromServer)return {ok:false};
@@ -3590,13 +3590,13 @@
     },
     async adminOverrideCheckin(payload){
       try { return await callEngagementFunction('adminOverrideCheckin',payload,30000); }
-      catch (e) { logTournamentOperationFailure('checkin-save',payload?.code,e); throw e; }
+      catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure('checkin-save',payload?.code,e); throw e; }
     },
 
     async commitRegistrationLifecycle(kind,payload){
       if(!['draw','start'].includes(kind)||!window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(payload?.code))throw Error('registration-queue-disabled');
       try { return await callEngagementFunction(kind==='draw'?'registrationDrawV2':'registrationStartV2',payload,30000); }
-      catch (e) { logTournamentOperationFailure(kind,payload?.code,e); throw e; }
+      catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure(kind,payload?.code,e); throw e; }
     },
 
     async readBracketFromServer(code){
@@ -3976,7 +3976,7 @@ if(testerSession){
         return bracketReceipt??true;
       }catch(e){
         if(typeof window!=="undefined") window.__BXH_LAST_CLOUD_ERROR_CODE = (e&&e.code)||(e&&e.message)||"unknown";
-        logTournamentOperationFailure(options.bracketCommit ? 'draw' : 'tournament-sync',code,e);
+        if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure(options.bracketCommit ? 'draw' : 'tournament-sync',code,e);
         if(options.bracketCommit&&['permission-denied','firestore/permission-denied'].includes(e?.code))throw e;
         return false;
       }

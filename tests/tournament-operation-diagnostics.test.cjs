@@ -38,3 +38,13 @@ test('successful mock call stays silent and retains result',async()=>{
   vm.runInContext(helper+'\n globalThis.api={'+method+'};',ctx);
   assert.equal(await ctx.api.adminOverrideRoster({code:'BXH-ABC234'}),receipt); assert.equal(logs.length,0);
 });
+
+test('isolated callable preserves original errors when diagnostics are unavailable',async()=>{
+  const error=Object.assign(Error('synthetic'),{code:'internal'});
+  for(const name of ['adminRecoverOnsiteWaitlist','adminOverrideRoster','adminOverrideCheckin']){
+    const method=src.match(new RegExp('async '+name+'\\(payload\\)\\{[\\s\\S]*?\\n    \\},'))[0].slice(0,-1);
+    const context=vm.createContext({callEngagementFunction:async()=>{throw error}});
+    vm.runInContext('globalThis.api={'+method+'};',context);
+    await assert.rejects(context.api[name]({code:'BXH-ABC234'}),e=>e===error);
+  }
+});
