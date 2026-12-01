@@ -42,7 +42,7 @@ function context(extra = {}) {
   }
   Object.assign(ctx, ctx.window.BXHDomainUtils, ctx.window.BXHRegistrationUtils, ctx.window.BXHInputUtils);
   for (const name of [
-    'onsiteRegistrationSettingsLocked','managedRegistrationSettingsChanged','managedRegistrationSettingsNotice','reportManagedRegistrationSettings',
+    'settingsCloudFeedback','beginSettingsCloudFeedback','finishSettingsCloudFeedback','settingsCloudFeedbackHtml','onsiteRegistrationSettingsLocked','managedRegistrationSettingsChanged','managedRegistrationSettingsNotice','reportManagedRegistrationSettings',
     'computeRegistrationStatus', 'getEffectiveRegistrationStatus', 'lobbyRegistrationStateKnown', 'lobbyEventStartMs',
     'lobbyMyRegistration', 'lobbySummary', 'lobbyNewestFirst', 'lobbyLists',
     'lobbyRegistrationButtons', 'publicEventLifecycleStatus',
@@ -1460,7 +1460,7 @@ test('confirming publication applies the reviewed deadline after a same-room lis
     meta: { registrationCloseAt: NOW, assignedStaffUids: ['initial'] } };
   let modal, published;
   const ctx = context({
-    state: original, currentAuthUid: () => 'host', isTester: () => false, isStaffTier: () => false,
+    state: original, settingsFormDraftDirty:false,registrationFormDraftDirty:false,currentAuthUid: () => 'host', isTester: () => false, isStaffTier: () => false,
     aiCreateReviewGate: () => true, ensureSettingsFormDraft() {}, ensureRegistrationFormDraft() {},
     syncSettingsDraftFromDom() {}, syncRegistrationDraftFromDom() {},
     resetSettingsFormDraft() {}, resetRegistrationFormDraft() {},

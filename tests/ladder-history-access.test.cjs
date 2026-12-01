@@ -20,6 +20,7 @@ function context(read){
   });
   vm.runInContext('function isAdminTierOrAbove(){return !!(userProfile&&userProfile.active!==false&&["admin","super_admin"].includes(userProfile.role));}',ctx);
   vm.runInContext('let ladderLocationCity="";function normalizeTaiwanCityName(){return "";}'+core.slice(core.indexOf('function ladderEmptyRankingHtml('),core.indexOf('function ladderLocationLabel(')),ctx);
+  vm.runInContext(core.slice(core.indexOf('function ladderTransactionActorLabel('),core.indexOf('function renderLadderTransactionList(')),ctx);
   vm.runInContext(ui.replace(/\}\)\(\);\s*$/, 'window.testUI={ensureHistory,historyTableHtml,ladderRankingTableHtml};})();'),ctx);
   return ctx;
 }
@@ -114,4 +115,23 @@ test('admins keep bounded newest-first queries and full player results',async()=
 test('a full unordered player page reports the limit instead of inventing a latest record list',async()=>{
   const {c,records}=cloudContext();for(let n=0;n<200;n++)records.push({createdAt:n});
   await assert.rejects(()=>c.api.getLadderTransactions({seasonId:'S1'}),/history-limit-reached/);
+});
+
+
+test('actual recent history tab shows BXH AUTO for existing event awards, keeps adjustment operator and hides actor column for players',async()=>{
+  const rows=[
+    {seasonId:'S1',type:'event',playerName:'測試選手',actorName:'管理員甲',actorUid:'original-admin',delta:100,eventName:'V3測試'},
+    {seasonId:'S1',type:'event',playerName:'測試選手',actorName:'BXH AUTO',actorUid:'system',delta:10,eventName:'一般賽事'},
+    {seasonId:'S1',type:'adjustment',playerName:'測試選手',actorName:'黑爸',actorUid:'operator',delta:-100,reason:'測試積分回收'},
+  ];
+  const snapshot=JSON.stringify(rows),c=context(async()=>rows),api=c.window.testUI;
+  c.firebaseUser={uid:'admin'};c.userProfile={role:'super_admin'};
+  api.ensureHistory(false);await flush();
+  const html=api.historyTableHtml(true);
+  assert.equal((html.match(/<td>BXH AUTO<\/td>/g)||[]).length,2);
+  assert.match(html,/<td>黑爸<\/td>/);assert.doesNotMatch(html,/管理員甲|original-admin/);
+  assert.match(html,/V3測試/);assert.match(html,/測試積分回收/);
+  assert.equal(JSON.stringify(rows),snapshot);
+  c.userProfile={role:'player'};api.ensureHistory(false);await flush();
+  assert.doesNotMatch(api.historyTableHtml(true),/操作人|BXH AUTO|黑爸|管理員甲/);
 });
