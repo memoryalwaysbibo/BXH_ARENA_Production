@@ -38,12 +38,18 @@ if(packageRoot){
  familyFactory=load('family-registration.js').createFamilyRegistration;
 }
 // Hosted CI has the public overlay. A local release check can inject the reviewed package.
-const rosterSource=process.env.BXH_REGISTRATION_V2_ROSTER_SOURCE;
+const rosterSource=packageRoot?path.join(packageRoot,'writer-inputs/registrationRosterService'):process.env.BXH_REGISTRATION_V2_ROSTER_SOURCE;
+function candidateRequire(file){
+ if(!packageRoot)return require('../backend/'+file);
+ const root=process.env.BXH_PTN_REVIEW_MODULE_ROOTS?JSON.parse(process.env.BXH_PTN_REVIEW_MODULE_ROOTS)[file]:null;
+ const selected=root||packageRoot;
+ return require(path.join(require('node:fs').realpathSync(selected),'registration-flow-v2/backend',file));
+}
 const rosterFactory=rosterSource
- ?require('../backend/prepare-roster.cjs').prepareRosterSource(rosterSource,FieldValue).rosterFactory
+ ?candidateRequire('prepare-roster.cjs').prepareRosterSource(rosterSource,FieldValue).rosterFactory
  :store=>require('../../qr-checkin/backend/overlays/roster-service.js').createRosterService(store,FieldValue);
 const handlers={family:store=>familyFactory(store,Date.now,{myEventsProofEnabled:true}),roster:rosterFactory};
-const {createQueue}=require('../backend/queue.cjs');
+const {createQueue}=candidateRequire('queue.cjs');
 function service(options={}){return createQueue(db,{handlers,FieldValue,...options});}
 let serial=0;const prefix=crypto.randomBytes(3).toString('hex').toUpperCase();
 async function seed(count,capacity=count,waitlistCapacity=0){
@@ -74,4 +80,4 @@ async function drainAll(services,code){
  }
  throw Error('queue-did-not-drain');
 }
-module.exports={db,FieldValue,handlers,service,seed,request,audit,drainAll};
+module.exports={db,FieldValue,handlers,service,seed,request,audit,drainAll,candidateRequire};
