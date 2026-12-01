@@ -11,6 +11,22 @@
   };
   // ▲▲▲ 貼上設定值後存檔即可，不需要修改下面的程式碼 ▲▲▲
 
+  // Log only allowlisted diagnostic fields; never include raw errors or user data.
+  function logTournamentOperationFailure(operation, roomCode, error){
+    try {
+      const allowed = ['roster-save','waitlist-recovery','checkin-save','draw','start','tournament-sync'];
+      const code = typeof error?.code === 'string' ? error.code.replace(/^(functions|firestore|auth)\//,'') : '';
+      const known = ['permission-denied','unauthenticated','aborted','failed-precondition','unavailable','deadline-exceeded','invalid-argument','not-found','internal','cancelled','resource-exhausted'];
+      const room = typeof roomCode === 'string' && /^(BXH|PTN)-[A-Z0-9]{6,12}$/i.test(roomCode) ? roomCode.toUpperCase() : null;
+      console.warn('[BXH operation failure]', {
+        operation: allowed.includes(operation) ? operation : 'tournament-sync',
+        room, time: new Date().toISOString(),
+        errorCode: known.includes(code) ? code : 'unknown',
+        outcome: 'not-confirmed'
+      });
+    } catch (_) { /* Diagnostics must never alter the operation outcome. */ }
+  }
+
   // Release switch: flip only after the isolated Callable source is verified
   // and systemConfig/refereeSeatsV1.autoCreateEnabled is enabled.
   const AUTO_SEAT_ROOM_CREATE_ROLLOUT = true;
@@ -3540,7 +3556,8 @@
     },
 
     async adminRecoverOnsiteWaitlist(payload){
-      return callEngagementFunction('adminRecoverOnsiteWaitlist',payload,60000);
+      try { return await callEngagementFunction('adminRecoverOnsiteWaitlist',payload,60000); }
+      catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure('waitlist-recovery',payload?.code,e); throw e; }
     },
     async readAdminOnsiteRecoveryFromServer(code){
       if(!cloudEnabled||!fx.getDocFromServer)return {ok:false};
@@ -3558,7 +3575,8 @@
     },
 
     async adminOverrideRoster(payload){
-      return callEngagementFunction('adminOverrideRoster',payload,60000);
+      try { return await callEngagementFunction('adminOverrideRoster',payload,60000); }
+      catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure('roster-save',payload?.code,e); throw e; }
     },
     async readAdminRosterFromServer(payload){
       if(!cloudEnabled||!fx.getDocFromServer)return {ok:false};
@@ -3577,12 +3595,14 @@
       }catch{return {ok:false};}
     },
     async adminOverrideCheckin(payload){
-      return callEngagementFunction('adminOverrideCheckin',payload,30000);
+      try { return await callEngagementFunction('adminOverrideCheckin',payload,30000); }
+      catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure('checkin-save',payload?.code,e); throw e; }
     },
 
     async commitRegistrationLifecycle(kind,payload){
       if(!['draw','start'].includes(kind)||!window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(payload?.code))throw Error('registration-queue-disabled');
-      return callEngagementFunction(kind==='draw'?'registrationDrawV2':'registrationStartV2',payload,30000);
+      try { return await callEngagementFunction(kind==='draw'?'registrationDrawV2':'registrationStartV2',payload,30000); }
+      catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure(kind,payload?.code,e); throw e; }
     },
 
     async readBracketFromServer(code){
@@ -3962,7 +3982,15 @@ if(testerSession){
         return bracketReceipt??true;
       }catch(e){
         if(typeof window!=="undefined") window.__BXH_LAST_CLOUD_ERROR_CODE = (e&&e.code)||(e&&e.message)||"unknown";
-        console.warn("雲端同步寫入失敗", e);
+        // Preserve the existing business-validation warning contract without logging raw errors.
+        try {
+          if (e?.message === 'invalid-registration-schedule') {
+            console.warn("雲端同步寫入失敗", {message:'invalid-registration-schedule'});
+          } else if (e?.message === 'community-quick-individual-only') {
+            console.warn("雲端同步寫入失敗", {message:'community-quick-individual-only'});
+          }
+        } catch (_) { /* Diagnostics must not change the original outcome. */ }
+        if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure(options.bracketCommit ? 'draw' : 'tournament-sync',code,e);
         if(options.bracketCommit&&['permission-denied','firestore/permission-denied'].includes(e?.code))throw e;
         return false;
       }
