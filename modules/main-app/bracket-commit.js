@@ -238,8 +238,8 @@ function create(ctx){
   try{keep();}catch{error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry(!override);
  }
- async function reviewRoster(){
-  if(busy||pending||difference||!ctx.current())return false;
+ async function reviewRoster(refresh=false){
+  if(busy||pending||(!refresh&&difference)||!ctx.current())return false;
   if(!ctx.cloud()||ctx.state().meta?.battleMode==='team')return true;
   busy=true;error='';result='';progress('checking');
   try{
@@ -321,7 +321,7 @@ function create(ctx){
   finally{busy=false;if(ctx.current())ctx.changed();}
   return resume?retry():false;
  }
- return {begin,retry,discard,reviewRoster,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending||!!difference,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:(!!pending&&(!busy||!!cancelRetry))||(!busy&&!pending&&!!difference),error,result,phase,difference,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
+ return {begin,retry,discard,reviewRoster,refreshRoster:()=>reviewRoster(true),renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending||!!difference,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:(!!pending&&(!busy||!!cancelRetry))||(!busy&&!pending&&!!difference),error,result,phase,difference,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
   if(busy||pending||difference)return false;if(!ctx.cloud())return true;
   try{const latest=await deadline(ctx.read());return ctx.current()&&!busy&&!pending&&signature(ctx.state())===signature(snapshot)&&latest?.ok===true&&!latest.data.startedAt&&signature(latest.data)===signature(snapshot)&&signature(latest.publicData)===signature(snapshot);}catch{return false;}
  }};
@@ -418,8 +418,8 @@ function createServer(ctx){
   }catch(e){error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry();
  }
- async function reviewRoster(){
-  if(busy||pending||difference||!ctx.current())return false;
+ async function reviewRoster(refresh=false){
+  if(busy||pending||(!refresh&&difference)||!ctx.current())return false;
   action='draw';busy=true;phase='checking';error='';result='';ctx.changed();
   try{
    const latest=await readPair();
@@ -450,7 +450,7 @@ function createServer(ctx){
   finally{busy=false;if(ctx.current())ctx.changed();}
  }
  return {server:true,begin:options=>submit('draw',options),start:confirmEarlyStart=>submit('start',{confirmEarlyStart}),
-  retry,discard,reviewRoster,submit:()=>pending?retry():submit('draw'),blocked:()=>busy||!!pending||!!difference,
+  retry,discard,reviewRoster,refreshRoster:()=>reviewRoster(true),submit:()=>pending?retry():submit('draw'),blocked:()=>busy||!!pending||!!difference,
   status:()=>({action,busy,pending:!!pending,canDiscard:!busy&&!pending&&!!difference,error,result,phase,difference}),async verify(snapshot){
    if(busy||pending||difference)return false;
    try{const latest=await readPair();return !busy&&!pending&&!latest.data.startedAt&&latest.data.bracketDraw?.id===snapshot.bracketDraw?.id&&signature(ctx.state())===signature(snapshot)&&signature(latest.data)===signature(snapshot);}

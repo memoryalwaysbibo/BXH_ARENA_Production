@@ -115,3 +115,17 @@ test('ordinary draw preflight preserves the onsite roster until a consistent clo
  assert.equal(await c.discard(),true);assert.equal(applied,1);assert.equal(writes,0);assert.equal(c.blocked(),false);
  assert.equal(await c.reviewRoster(),true);
 });
+
+for(const mode of ['ordinary','server'])test(mode+' refresh after normal roster management unlocks only after readback agrees',async()=>{
+ const api=require('../modules/main-app/bracket-commit.js');
+ let local=state([{id:'onsite',name:'甲'}]),cloud=state([{id:'cloud',name:'乙'}]),pub=cloud,reads=0,applied=0;
+ const common={key:'refresh-'+mode,code:'BXH-TEST',roomId:'room-1',current:()=>true,state:()=>local,cloud:()=>true,
+  read:async()=>{reads++;return {ok:true,data:cloud,publicData:pub};},send:()=>assert.fail('write'),write:()=>assert.fail('write'),
+  apply:()=>{applied++;},changed:()=>{}};
+ const c=mode==='server'?api.createServer(common):api.create(common);
+ assert.equal(await c.reviewRoster(),false);assert.equal(c.blocked(),true);
+ cloud=state([{id:'onsite',name:'甲'}]);
+ assert.equal(await c.refreshRoster(),false);assert.equal(c.blocked(),true);
+ pub=cloud;
+ assert.equal(await c.refreshRoster(),true);assert.equal(c.blocked(),false);assert.equal(applied,0);assert.equal(reads,3);
+});
