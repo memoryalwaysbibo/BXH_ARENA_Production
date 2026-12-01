@@ -11724,7 +11724,7 @@ function bracketCommitStatusHtml(inRosterOverview=false){
  const detail=accessDenied?accessMessage+(s.pending?(s.action==='start'?' 本次開賽操作已保留；重試會沿用同一筆操作。':' 本次抽籤操作已保留；重試不會重新產生新的配對操作。'):''):c.server?(uploaded?(s.action==='start'?'已讀回正式開賽狀態。':'已核對公私對戰表。'):s.pending?'重試會沿用同一筆操作，並重新核對雲端結果。':'請依下列原因核對名單或對戰表，再重新操作。'):message;
  return rosterUpdate+'<section class="panel" role="status" aria-live="polite" aria-busy="'+s.busy+'"><b>'+title+'</b>'+(s.busy?'<p><progress aria-label="資料上傳中" style="width:100%;max-width:320px"></progress></p>':'')+'<p>'+detail+'</p>'+
  failureDetail+diffDetail+
- (s.pending&&(appPhase==='app'||appPhase==='community-room')?'<button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="confirmed">停止等待，返回管理</button>':'')+
+ ((s.pending||diff)&&(appPhase==='app'||appPhase==='community-room')?'<button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="confirmed">'+(diff?'保留現場，返回名單核對':'停止等待，返回管理')+'</button>':'')+
  (s.pending?'<button class="btn btn-primary" data-action="bracket-commit-submit" '+(s.busy?'disabled':'')+'>'+(s.action==='start'?(s.busy?'確認開賽中…':'重試確認開賽'):(s.busy?(cloud?'上傳中…':'儲存中…'):(cloud?'重試上傳':'重試儲存')))+'</button>':'')+
  (cloud&&s.canDiscard?'<button class="btn btn-ghost" data-action="bracket-commit-discard">'+(diffLines.length?'維持雲端資料':'取消上傳')+'</button>':'')+
  (s.pending&&!s.busy&&s.result==='failed'&&canOfferAdminOperationalOverride()&&!adminOperationalOverrideBusy?'<button class="btn btn-danger" data-action="admin-force-reconfirm">管理員強制提交原配對</button>':'')+'</section>';
@@ -22739,7 +22739,8 @@ function handleAction(action, target){
     showToast('候補抽選尚未完成，房間設定暫停儲存與發布；請至「人員管理 → 備取／現場抽籤」完成抽選後再操作。',true);return;
   }
   if(action==='bracket-commit-manage'){
-    if((appPhase!=='app'&&appPhase!=='community-room')||!bracketCommitController()?.status().pending)return;
+    const status=bracketCommitController()?.status();
+    if((appPhase!=='app'&&appPhase!=='community-room')||(!status?.pending&&!status?.difference))return;
     if(appPhase==='community-room')communityRoomActiveTab='people';else activeTab='people';
     peopleRosterSection=target.getAttribute('data-section')==='bracket'?'bracket':'confirmed';
     render();return;
@@ -27398,8 +27399,8 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     const syncThenDraw=async()=>{
       if(lifecycle?.server&&lifecycle!==bracketCommitController())return;
       // Compare the current onsite roster before the normal sync can replace it.
-      if(lifecycle?.server&&lifecycle.reviewRoster&&!(await lifecycle.reviewRoster()))return;
-      if(lifecycle?.server&&lifecycle!==bracketCommitController())return;
+      if(lifecycle?.reviewRoster&&!(await lifecycle.reviewRoster()))return;
+      if(lifecycle?.reviewRoster&&lifecycle!==bracketCommitController())return;
       const rosterSyncStartedAt=Date.now();
       let rosterSynced=false;
       try{

@@ -52,9 +52,11 @@ function assertWrite(remote,incoming,options={}){
  if(!remote.startedAt&&incoming.startedAt&&options.bracketStartSignature!==signature(remote))throw Error('bracket-version-conflict');
  return 'write';
 }
+const rosterKey=s=>JSON.stringify([signature(s),s.startedAt,s.archiveStatus,s.registrationRosterRevision,s.qrCheckinRevision,s.onsiteWaitlistRuntimeRevision,s.entrySelectionRevision,...['players','waitlistPlayers'].map(k=>(s[k]||[]).map(p=>[p?.id,p?.name,Boolean(p?.checkedIn)]))]);
+const choiceKey=(local,remote)=>JSON.stringify([rosterKey(local),rosterKey(remote)]);
 function create(ctx){
  let busy=false,pending=null,error='',result='',phase='',inFlightWrite=null;
- let difference=null;
+ let difference=null,previewKey='';
  let phaseAt=0,timings=[],cancelRetry=null;
  function progress(next){
   const now=Date.now();if(phaseAt)timings.push({phase,elapsedMs:now-phaseAt});
@@ -222,7 +224,7 @@ function create(ctx){
   }
  }
  async function begin(options={}){
-  if(busy||pending||!ctx.current())return false;
+  if(busy||pending||difference||!ctx.current())return false;
   const override=options.adminOperationalOverride;
   if(override&&!ctx.authorizeOverride?.(override))return false;
   error='';result='';difference=null;
@@ -236,8 +238,26 @@ function create(ctx){
   try{keep();}catch{error='pending-storage-unavailable';result='failed';ctx.changed();return false;}
   return retry(!override);
  }
+ async function reviewRoster(){
+  if(busy||pending||difference||!ctx.current())return false;
+  if(!ctx.cloud()||ctx.state().meta?.battleMode==='team')return true;
+  busy=true;error='';result='';progress('checking');
+  try{
+   if(ctx.waitForWrites)await deadline(Promise.resolve(ctx.waitForWrites()));
+   if(!ctx.current())return false;
+   const latest=await deadline(ctx.read());
+   if(!ctx.current()||!latest?.ok||latest.data?.id!==ctx.state().id||
+    !latest.publicData||signature(latest.data)!==signature(latest.publicData)||
+    !confirmedRosterMatches(latest.data,latest.publicData))throw Error('cloud-readback-unconfirmed');
+   if(latest.data.startedAt||latest.data.archiveStatus==='completed')throw Error('bracket-started');
+   difference=rosterDifference(ctx.state(),latest.data);
+   if(difference){previewKey=choiceKey(ctx.state(),latest.data);error='bracket-roster-changed';result='failed';return false;}
+   return true;
+  }catch(e){error=e.message;result='failed';return false;}
+  finally{busy=false;if(ctx.current())ctx.changed();}
+ }
  async function discard(){
-  if(!pending||!ctx.current())return;
+  if((!pending&&!difference)||!ctx.current())return;
   if(busy){cancelRetry?.();return;}
   busy=true;ctx.changed();
   try{
@@ -247,9 +267,16 @@ function create(ctx){
     // contains the actor UID). Compare public pairing structure; only check
     // the operation ID when a projection explicitly includes it.
     (latest.publicData.bracketDraw?.id!=null&&latest.data.bracketDraw?.id!==latest.publicData.bracketDraw.id))throw Error('cloud-readback-unconfirmed');
-    if(!ctx.current())return;ctx.apply(latest.data);}
-   pending=null;keep();error='';result='';
-  }catch(e){error=e.message;}
+    if(!ctx.current())return;
+    if(!pending){
+     if(latest.data?.id!==ctx.state().id||latest.data.startedAt||latest.data.archiveStatus==='completed')throw Error('bracket-started');
+     const next=rosterDifference(ctx.state(),latest.data),key=choiceKey(ctx.state(),latest.data);
+     if(key!==previewKey){difference=next;previewKey=key;error='bracket-roster-changed';return false;}
+    }
+    ctx.apply(latest.data);}
+
+   pending=null;difference=null;previewKey='';keep();error='';result='';return true;
+  }catch(e){error=e.message;return false;}
   finally{busy=false;if(ctx.current())ctx.changed();}
  }
  async function renewOverride(approval){
@@ -294,16 +321,14 @@ function create(ctx){
   finally{busy=false;if(ctx.current())ctx.changed();}
   return resume?retry():false;
  }
- return {begin,retry,discard,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:!!pending&&(!busy||!!cancelRetry),error,result,phase,difference,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
-  if(busy||pending)return false;if(!ctx.cloud())return true;
+ return {begin,retry,discard,reviewRoster,renewOverride,forceSubmit,selection,submit:()=>pending?retry():begin(),blocked:()=>busy||!!pending||!!difference,busy:()=>busy,status:()=>({busy,pending:!!pending,canDiscard:(!!pending&&(!busy||!!cancelRetry))||(!busy&&!pending&&!!difference),error,result,phase,difference,timings:timings.slice(),override:pending?.adminOperationalOverride?clone(pending.adminOperationalOverride):null}),async verify(snapshot){
+  if(busy||pending||difference)return false;if(!ctx.cloud())return true;
   try{const latest=await deadline(ctx.read());return ctx.current()&&!busy&&!pending&&signature(ctx.state())===signature(snapshot)&&latest?.ok===true&&!latest.data.startedAt&&signature(latest.data)===signature(snapshot)&&signature(latest.publicData)===signature(snapshot);}catch{return false;}
  }};
 }
 function createServer(ctx){
  const key='bxh-v2-lifecycle:'+ctx.key;
  let pending=null,busy=false,error='',result='',phase='',action='draw',difference=null,previewKey='';
- const rosterKey=s=>JSON.stringify([signature(s),s.startedAt,s.archiveStatus,s.registrationRosterRevision,s.qrCheckinRevision,s.onsiteWaitlistRuntimeRevision,s.entrySelectionRevision,...['players','waitlistPlayers'].map(k=>(s[k]||[]).map(p=>[p?.id,p?.name,Boolean(p?.checkedIn)]))]);
- const choiceKey=(local,remote)=>JSON.stringify([rosterKey(local),rosterKey(remote)]);
  try{
   const saved=JSON.parse(ctx.storage?.getItem(key)||'null');
   if(['draw','start'].includes(saved?.action)&&saved.data?.operationId&&saved.data.code===ctx.code&&saved.data.roomId===ctx.roomId){

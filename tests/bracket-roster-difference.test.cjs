@@ -103,3 +103,15 @@ test('pre-draw roster review is read-only and stops submission until the operato
  assert.equal(await c.discard(),true);assert.equal(applied,1);assert.equal(writes,0);
  assert.equal(await c.reviewRoster(),true);assert.equal(c.blocked(),false);
 });
+
+test('ordinary draw preflight preserves the onsite roster until a consistent cloud choice',async()=>{
+ const {create}=require('../modules/main-app/bracket-commit.js');
+ let local=state([{id:'local',name:'甲'}]),cloud=state([{id:'cloud',name:'乙'}],2),applied=0,writes=0;
+ const c=create({key:'ordinary-review',current:()=>true,cloud:()=>true,state:()=>local,
+  read:async()=>({ok:true,data:cloud,publicData:cloud}),write:async()=>{writes++;},generate:()=>assert.fail('unexpected draw'),
+  apply:x=>{local=x;applied++;},changed:()=>{}});
+ assert.equal(await c.reviewRoster(),false);assert.equal(c.blocked(),true);assert.equal(applied,0);
+ assert.equal(await c.begin(),false);assert.equal(c.status().canDiscard,true);
+ assert.equal(await c.discard(),true);assert.equal(applied,1);assert.equal(writes,0);assert.equal(c.blocked(),false);
+ assert.equal(await c.reviewRoster(),true);
+});
