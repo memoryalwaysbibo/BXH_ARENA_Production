@@ -14414,7 +14414,7 @@ function renderPeopleManagement(){
   const testRosterSaving=testRosterSaveCurrent&&testRosterSave.status==='saving';
   const testRosterStatusHtml=!testRosterSaveCurrent?'':testRosterSaving
     ?`<div class="banner warn" role="status" aria-live="polite">${testRosterSave.roomCode?'雲端儲存中…':'本機儲存中…'}｜測試名單 ${testRosterSave.count} 人，請稍候。</div>`
-    :testRosterSave.status==='failed'?`<div class="banner warn" role="alert">測試名單儲存未確認（${esc(testRosterSave.error)}）。請重新整理或再次建立測試名單。</div>`
+    :testRosterSave.status==='failed'?`<div class="banner warn" role="alert">測試名單儲存未確認（${esc(testRosterSave.error)}）。${testRosterSave.diagnostic?`診斷：${esc(testRosterSave.diagnostic.phase)}／${esc(new Date(testRosterSave.diagnostic.at).toLocaleString())}。`:""}請重新整理或再次建立測試名單。</div>`
     :`<p class="hint" role="status">${testRosterSave.roomCode?'雲端儲存完成':'本機儲存完成'}：測試名單 ${testRosterSave.count} 人。</p>`;
   const toolsPanel=`
     ${online||isCommunityQuickRegistration(state)?`<div class="panel"><div class="panel-title">線上名單同步</div><p class="hint">線上報名會自動更新正取與備取名單，並保留已完成的報到狀態；下方按鈕可手動重試。</p><div class="btn-row"><button class="btn btn-primary" data-action="load-online-roster" aria-busy="${peopleRosterBusy?'true':'false'}" ${!state.cloudCode||state.startedAt||peopleRosterBusy?'disabled':''}>${peopleRosterBusy?'名單處理中…':'同步最新正取名單'}</button><button class="btn btn-ghost" data-action="load-admin-registrations" ${!state.cloudCode?'disabled':''}>同步正備取資料</button></div>${peopleRosterSyncStatusHtml()}</div>`:''}
@@ -26174,7 +26174,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     state.testDataDismissed=true;
     state.meta.checkinClosedEarly=false;
     state.meta.checkinClosedAt=null;
-    const progress={roomId:state.id,roomCode:state.cloudCode,count:requested,players:state.players,status:'saving'};
+    const progress={roomId:state.id,roomCode:state.cloudCode,count:requested,players:state.players,status:'saving',startedAt:Date.now()};
     const expectsCloud=!!state.cloudCode;
     const cloudReady=!expectsCloud||(cloudAvailable()&&currentRole!=="guest");
     window.__BXH_TEST_ROSTER_SAVE_STATUS=progress;
@@ -26186,6 +26186,11 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
         const ok=await saveState({requireCloudAck:expectsCloud});
         progress.status=ok===true&&cloudReady?'saved':'failed';
         if(progress.status==='failed')progress.error=!cloudReady?'cloud-unavailable':String(window.__BXH_LAST_CLOUD_ERROR_CODE||'save-unconfirmed').slice(0,80);
+        if(progress.status==='failed'){
+          const diagnostic=window.__BXH_LAST_CLOUD_WRITE_DIAGNOSTIC;
+          if(diagnostic?.roomCode===progress.roomCode&&diagnostic.outcome==='rejected'&&diagnostic.startedAt>=progress.startedAt)
+            progress.diagnostic={phase:diagnostic.phase,at:diagnostic.finishedAt};
+        }
       }catch(e){progress.status='failed';progress.error=String(e?.code||'save-unconfirmed').slice(0,80);}
       if(!current())return;
       render();
