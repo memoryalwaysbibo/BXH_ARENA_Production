@@ -7012,7 +7012,7 @@ async function saveState(options={}){
         showToast(cloudAccessMessage, true);
       }else if(lastCode==="permission-denied"){
         cloudAccessLimited = true;
-        cloudAccessMessage = "此帳號沒有執行這項雲端寫入的權限。";
+        cloudAccessMessage = "雲端拒絕本次寫入（permission-denied）；尚未確認具體拒絕原因。";
         cloudStatus = "connected";
       }else{
         cloudAccessLimited = false; cloudAccessMessage = ""; cloudStatus = "error";
@@ -7023,7 +7023,7 @@ async function saveState(options={}){
       await localSavePromise;
       const code=(e&&e.code)||"";
       if(code==="permission-denied"){
-        cloudAccessLimited=true; cloudAccessMessage="此帳號沒有執行這項雲端寫入的權限。"; cloudStatus="connected";
+        cloudAccessLimited=true; cloudAccessMessage="雲端拒絕本次寫入（permission-denied）；尚未確認具體拒絕原因。"; cloudStatus="connected";
       }else{
         cloudAccessLimited=false; cloudAccessMessage=""; cloudStatus="error"; queueCloudSyncRetry(snapshot.id, snapshot.cloudCode);
       }
@@ -21002,7 +21002,7 @@ function topbarCloudIndicatorDescriptor(){
     || adminRegistrationsLoading
     || cloudTestBusy;
   if(!configured) return { key:"local", en:"OFFLINE", label:"離線模式" };
-  if(cloudAccessLimited) return { key:"limited", en:"ACCESS LIMITED", label:"帳號權限受限" };
+  if(cloudAccessLimited) return { key:"limited", en:"ACCESS LIMITED", label:"雲端操作受限" };
   if(cloudStatus==="error") return { key:"error", en:"LINK ERROR", label:"雲端連線異常" };
   if(busy) return { key:"connecting", en:"CONNECTING", label:"正在連線" };
   if(cloudAvailable() || cloudStatus==="connected") return { key:"connected", en:"LIVE SYNC", label:"雲端同步正常" };
@@ -21060,7 +21060,7 @@ function cloudStatusBarHtml(){
 
   if(state.cloudCode){
     const dotClass = cloudAccessLimited ? "yellow" : (cloudStatus==="connected" ? "green" : (cloudStatus==="connecting" ? "yellow" : (cloudStatus==="error" ? "red" : "gray")));
-    const label = cloudAccessLimited ? "⚠ 帳號權限受限" : (cloudStatus==="connected" ? "☁ 雲端已同步" : (cloudStatus==="connecting" ? "☁ 同步中…" : (cloudStatus==="error" ? "⚠ 雲端連線異常" : "☁ 僅本機")));
+    const label = cloudAccessLimited ? "⚠ 雲端操作受限" : (cloudStatus==="connected" ? "☁ 雲端已同步" : (cloudStatus==="connecting" ? "☁ 同步中…" : (cloudStatus==="error" ? "⚠ 雲端連線異常" : "☁ 僅本機")));
     let actionBtns = "";
     if(hasAdminAccess()){
       if(cloudStatus!=="connected"){ actionBtns += `<button class="btn btn-ghost" data-action="cloud-retry-connect">重試連線</button>`; }
@@ -21071,7 +21071,7 @@ function cloudStatusBarHtml(){
     }
     return `<div class="cloud-status-bar">
       <span class="cloud-dot-v2 ${dotClass}"></span>
-      <span>${label}</span>
+      <span title="${cloudAccessLimited?esc(cloudAccessMessage||"本次雲端操作未通過確認"):""}">${label}</span>
       <span class="cloud-code-chip">${state.cloudCode ? `代碼 ${esc(state.cloudCode)}` : "草稿賽事｜尚未發布"}</span>
       ${testBtn}
       ${actionBtns}
@@ -21087,7 +21087,7 @@ function cloudStatusBarHtml(){
     } else if(cloudStatus==="connecting"){
       label = "☁ 建立雲端賽事中…"; dotClass = "yellow";
     } else if(cloudAccessLimited){
-      label = "⚠ 帳號權限受限｜雲端仍已連線"; dotClass = "yellow";
+      label = "⚠ 雲端操作受限｜雲端仍已連線"; dotClass = "yellow";
     } else if(cloudStatus==="error"){
       label = "⚠ 雲端連線失敗，暫時使用本機模式"; dotClass = "red";
       actionBtns += `<button class="btn btn-ghost" data-action="cloud-retry-connect">重試連線</button>`;
@@ -21166,7 +21166,7 @@ function adminManagementContextHtml(){
   const configured=(typeof window!=="undefined"&&window.cloudSync&&window.cloudSync.isConfigured&&window.cloudSync.isConfigured());
   let cloudAlert="";
   if(cloudAccessLimited){
-    cloudAlert=`<span class="admin-context-cloud-alert warn"><span class="cloud-dot-v2 yellow"></span>帳號權限受限</span>`;
+    cloudAlert=`<span class="admin-context-cloud-alert warn" title="${esc(cloudAccessMessage||"本次雲端操作未通過確認")}"><span class="cloud-dot-v2 yellow"></span>雲端操作受限</span>`;
   }else if(cloudStatus==="error"){
     cloudAlert=`<span class="admin-context-cloud-alert"><span class="cloud-dot-v2 red"></span>雲端連線異常</span><button class="btn btn-ghost btn-sm" data-action="cloud-retry-connect">重試連線</button>`;
   }else if(!configured){
