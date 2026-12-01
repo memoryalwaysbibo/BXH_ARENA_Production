@@ -2,10 +2,10 @@
 const assert=require('node:assert/strict');
 const {test,after}=require('node:test');
 const {randomBytes}=require('node:crypto');
-const {db,service,handlers,audit,drainAll}=require('./harness.cjs');
-const {createApi}=require('../backend/api.cjs');
-const {createTicketRoomHandler,createTicketRoomStateHandler,createTicketStationsHandler}=require('../backend/ticket-room-create.cjs');
-const {createStartHandler,createDrawHandler,createTicketScoreHandler,forfeitMatchAvailable,ticketRoundBlocked,ticketBronzeBlocked}=require('../backend/lifecycle.cjs');
+const {db,service,handlers,audit,drainAll,candidateRequire}=require('./harness.cjs');
+const {createApi}=candidateRequire('api.cjs');
+const {createTicketRoomHandler,createTicketRoomStateHandler,createTicketStationsHandler}=candidateRequire('ticket-room-create.cjs');
+const {createStartHandler,createDrawHandler,createTicketScoreHandler,forfeitMatchAvailable,ticketRoundBlocked,ticketBronzeBlocked}=candidateRequire('lifecycle.cjs');
 after(()=>db.terminate());
 
 // Counts SDK transaction document operations and nontransactional read calls
@@ -160,7 +160,7 @@ function transactionMeter(store){
 
 test('PTN prepaid expansion atomically updates canonical room, public mirror, ticket and inventory',async()=>{
  const {createHash}=require('node:crypto');
- const {createTicketExpansionHandler}=require('../backend/ticket-expansion.cjs');
+ const {createTicketExpansionHandler}=candidateRequire('ticket-expansion.cjs');
  const now=Date.now(),uid='expand-'+randomBytes(6).toString('hex');
  const config=db.doc('systemSettings/commerceRoomExpansionV1');
  const inventory=db.doc('commerceEntitlements/'+createHash('sha256').update(JSON.stringify([uid,'room_expansion','tournament_expansion_1'])).digest('hex'));
@@ -463,7 +463,7 @@ test('PTN prepaid expansion atomically updates canonical room, public mirror, ti
   const refereeUsers=db.batch();
   for(const [i,ref] of refereeIds.entries())refereeUsers.set(db.doc('users/'+ref),{active:true,role:'player',realName:'Fixture referee '+(i+1)});
   await refereeUsers.commit();
-  const {createTicketRefereeHandler}=require('../backend/ticket-referee-seat.cjs');
+  const {createTicketRefereeHandler}=candidateRequire('ticket-referee-seat.cjs');
   const referee=createTicketRefereeHandler(largeOptions);
   const seatCommand=(actor,seatAction,operationId,fields={})=>referee({auth:{uid:actor},app:{},data:{action:'ticket-room-referee',code:c.code,seatAction,operationId,...fields}});
   meter.begin('refereeSeating');
