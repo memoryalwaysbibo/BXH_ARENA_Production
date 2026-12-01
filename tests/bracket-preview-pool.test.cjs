@@ -89,3 +89,30 @@ test('cloud preview inspection only reads and ignores a late response after acco
  actor='other';resolve({ok:true,data:state,publicData:state});await pending;
  assert.equal(reads,1);assert.equal(notices.length,0);assert.equal(JSON.stringify(state),before);
 });
+
+test('actual preview UI handles 166 players and twenty local draws with zero cloud reads or writes',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const core=fs.readFileSync('modules/main-app/core.js','utf8');
+ const source=core.slice(core.indexOf('let compactDrawPreviewContext=null;'),core.indexOf('function bracketDrawButtonHtml(){'));
+ const players=Array.from({length:166},(_,i)=>({id:'p'+i,name:i<2?'同名選手':'合成選手 '+i,checkedIn:true}));
+ const state={id:'r',cloudCode:'TEST',registrationRosterRevision:1,meta:{formatType:'single',battleMode:'individual',checkinRequired:true},players,matches:[]};
+ let reads=0,writes=0,modal;const notices=[];
+ const ctx={state,window:{BXHBracketCommit:require('../modules/main-app/bracket-commit.js'),cloudSync:{
+  readBracketFromServer:async()=>{reads++;return {ok:true,data:state,publicData:state}},
+  pushUpdate:()=>{writes++;assert.fail('preview must not write')},commitRegistrationLifecycle:()=>{writes++;assert.fail('preview must not start')}}},
+  firebaseUser:{uid:'staff'},currentAuthUid:()=>'staff',canOperateCurrentTournament:()=>true,bracketCommitBlocked:()=>false,entryRosterValid:()=>true,eligiblePlayers:()=>state.players,
+  esc:String,openModal:m=>{modal=m},showToast:t=>notices.push(t)};
+ vm.createContext(ctx);vm.runInContext(fs.readFileSync('modules/main-app/match-utils.js','utf8'),ctx);
+ Object.assign(ctx,ctx.window.BXHMatchUtils);
+ vm.runInContext(core.slice(core.indexOf('function shuffle(arr){'),core.indexOf('function getMatch(id)'))+'\n'+source,ctx);
+ const before=JSON.stringify(state);ctx.openCompactDrawPreview();
+ for(let i=0;i<20;i++){
+  const value=vm.runInContext('compactDrawPreviewContext',ctx);
+  const ids=value.preview.pairs.flatMap(m=>[m.a?.id,m.b?.id]).filter(Boolean);
+  assert.equal(ids.length,166);assert.equal(new Set(ids).size,166);
+  assert.equal(value.preview.rounds.length,8);
+  if(i<19)modal.onConfirm();
+ }
+ assert.equal(reads,0);assert.equal(writes,0);assert.equal(JSON.stringify(state),before);
+ await ctx.checkCompactDrawPreview();assert.equal(reads,1);assert.equal(writes,0);assert.match(notices.at(-1),/尚未正式儲存或開賽/);
+});

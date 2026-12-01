@@ -84,11 +84,12 @@ function previewPoolStillCurrent(pool,eligible,revision){
 function createLocalDrawPreview(pool,shuffle,seedOrder,nextPow2){
  if(!pool||!Array.isArray(pool.players)||pool.players.length<2)throw Error('insufficient-preview-players');
  const players=shuffle(pool.players.slice()),size=nextPow2(players.length);
+ const originalIds=new Set(pool.players.map(p=>p.id));
  const order=seedOrder(size);
  if(!Array.isArray(order)||order.length!==size||new Set(order).size!==size||
     order.some(seed=>!Number.isInteger(seed)||seed<1||seed>size)||
     players.length!==pool.players.length||new Set(players.map(p=>p.id)).size!==players.length||
-    players.some(p=>!pool.players.some(original=>original.id===p.id)))throw Error('invalid-preview-layout');
+    players.some(p=>!originalIds.has(p.id)))throw Error('invalid-preview-layout');
  const slots=order.map(seed=>seed<=players.length?players[seed-1]:null);
  const pairs=Array.from({length:size/2},(_,i)=>({position:i+1,a:slots[i*2],b:slots[i*2+1]}));
  const entrant=p=>p?{kind:'player',id:p.id,label:p.label}:null;
