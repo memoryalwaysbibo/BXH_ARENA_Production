@@ -90,7 +90,18 @@ function createLocalDrawPreview(pool,shuffle,seedOrder,nextPow2){
     players.length!==pool.players.length||new Set(players.map(p=>p.id)).size!==players.length||
     players.some(p=>!pool.players.some(original=>original.id===p.id)))throw Error('invalid-preview-layout');
  const slots=order.map(seed=>seed<=players.length?players[seed-1]:null);
- return {revision:pool.revision,size,pairs:Array.from({length:size/2},(_,i)=>({position:i+1,a:slots[i*2],b:slots[i*2+1]}))};
+ const pairs=Array.from({length:size/2},(_,i)=>({position:i+1,a:slots[i*2],b:slots[i*2+1]}));
+ const entrant=p=>p?{kind:'player',id:p.id,label:p.label}:null;
+ const rounds=[pairs.map(p=>({position:p.position,a:entrant(p.a),b:entrant(p.b)}))];
+ for(let r=1;rounds[r-1].length>1;r++){
+  const previous=rounds[r-1];
+  const advance=(match,index)=>{
+   if(!match.a||!match.b)return match.a||match.b;
+   return {kind:'winner',round:r,position:index+1,label:'第 '+r+' 輪第 '+(index+1)+' 場勝者'};
+  };
+  rounds.push(Array.from({length:previous.length/2},(_,i)=>({position:i+1,a:advance(previous[2*i],2*i),b:advance(previous[2*i+1],2*i+1)})));
+ }
+ return {revision:pool.revision,size,pairs,rounds};
 }
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;

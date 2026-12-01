@@ -44,10 +44,20 @@ test('preview modal reopens locally, retains authority boundaries and leaves off
  let actor='staff',allowed=true;
  const modals=[],notices=[],ctx={state,window:{BXHBracketCommit:require('../modules/main-app/bracket-commit.js')},firebaseUser:{uid:'staff'},
   currentAuthUid:()=>actor,canOperateCurrentTournament:()=>allowed,bracketCommitBlocked:()=>false,entryRosterValid:()=>true,eligiblePlayers:()=>state.players,
-  shuffle:x=>x.reverse(),seedOrder:()=>[1,2],nextPow2:()=>2,openModal:m=>modals.push(m),showToast:t=>notices.push(t)};
+  shuffle:x=>x.reverse(),seedOrder:()=>[1,2],nextPow2:()=>2,esc:x=>String(x).replace(/</g,'&lt;'),openModal:m=>modals.push(m),showToast:t=>notices.push(t)};
  vm.createContext(ctx);vm.runInContext(source,ctx);
  const before=JSON.stringify(state);ctx.openCompactDrawPreview();assert.match(modals[0].message,/吳小明-B ／ 吳小明-A/);
  modals[0].onConfirm();assert.equal(modals.length,2);assert.equal(JSON.stringify(state),before);
  actor='other';modals[1].onConfirm();assert.equal(modals.length,2);
  allowed=false;ctx.openCompactDrawPreview();assert.equal(modals.length,2);
+});
+
+test('preview includes every round through the final and carries byes without inventing results',()=>{
+ const {createLocalDrawPreview}=require('../modules/main-app/bracket-commit.js');
+ const pool=createPreviewPool([{id:'a',name:'甲'},{id:'b',name:'乙'},{id:'c',name:'丙'}],1);
+ const p=createLocalDrawPreview(pool,x=>x,()=>[1,4,2,3],()=>4);
+ assert.deepEqual(p.rounds.map(r=>r.length),[2,1]);
+ assert.deepEqual(p.rounds[1][0].a,{kind:'player',id:'a',label:'甲'});
+ assert.deepEqual(p.rounds[1][0].b,{kind:'winner',round:1,position:2,label:'第 1 輪第 2 場勝者'});
+ assert(!JSON.stringify(p).includes('winnerId'));
 });

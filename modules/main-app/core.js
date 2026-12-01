@@ -11796,8 +11796,9 @@ function openCompactDrawPreview(){
   const pool=api.createPreviewPool(eligiblePlayers(),revision,previous);
   const preview=api.createLocalDrawPreview(pool,shuffle,seedOrder,nextPow2);
   compactDrawPreviewContext={key,pool,preview};
-  const lines=preview.pairs.map(pair=>pair.position+'：'+(pair.a?.label||'輪空')+' ／ '+(pair.b?.label||'輪空'));
-  openModal({type:'generic',title:'本機抽籤預覽（未儲存）',message:'有效參賽 '+pool.players.length+' 人｜'+preview.size+' 人樹狀圖\n'+lines.join('\n')+'\n\n此為第一輪配對預覽，不會寫入雲端、派發裁判台或正式開賽。現行正式抽籤尚未採用此預覽。',cancelLabel:'關閉預覽',confirmLabel:'再次預覽',onConfirm:()=>{
+  const columns=preview.rounds.map((round,i)=>'<section style="flex:0 0 180px;min-width:180px;display:flex;flex-direction:column"><b>'+(i===preview.rounds.length-1?'決賽':'第 '+(i+1)+' 輪')+'</b><div style="flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:8px">'+round.map(pair=>'<div class="panel" style="padding:8px;margin:0"><small>第 '+esc(pair.position)+' 場</small><div>'+esc(pair.a?.label||'輪空')+' ／ '+esc(pair.b?.label||'輪空')+'</div></div>').join('')+'</div></section>').join('');
+  const message='<p>有效參賽 '+esc(pool.players.length)+' 人｜'+esc(preview.size)+' 人樹狀圖</p><div role="region" aria-label="本機對戰樹預覽" tabindex="0" style="display:flex;gap:12px;overflow:auto;max-height:55vh;padding:4px">'+columns+'</div><p class="hint">此為未儲存的完整單淘汰預覽，不會寫入雲端、派發裁判台或正式開賽。現行正式抽籤尚未採用此預覽。</p>';
+  openModal({type:'generic',title:'本機抽籤預覽（未儲存）',message,messageIsHtml:true,cancelLabel:'關閉預覽',confirmLabel:'再次預覽',onConfirm:()=>{
    if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor)return;
    if(!api.previewPoolStillCurrent(pool,eligiblePlayers(),Number(state.registrationRosterRevision||0)))showToast('名單已變動，請重新核對最新抽籤池',true);
    return openCompactDrawPreview();
