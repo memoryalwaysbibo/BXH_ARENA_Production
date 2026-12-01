@@ -136,13 +136,55 @@ function createRemakeChoice(ctx){
  }
  return {prepare,keep,confirm,status:()=>({busy,ready:!!preview})};
 }
-function buttonHtml(input){
- const model=buttonModel(input);
+// Runtime entry contract. Capability must come from a verified server adapter
+// bound to the current actor, room and draw; rendering never fetches evidence.
+function createEntry(ctx){
+ const controller=createConfirmationController(ctx);
+ const choice=createRemakeChoice({...ctx,controller});
+ let opening=false;
+ const bound=()=>{
+  if(!ctx.current())return null;
+  let s,cap;try{s=ctx.snapshot();cap=ctx.capability(s);}catch{return null;}
+  if(!s||!cap||!['code','roomId','drawId','startedAt','actorUid'].every(k=>cap[k]===s[k]))return null;
+  return {s,cap};
+ };
+ function model(){
+  const b=bound(),status=controller.status();
+  return buttonModel({status:b?.s.status,verifiedRoom:b?.cap.verifiedRoom,authorized:b?.cap.authorized,
+   scoreEvidence:b?.cap.scoreEvidence,remakeAuthorized:b?.cap.remakeAuthorized,remakeVerified:b?.cap.remakeVerified,
+   settlementEvidence:b?.cap.settlementEvidence,pending:status.blocked||opening});
+ }
+ function same(request,mode){
+  const b=bound();if(!ctx.current()||!b||!['code','roomId','drawId','startedAt','actorUid'].every(k=>request[k]===b.s[k]))return false;
+  const m=buttonModel({...b.cap,status:b.s.status});return m.visible&&!m.disabled&&!controller.status().blocked&&(mode==='remake'?m.mode==='remake':m.mode!=='remake');
+ }
+ async function open(){
+  const b=bound(),m=model();if(opening||!b||m.disabled||!m.visible||!ctx.current())return false;
+  const request={...b.s,operationId:ctx.operationId()},mode=m.mode;
+  const payload=Object.fromEntries(['code','roomId','drawId','startedAt','operationId'].map(k=>[k,request[k]]));
+  ctx.modal({...dialog,type:'generic',focusCancel:true,onConfirm:async()=>{
+   if(opening||!same(request,mode))return;
+   opening=true;ctx.changed?.();
+   try{
+    if(await ctx.flush()!==true||!same(request,mode)){ctx.warn?.('尚未確認前一筆雲端操作，請重新核對。');return;}
+    if(mode==='remake'){
+     const second=await choice.prepare(payload);
+     if(!second||!same(request,mode)){choice.keep();ctx.warn?.('尚未確認賽果重製條件。');return;}
+     ctx.modal({...second,revertCancel:choice.keep,onConfirm:async()=>{if(same(request,mode))await choice.confirm();else choice.keep();}});
+    }else await controller.begin(payload);
+   }finally{opening=false;ctx.changed?.();}
+  }});
+  return true;
+ }
+ return {open,model,html:()=>renderButton(model()),blocked:()=>opening||controller.status().busy||controller.status().pending,check:()=>controller.check(),status:controller.status};
+}
+function renderButton(model){
  if(!model.visible)return '';
  const hint=model.hint?' aria-label="'+model.label+'；'+model.hint+'" title="'+model.hint+'"':'';
  return '<button type="button" class="btn btn-danger" data-action="revert-match-start"'+(model.disabled?' disabled':'')+hint+'>'+model.label+'</button>';
 }
-const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice});
+function buttonHtml(input){return renderButton(buttonModel(input));}
+const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice,createEntry});
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.BXHRevertMatchStart=api;
 })(typeof window!=='undefined'?window:globalThis);
