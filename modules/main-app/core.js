@@ -11732,16 +11732,55 @@ function bracketCommitStatusHtml(inRosterOverview=false){
 }
 // A version choice is a read-only reconciliation through the existing controller.
 // Re-read on confirmation rather than treating the displayed preview as authority.
+function formatRosterDecisionSummary(diff){
+ const lines=["正取：現場 "+diff.localCount+" 人／雲端 "+diff.cloudCount+" 人"];
+ for(const [scope,group] of [["正取",diff],["備取",diff.waitlist]]){
+  if(!group)continue;
+  if(scope==="備取")lines.push("備取：現場 "+group.localCount+" 人／雲端 "+group.cloudCount+" 人");
+  for(const [key,label] of [["onlyCloud","僅雲端"],["onlyLocal","僅現場"],["checkin","報到不同"]]){
+   const item=group[key];if(!item?.count)continue;
+   lines.push(scope+"｜"+label+" "+item.count+" 人："+(item.rows||[]).map(row=>row.name+"（現場 "+(row.localPosition??"—")+"／雲端 "+(row.cloudPosition??"—")+"）").join("、"));
+  }
+  if(group.identityUncertain)lines.push(scope+"：識別碼有重複或缺漏，需人工核對。");
+ }
+ if(diff.revisions?.length)lines.push("名單或報到版本已更新。");
+ if(diff.pairingChanged)lines.push("對戰表版本不同。");
+ return lines.join("\n");
+}
+// A diagnostic note is local to this account/room/session; it is not a
+// server receipt, authorization grant, or permission to replace a roster.
+function keepRosterDecisionNote(context,diff,choice,reason){
+ if(!context.actor)return;
+ try{
+  const key="bxh-roster-decision-note:"+JSON.stringify([context.actor,context.code,context.roomId]);
+  window.sessionStorage.setItem(key,JSON.stringify({choice,reason,at:Date.now(),roomId:context.roomId,code:context.code,actor:context.actor,
+   counts:{local:diff.localCount,cloud:diff.cloudCount,localWaitlist:diff.waitlist?.localCount??0,cloudWaitlist:diff.waitlist?.cloudCount??0},
+   revisions:diff.revisions||[],status:"local-note-only"}));
+ }catch(e){}
+}
 function confirmBracketCloudRosterChoice(){
  const controller=bracketCommitController(),status=controller?.status();
  if(!controller?.discard||!status?.canDiscard)return;
  if(!status.difference||status.busy){void controller.discard();return;}
  const roomId=state.id,code=state.cloudCode,actor=currentAuthUid();
  const diff=status.difference;
- const countText="正取：現場 "+diff.localCount+" 人／雲端 "+diff.cloudCount+" 人"+(diff.waitlist?"；備取：現場 "+diff.waitlist.localCount+" 人／雲端 "+diff.waitlist.cloudCount+" 人":"");
- openModal({type:"generic",title:"維持雲端資料？",message:countText+"。\n\n確認後重新讀取最新雲端名單，並解除本次未確認的配對等待；若名單再次變更，需重新確認。不會提交現場名單或改寫雲端資料。",cancelLabel:"返回核對",confirmLabel:"確認維持雲端",onConfirm:()=>{
-  if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||bracketCommitController()!==controller||controller.status().busy||!controller.status().canDiscard)return;
+ openModal({type:"generic",title:"維持雲端資料？",message:formatRosterDecisionSummary(diff)+"。\n\n確認後重新讀取最新雲端名單，並解除本次未確認的配對等待；若名單再次變更，需重新確認。不會提交現場名單或改寫雲端資料。",cancelLabel:"返回核對",confirmLabel:"確認維持雲端",rosterDecisionNote:true,onConfirm:()=>{
+  if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||bracketCommitController()!==controller||controller.status().busy||!controller.status().canDiscard||JSON.stringify(controller.status().difference)!==JSON.stringify(diff))return;
+  const reason=typeof document==="undefined"?"":String(document.getElementById("roster-decision-reason")?.value||"").trim().slice(0,200);
+  keepRosterDecisionNote({roomId,code,actor},diff,"cloud",reason);
   return controller.discard();
+ }});
+}
+function confirmBracketOnsiteRosterReview(){
+ const controller=bracketCommitController(),status=controller?.status();
+ if(!status?.difference||status.busy)return;
+ const roomId=state.id,code=state.cloudCode,actor=currentAuthUid(),diff=status.difference;
+ openModal({type:"generic",title:"保留現場名單，返回核對？",message:formatRosterDecisionSummary(diff)+"\n\n保留現場資料與本次裁決備註。請使用現有名單管理功能完成合法異動，再重新核對；此選擇不會直接同步或開賽。",cancelLabel:"返回",confirmLabel:"保留現場，返回核對",rosterDecisionNote:true,onConfirm:()=>{
+  if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor||bracketCommitController()!==controller||controller.status().busy||JSON.stringify(controller.status().difference)!==JSON.stringify(diff))return;
+  const reason=typeof document==="undefined"?"":String(document.getElementById("roster-decision-reason")?.value||"").trim().slice(0,200);
+  keepRosterDecisionNote({roomId,code,actor},diff,"onsite-review",reason);
+  if(appPhase==="community-room")communityRoomActiveTab="people";else activeTab="people";
+  peopleRosterSection="confirmed";render();
  }});
 }
 function bracketDrawButtonHtml(){
@@ -19972,6 +20011,7 @@ function renderModal(){
   if(mm.type==="player-password-change"&&!isCurrentPlayerPasswordModal(mm)){pendingModal=null;return "";}
   let body = mm.messageIsHtml ? `<div class="modal-rich-content">${mm.message||""}</div>` : `<p>${esc(mm.message).replace(/\n/g,"<br>")}</p>`;
   if(mm.showNewTournamentRegistrationVersion===true)body+=renderNewTournamentRegistrationVersion();
+  if(mm.rosterDecisionNote)body+='<div class="field"><label for="roster-decision-reason">裁決備註（選填）</label><textarea id="roster-decision-reason" maxlength="200" rows="2" placeholder="例如：依現場核對結果處理"></textarea><p class="hint">僅保留在本次瀏覽器工作階段，非正式後端稽核紀錄，不代表儲存或開賽成功。</p></div>';
   mm.confirmDisabled = false;
   if(mm.type==="ladder-adjust")body=renderLadderAdjustmentBody(mm);
   if(mm.type==='court-force-exit'){
@@ -22742,6 +22782,7 @@ function handleAction(action, target){
   if(action==='bracket-commit-manage'){
     const status=bracketCommitController()?.status();
     if((appPhase!=='app'&&appPhase!=='community-room')||(!status?.pending&&!status?.difference))return;
+    if(status.difference&&!status.busy&&target.getAttribute('data-section')!=='bracket'){confirmBracketOnsiteRosterReview();return;}
     if(appPhase==='community-room')communityRoomActiveTab='people';else activeTab='people';
     peopleRosterSection=target.getAttribute('data-section')==='bracket'?'bracket':'confirmed';
     render();return;

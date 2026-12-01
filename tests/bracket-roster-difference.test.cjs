@@ -61,7 +61,7 @@ test('management notice expands full differences without triggering any write',(
 test('choosing the cloud roster asks before read-only discard and checks the room and actor again',async()=>{
  const fs=require('node:fs'),vm=require('node:vm');
  const core=fs.readFileSync('modules/main-app/core.js','utf8');
- const fn=core.slice(core.indexOf('function confirmBracketCloudRosterChoice('),core.indexOf('function bracketDrawButtonHtml('));
+ const fn=core.slice(core.indexOf('function formatRosterDecisionSummary('),core.indexOf('function bracketDrawButtonHtml('));
  const local=state([{id:'local',name:'甲'}]),cloud=state([{id:'cloud',name:'乙'}]);
  let count=0,actor='staff';const modals=[];const controller={status:()=>({busy:false,canDiscard:true,difference:rosterDifference(local,cloud)}),discard:async()=>{count++;}};
  const ctx={state:local,bracketCommitController:()=>controller,currentAuthUid:()=>actor,openModal:m=>modals.push(m)};
@@ -128,4 +128,23 @@ for(const mode of ['ordinary','server'])test(mode+' refresh after normal roster 
  assert.equal(await c.refreshRoster(),false);assert.equal(c.blocked(),true);
  pub=cloud;
  assert.equal(await c.refreshRoster(),true);assert.equal(c.blocked(),false);assert.equal(applied,0);assert.equal(reads,3);
+});
+
+test('onsite decision note is local only and records intent without submitting or opening a draw',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const core=fs.readFileSync('modules/main-app/core.js','utf8');
+ const source=core.slice(core.indexOf('function formatRosterDecisionSummary('),core.indexOf('function bracketDrawButtonHtml('));
+ const local=state([{id:'local',name:'吳小明'}]),cloud=state([{id:'cloud',name:'乙'}]),diff=rosterDifference(local,cloud);
+ const modals=[],saved=new Map();
+ let actor='staff';
+ const controller={status:()=>({busy:false,difference:diff}),discard:()=>assert.fail('unexpected cloud apply'),submit:()=>assert.fail('unexpected submit')};
+ const ctx={state:local,appPhase:'app',activeTab:'bracket',peopleRosterSection:'bracket',currentAuthUid:()=>actor,
+  bracketCommitController:()=>controller,render(){},openModal:m=>modals.push(m),document:{getElementById:()=>({value:'現場核對'})},
+  window:{sessionStorage:{setItem:(k,v)=>saved.set(k,JSON.parse(v))}}};
+ vm.createContext(ctx);vm.runInContext(source,ctx);
+ ctx.confirmBracketOnsiteRosterReview();assert.match(modals[0].message,/吳小明/);assert.equal(saved.size,0);
+ actor='other';modals[0].onConfirm();assert.equal(saved.size,0);
+ actor='staff';ctx.confirmBracketOnsiteRosterReview();modals[1].onConfirm();
+ const note=[...saved.values()][0];assert.equal(note.choice,'onsite-review');assert.equal(note.reason,'現場核對');assert.equal(note.status,'local-note-only');assert.equal(note.actor,'staff');
+ assert.equal(ctx.activeTab,'people');assert.equal(ctx.state,local);
 });
