@@ -52,3 +52,28 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 本機執行：先準備專用 demo Emulator 與已核對 Firebase Admin SDK，再使用 `NODE_PATH` 指向測試依賴，設定 `FIRESTORE_EMULATOR_HOST=127.0.0.1:8271` 及 `GCLOUD_PROJECT=demo-bxh-ab-isolation` 執行 `node experiments/ab-business-isolation/emulator.cjs`。設 `BXH_AB_LAB_ORDER=split-first` 可反轉順序。SDK 在此環境有 metadata lookup 警告，未影響本機結果；未連線正式 Firestore。
 
 第三輪為目前量測程式（追加每筆資料及鏡像核對），結果 `evidence/emulator-shared-first-final.json`：30/30 均成功，額外 callback 25→11、文件讀 110→82、已提交寫 60→60、JSON 寫入約 1.39 MB→145 KB；request-to-snapshot P95 6,719→3,438 ms，全部 30 筆均被監聽觀察且先於收據返回。三輪對照中有一輪 P95 退化，不能外推正式延遲。正式 A/B 相容性、實際跨房工作負載、訂閱聚合與完整授權驗收仍需後續審查。
+
+## 第二階段：有界 A/B 聚合監聽
+
+`observer.cjs` 為純離線觀察者生命週期：每次連接綁定一個 room 與 generation，切房、解除監聽及晚到事件忽略；僅把已確認的 synthetic 事件分送 A/B，不提供權限或正式 transport。單一觀察者異常不阻擋同批其他事件。
+
+第三個 Emulator 測試模式 `split-aggregate` 與 `split` 使用同樣合成文件／相同交易；只將每文件監聽改成兩個 scoped query 輸出 source 變更。記錄訂閱數、snapshot callback 數（含初始）、變更文件事件及最終完整 readback。這不是正式 Firestore Rules 或 query/index 驗收，不能直接以此 query 替換現行授權監聽。
+
+第一輪三組測試（shared → split → aggregate）：
+
+| 指標 | shared | split | split-aggregate |
+|---|---:|---:|---:|
+| 成功操作／監聽觀察 | 30/30 | 30/30 | 30/30 |
+| 邏輯訂閱數 | 2 | 14 | 2 |
+| Snapshot callback（含初始） | 32 | 44 | 27 |
+| 監聽變更文件事件 | 30 | 30 | 30 |
+| 額外交易嘗試 | 24 | 10 | 10 |
+| 交易文件讀取 | 108 | 80 | 80 |
+| 成功文件寫入 | 60 | 60 | 60 |
+| commit P95 ms | 7022.25 | 3250.88 | 3289.37 |
+| request-to-snapshot P95 ms | 7021.60 | 3250.12 | 3288.95 |
+| 整批 ms | 24552.65 | 15348.97 | 15708.45 |
+
+聚合將細粒度監聽 14→2、callback 44→27；文件變更數未減，且與 split 相比 P95 微幅增加。減少訂閱不等於每次讀取計費或正式網路延遲一定變少。目前仍要驗證正式 query 授權、權限撤銷、房間 scope 與 listener 成本；不轉換現有房間。
+
+反向順序第二輪（aggregate → split → shared）：三組皆 30/30 完成、鏡像一致。聚合相較 split：訂閱 14→2、callback 44→26、文件變更仍 30、額外交易嘗試 10→11、commit P95 3276.9→3415.59ms。兩輪相同方向的結果支持聚合減少訂閱與 UI callback 負荷，但沒有證明相較細粒度分流的交易速度提升。所有量測檔保留於 evidence。沒有新增 CI 或發布變更。
