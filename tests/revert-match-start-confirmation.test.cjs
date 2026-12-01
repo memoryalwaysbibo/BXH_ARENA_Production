@@ -81,3 +81,13 @@ test('QR-managed success requires the same advanced revision in both authoritati
  assert.equal(confirmed({...qr,publicData:{...qr.publicData,qrCheckinRevision:4}},request),false);
  assert.equal(confirmed({...qr,receipt:success.receipt},request),false);
 });
+
+test('V3 QR readback requires both independent revisions, not one substitute',()=>{
+ const qr={...success,receipt:{...success.receipt,registrationVersion:3,qrCheckinRevision:5},
+  privateData:{...success.privateData,qrCheckinManaged:true,qrCheckinRevision:5,registrationFlowVersion:3,registrationRosterRevision:7,meta:{registrationFlowVersion:3,registrationStatus:'open'}},
+  publicData:{...success.publicData,qrCheckinManaged:true,qrCheckinRevision:5,registrationFlowVersion:3,registrationRosterRevision:7,meta:{registrationFlowVersion:3}},
+  privateRegistrationStatus:'open',publicRegistrationStatus:'open'};
+ assert.equal(confirmed(qr,request),true);
+ assert.equal(confirmed({...qr,publicData:{...qr.publicData,registrationRosterRevision:6}},request),false);
+ assert.equal(confirmed({...qr,publicData:{...qr.publicData,qrCheckinRevision:4}},request),false);
+});
