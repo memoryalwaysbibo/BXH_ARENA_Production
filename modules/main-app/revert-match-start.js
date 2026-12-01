@@ -158,6 +158,22 @@ function createTransport({invoke,current}){
  return Object.freeze({refresh,invalidate,capability:snapshot=>same(snapshot,current())&&same(snapshot,cached)?{...cached}:null,
   submit:payload=>{invalidate();return call('submit',payload);},read:payload=>call('read',payload),preview:payload=>call('preview',payload)});
 }
+// Device-local evidence is an additional veto, not server authorization.
+// Every retained legacy queue row for this room (including failed/conflicted)
+// requires reconciliation before a lifecycle command. No scan of cloud data.
+async function localScoreQuiescent({code,roomId,matches,uploads,busyKeys,readQueue,online,recovering}){
+ if(!code||!roomId||typeof readQueue!=='function')return false;
+ const value=x=>typeof x==='function'?x():x;
+ const localClear=()=>value(online)===true&&value(recovering)!==true&&Array.isArray(value(matches))&&!value(matches).some(m=>m?.offlinePendingSync||m?.offlineOperationQueuedAt)&&
+  !Array.from(typeof uploads==='function'?uploads():uploads||[]).some(u=>u?.roomId===roomId&&u.code===code&&(u.pending||['uploading','slow','unknown'].includes(u.phase)))&&
+  !Array.from(busyKeys||[]).some(k=>typeof k==='string'&&k.startsWith(code+':'));
+ let timer;
+ try{
+  if(!localClear())return false;
+  const rows=await Promise.race([Promise.resolve().then(readQueue),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('queue-timeout')),5000);})]);
+  return Array.isArray(rows)&&!rows.some(r=>!r||typeof r.tournamentCode!=='string'||r.tournamentCode.toUpperCase()===code.toUpperCase())&&localClear();
+ }catch{return false;}finally{clearTimeout(timer);}
+}
 // Runtime entry contract. Capability must come from a verified server adapter
 // bound to the current actor, room and draw; rendering never fetches evidence.
 function createEntry(ctx){
@@ -192,7 +208,15 @@ function createEntry(ctx){
     if(mode==='remake'){
      const second=await choice.prepare(payload);
      if(!second||!same(request,mode)){choice.keep();ctx.warn?.('尚未確認賽果重製條件。');return;}
-     ctx.modal({...second,revertCancel:choice.keep,onConfirm:async()=>{if(same(request,mode))await choice.confirm();else choice.keep();}});
+     ctx.modal({...second,revertCancel:choice.keep,onConfirm:async()=>{
+      if(opening)return;
+      if(!same(request,mode)){choice.keep();return;}
+      opening=true;ctx.changed?.();
+      try{
+       if(await ctx.flush()!==true||!same(request,mode)){choice.keep();ctx.warn?.('尚未確認前一筆雲端操作，請重新核對。');return;}
+       await choice.confirm();
+      }finally{opening=false;ctx.changed?.();}
+     }});
     }else await controller.begin(payload);
    }finally{opening=false;ctx.changed?.();}
   }});
@@ -206,7 +230,7 @@ function renderButton(model){
  return '<button type="button" class="btn btn-danger" data-action="revert-match-start"'+(model.disabled?' disabled':'')+hint+'>'+model.label+'</button>';
 }
 function buttonHtml(input){return renderButton(buttonModel(input));}
-const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice,createEntry,createTransport});
+const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice,createEntry,createTransport,localScoreQuiescent});
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.BXHRevertMatchStart=api;
 })(typeof window!=='undefined'?window:globalThis);

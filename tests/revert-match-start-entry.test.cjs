@@ -63,3 +63,29 @@ test('callable transport binds cached capability to actor/room/draw, invalidates
  const next=adapter.refresh(snap);resolve({ok:true,...snap,verifiedRoom:true,authorized:true});assert.equal((await next).authorized,true);
  assert.equal(adapter.capability(snap).actorUid,'b');await adapter.submit({operationId:'fixture'});assert.equal(adapter.capability(snap),null);
 });
+
+test('local score veto covers pending, unknown, offline and any retained room queue row without granting authority',async()=>{
+ const {localScoreQuiescent}=require('../modules/main-app/revert-match-start.js');
+ const clear={code:'BXH-DEMO',roomId:'r',matches:[],uploads:[],busyKeys:[],online:true,recovering:false,readQueue:async()=>[]};
+ assert.equal(await localScoreQuiescent(clear),true);
+ for(const patch of [
+  {online:false},{recovering:true},{matches:[{offlinePendingSync:true}]},{matches:[{offlineOperationQueuedAt:1}]},
+  {uploads:[{code:clear.code,roomId:'r',phase:'unknown'}]},{busyKeys:[clear.code+':actor:match']},
+  {readQueue:null},{readQueue:async()=>{throw Error('offline');}},
+  ...['pending','retry','syncing','failed','conflict'].map(status=>({readQueue:async()=>[{tournamentCode:clear.code,status}]}))
+ ])assert.equal(await localScoreQuiescent({...clear,...patch}),false);
+ assert.equal(await localScoreQuiescent({...clear,readQueue:async()=>[{tournamentCode:'BXH-OTHER',status:'pending'}]}),true);
+ let resolve;const busy=new Set();
+ const reading=localScoreQuiescent({...clear,busyKeys:busy,readQueue:()=>new Promise(r=>resolve=r)});
+ await Promise.resolve();busy.add(clear.code+':actor:dispatch');resolve([]);
+ assert.equal(await reading,false);
+});
+
+test('remake checks local/cloud pending work again after second dialog before submit',async()=>{
+ const f=fixture({remake:true});let checks=0;
+ f.ctx.flush=async()=>++checks===1;
+ // Recreate to bind the changed fixture context.
+ const entry=createEntry(f.ctx);
+ await entry.open();await f.modals[0].onConfirm();assert.equal(f.calls.preview,1);
+ await f.modals[1].onConfirm();assert.equal(checks,2);assert.equal(f.calls.submit,0);assert.equal(entry.blocked(),false);
+});

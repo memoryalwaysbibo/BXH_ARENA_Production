@@ -11715,7 +11715,13 @@ function revertMatchStartEntry(){
     return {...cap,scoreEvidence:'recorded',remakeAuthorized:false,remakeVerified:false};
    return cap;
   },
-  operationId:()=>window.crypto.randomUUID(),modal:openModal,flush:flushCloudStateWrites,
+  operationId:()=>window.crypto.randomUUID(),modal:openModal,flush:async()=>{
+   if(!current()||await flushCloudStateWrites()!==true||!current())return false;
+   const clear=await api.localScoreQuiescent({code,roomId,matches:()=>state.matches,uploads:()=>refereeUploads.values(),busyKeys:refereeSeatCommandBusy,
+    online:()=>typeof navigator!=='undefined'&&navigator.onLine===true,recovering:()=>window.BXHRefereeSyncRecovery?.isBusy()===true,
+    readQueue:typeof window.BXHOfflineQueue?.all==='function'?()=>window.BXHOfflineQueue.all():null});
+   return current()&&clear;
+  },
   submit:request=>adapter.submit(request),read:request=>adapter.read(request),preview:request=>adapter.preview(request),
   apply:snapshot=>{
    if(!current()||snapshot.id!==roomId||snapshot.cloudCode!==code)return false;
