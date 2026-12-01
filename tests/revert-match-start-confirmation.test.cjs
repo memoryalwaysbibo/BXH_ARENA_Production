@@ -67,3 +67,10 @@ test('remake pending request preserves mode and digest across readback',async()=
  const f=fixture({read:async r=>{assert.deepEqual(r,remakeRequest);return remakeSuccess;},submit:async r=>{assert.deepEqual(r,remakeRequest);return {ok:true};}});
  assert.equal(await f.controller.begin(remakeRequest),true);assert.equal(f.calls.apply,1);
 });
+
+test('V3 confirmation retains backend-owned registration status and roster revision',()=>{
+ const v3={...success,receipt:{...success.receipt,registrationVersion:3},privateData:{...success.privateData,registrationFlowVersion:3,registrationRosterRevision:7,meta:{registrationFlowVersion:3,registrationStatus:'open'}},publicData:{...success.publicData,registrationFlowVersion:3,registrationRosterRevision:7,meta:{registrationFlowVersion:3}},privateRegistrationStatus:'open',publicRegistrationStatus:'open'};
+ assert.equal(confirmed(v3,request),true);
+ assert.equal(confirmed({...v3,publicData:{...v3.publicData,registrationRosterRevision:6}},request),false);
+ assert.equal(confirmed({...v3,receipt:success.receipt},request),false);
+});

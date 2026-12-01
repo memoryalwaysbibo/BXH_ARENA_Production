@@ -35,6 +35,7 @@ function confirmed(readback,request){
  const {receipt,privateData,publicData}=readback||{};
  return readback?.ok===true&&receipt?.ok===true&&receipt.operationId===request.operationId&&
    receipt.roomId===request.roomId&&receipt.code===request.code&&receipt.oldDrawId===request.drawId&&
+   (receipt.registrationVersion===3?(privateData?.registrationFlowVersion===3&&privateData.meta?.registrationFlowVersion===3&&publicData?.registrationFlowVersion===3&&publicData.meta?.registrationFlowVersion===3&&Number.isSafeInteger(privateData.registrationRosterRevision)&&privateData.registrationRosterRevision>=0&&privateData.registrationRosterRevision===publicData.registrationRosterRevision):privateData?.registrationFlowVersion!==3)&&
    (request.mode==='remake'?receipt.mode==='remake'&&receipt.confirmationDigest===request.confirmationDigest&&privateData?.bracketDraw?.remade===true:receipt.mode!=='remake')&&
    typeof receipt.drawId==='string'&&receipt.drawId.length>0&&receipt.drawId!==request.drawId&&Number.isSafeInteger(receipt.drawRevision)&&receipt.drawRevision>0&&
    privateData?.id===request.roomId&&privateData.cloudCode===request.code&&
@@ -51,7 +52,9 @@ function liveMirrorsAgree(result){
  const a=result.privateData,b=result.publicData;
  if(!Number.isSafeInteger(a?.bracketSize)||a.bracketSize<2||a.bracketSize!==b?.bracketSize||a.drawnAt!==b.drawnAt||!Array.isArray(a.matches)||!Array.isArray(b.matches)||a.matches.length!==b.matches.length)return false;
  const identity=m=>JSON.stringify([m.id,m.a?.playerId??null,m.b?.playerId??null,m.scoreA,m.scoreB,!!m.completed,m.winnerId??null,m.loserId??null]);
- return a.matches.map(identity).sort().join('\n')===b.matches.map(identity).sort().join('\n')&&result.privateRegistrationStatus==='started'&&result.publicRegistrationStatus==='started';
+ return a.matches.map(identity).sort().join('\n')===b.matches.map(identity).sort().join('\n')&&(
+  a.registrationFlowVersion===3?b.registrationFlowVersion===3&&a.meta?.registrationFlowVersion===3&&b.meta?.registrationFlowVersion===3&&Number.isSafeInteger(a.registrationRosterRevision)&&a.registrationRosterRevision>=0&&a.registrationRosterRevision===b.registrationRosterRevision&&['open','closed','full','scheduled'].includes(result.privateRegistrationStatus)&&result.privateRegistrationStatus===result.publicRegistrationStatus&&a.meta.registrationStatus===result.privateRegistrationStatus
+  :result.privateRegistrationStatus==='started'&&result.publicRegistrationStatus==='started');
 }
 function createConfirmationController(ctx){
  const key='bxh-revert-start-pending-v1:'+ctx.key;
