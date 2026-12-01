@@ -27,3 +27,27 @@ test('name and membership changes or stale revisions require new confirmation',(
  assert.equal(previewPoolStillCurrent(pool,[{id:'a',name:'丙'},players[1]],1),false);
  assert.throws(()=>createPreviewPool([players[0],players[0]],1),/invalid-preview-identity/);
 });
+
+test('local first-round preview uses each eligible ID once without court or score records',()=>{
+ const {createLocalDrawPreview}=require('../modules/main-app/bracket-commit.js');
+ const pool=createPreviewPool([{id:'a',name:'甲'},{id:'b',name:'乙'},{id:'c',name:'丙'}],1),original=JSON.stringify(pool);
+ const p=createLocalDrawPreview(pool,x=>x.reverse(),()=>[1,4,2,3],()=>4);
+ assert.equal(p.size,4);assert.deepEqual(p.pairs.flatMap(m=>[m.a,m.b]).filter(Boolean).map(x=>x.id).sort(),['a','b','c']);
+ assert.equal(JSON.stringify(pool),original);assert(!JSON.stringify(p).includes('court'));assert(!JSON.stringify(p).includes('score'));
+});
+
+test('preview modal reopens locally, retains authority boundaries and leaves official state untouched',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const core=fs.readFileSync('modules/main-app/core.js','utf8');
+ const source=core.slice(core.indexOf('let compactDrawPreviewContext=null;'),core.indexOf('function bracketDrawButtonHtml(){'));
+ const state={id:'r',cloudCode:'TEST',registrationRosterRevision:1,meta:{formatType:'single',battleMode:'individual'},players:[{id:'a',name:'吳小明'},{id:'b',name:'吳小明'}],matches:[]};
+ let actor='staff',allowed=true;
+ const modals=[],notices=[],ctx={state,window:{BXHBracketCommit:require('../modules/main-app/bracket-commit.js')},firebaseUser:{uid:'staff'},
+  currentAuthUid:()=>actor,canOperateCurrentTournament:()=>allowed,bracketCommitBlocked:()=>false,entryRosterValid:()=>true,eligiblePlayers:()=>state.players,
+  shuffle:x=>x.reverse(),seedOrder:()=>[1,2],nextPow2:()=>2,openModal:m=>modals.push(m),showToast:t=>notices.push(t)};
+ vm.createContext(ctx);vm.runInContext(source,ctx);
+ const before=JSON.stringify(state);ctx.openCompactDrawPreview();assert.match(modals[0].message,/吳小明-B ／ 吳小明-A/);
+ modals[0].onConfirm();assert.equal(modals.length,2);assert.equal(JSON.stringify(state),before);
+ actor='other';modals[1].onConfirm();assert.equal(modals.length,2);
+ allowed=false;ctx.openCompactDrawPreview();assert.equal(modals.length,2);
+});

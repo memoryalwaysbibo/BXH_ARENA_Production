@@ -79,6 +79,19 @@ function previewPoolStillCurrent(pool,eligible,revision){
   return identities(pool.players)===identities(current.players);
  }catch{return false;}
 }
+// Preview only: use the existing single-elimination seeding helpers, without
+// constructing scores, court assignments, public data or any write request.
+function createLocalDrawPreview(pool,shuffle,seedOrder,nextPow2){
+ if(!pool||!Array.isArray(pool.players)||pool.players.length<2)throw Error('insufficient-preview-players');
+ const players=shuffle(pool.players.slice()),size=nextPow2(players.length);
+ const order=seedOrder(size);
+ if(!Array.isArray(order)||order.length!==size||new Set(order).size!==size||
+    order.some(seed=>!Number.isInteger(seed)||seed<1||seed>size)||
+    players.length!==pool.players.length||new Set(players.map(p=>p.id)).size!==players.length||
+    players.some(p=>!pool.players.some(original=>original.id===p.id)))throw Error('invalid-preview-layout');
+ const slots=order.map(seed=>seed<=players.length?players[seed-1]:null);
+ return {revision:pool.revision,size,pairs:Array.from({length:size/2},(_,i)=>({position:i+1,a:slots[i*2],b:slots[i*2+1]}))};
+}
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;
  if(options.bracketCommit){
@@ -496,7 +509,7 @@ function createServer(ctx){
    catch{return false;}
   }};
 }
-const api={signature,rosterDifference,confirmedRosterMatches,createPreviewPool,previewPoolStillCurrent,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,rosterDifference,confirmedRosterMatches,createPreviewPool,previewPoolStillCurrent,createLocalDrawPreview,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 

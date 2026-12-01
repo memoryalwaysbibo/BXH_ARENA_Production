@@ -6171,7 +6171,7 @@ function isLineInAppBrowser(){
 
 const ADMIN_ONLY_ACTIONS = new Set([
   "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match",
-  "draw-bracket","save-meta","update-players","load-test","quick-add-players","random-test-roster",
+  "draw-bracket","preview-bracket-local","save-meta","update-players","load-test","quick-add-players","random-test-roster",
   "toggle-checkin-btn","delete-player","people-promote-waitlist","people-move-to-waitlist","people-delete-waitlist","set-checkin-required","unlock-roster",
   "clear-data","import-data","export-data","goto-settings",
   "archive-complete","archive-general-insufficient","save-pause","unarchive-current",
@@ -6186,7 +6186,7 @@ const ADMIN_ONLY_ACTIONS = new Set([
 ]);
 const COMPLETED_TOURNAMENT_MUTATION_ACTIONS = new Set([
   "set-registration-draft-name-mode","set-registration-draft-target-group","set-registration-draft-visibility","community-save-settings","save-staff-assignment",
-  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","save-meta","update-players","load-test","quick-add-players","random-test-roster",
+  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","preview-bracket-local","save-meta","update-players","load-test","quick-add-players","random-test-roster",
   "toggle-checkin-btn","delete-player","people-promote-waitlist","people-move-to-waitlist","people-delete-waitlist","set-checkin-required","unlock-roster","clear-data","import-data","archive-general-insufficient",
   "set-registration-enabled","set-waitlist-enabled","set-registration-visibility","toggle-event-cancelled","save-registration-settings","open-registration-publish-preview",
   "reg-add-quick","reg-mark-noshow","reg-promote","reg-cancel","reg-delete","import-roster-from-registrations","toggle-checkin","load-online-roster","close-checkin-early","start-tournament",
@@ -6194,7 +6194,7 @@ const COMPLETED_TOURNAMENT_MUTATION_ACTIONS = new Set([
 ]);
 
 const COMMUNITY_OWNER_ACTIONS = new Set([
-  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","update-players","quick-add-players","random-test-roster",
+  "score","undo-score","rematch","confirm-result","correct-previous-score","retract-previous-match","draw-bracket","preview-bracket-local","update-players","quick-add-players","random-test-roster",
   "toggle-checkin-btn","delete-player","people-move-to-waitlist","archive-complete","save-pause","reg-add-quick","reg-mark-noshow","reg-promote","reg-cancel","reg-delete",
   "load-online-roster","start-tournament","set-match-in-progress","set-match-ready","pause-match-status","resume-match-status","skip-match","claim-skipped-match","court-swap-start","idle-court-claim","open-quick-confirm","goto-settings"
 ]);
@@ -11783,12 +11783,35 @@ function confirmBracketOnsiteRosterReview(){
   peopleRosterSection="confirmed";render();
  }});
 }
+let compactDrawPreviewContext=null;
+function openCompactDrawPreview(){
+ const api=window.BXHBracketCommit;
+ if(!api?.createLocalDrawPreview||!canOperateCurrentTournament()||state.startedAt||state.archiveStatus==='completed'||
+    state.systemClosure&&!state.systemClosure.restoredAt||state.meta?.battleMode==='team'||(state.meta?.formatType||'single')!=='single'||
+    bracketCommitBlocked()||!entryRosterValid()||window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid))return;
+ const roomId=state.id,code=state.cloudCode,actor=currentAuthUid(),revision=Number(state.registrationRosterRevision||0);
+ const key=JSON.stringify([roomId,code,actor]);
+ try{
+  const previous=compactDrawPreviewContext?.key===key?compactDrawPreviewContext.pool.players:[];
+  const pool=api.createPreviewPool(eligiblePlayers(),revision,previous);
+  const preview=api.createLocalDrawPreview(pool,shuffle,seedOrder,nextPow2);
+  compactDrawPreviewContext={key,pool,preview};
+  const lines=preview.pairs.map(pair=>pair.position+'：'+(pair.a?.label||'輪空')+' ／ '+(pair.b?.label||'輪空'));
+  openModal({type:'generic',title:'本機抽籤預覽（未儲存）',message:'有效參賽 '+pool.players.length+' 人｜'+preview.size+' 人樹狀圖\n'+lines.join('\n')+'\n\n此為第一輪配對預覽，不會寫入雲端、派發裁判台或正式開賽。現行正式抽籤尚未採用此預覽。',cancelLabel:'關閉預覽',confirmLabel:'再次預覽',onConfirm:()=>{
+   if(state.id!==roomId||state.cloudCode!==code||currentAuthUid()!==actor)return;
+   if(!api.previewPoolStillCurrent(pool,eligiblePlayers(),Number(state.registrationRosterRevision||0)))showToast('名單已變動，請重新核對最新抽籤池',true);
+   return openCompactDrawPreview();
+  }});
+ }catch(e){showToast(e.message==='insufficient-preview-players'?'有效選手不足兩人':'抽籤池無法確認，請核對選手識別資料',true);}
+}
 function bracketDrawButtonHtml(){
  if(bracketCommitController()?.status().pending)return '';
  const rosterSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
  const rosterSaving=rosterSave&&rosterSave.roomId===state.id&&rosterSave.roomCode===state.cloudCode&&(rosterSave.status==='saving'||(rosterSave.status==='failed'&&rosterSave.players===state.players));
  const groupDrawRequired=window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)===true;
- return (groupDrawRequired?'':adminOverrideButtonsHtml())+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(rosterSaving||groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
+ const previewAvailable=window.BXHBracketCommit?.createLocalDrawPreview&&!rosterSaving&&!groupDrawRequired&&!state.startedAt&&!bracketCommitBlocked()&&state.meta?.battleMode!=='team'&&(state.meta?.formatType||'single')==='single'&&entryRosterValid();
+ const previewButton=previewAvailable?'<button class="btn btn-ghost" data-action="preview-bracket-local">本機抽籤預覽</button>':'';
+ return previewButton+(groupDrawRequired?'':adminOverrideButtonsHtml())+'<button class="btn '+(state.bracketSize?'btn-ghost':'btn-primary')+'" data-action="draw-bracket" '+(rosterSaving||groupDrawRequired||state.startedAt||bracketCommitBlocked()||(state.meta.battleMode!=="team"&&!entryRosterValid())?'disabled':'')+'>'+(state.bracketSize?'重新抽籤':'抽籤')+'</button>';
 }
 async function verifyBracketBeforeStart(){
  const c=bracketCommitController();if(!c)return true;
@@ -27423,6 +27446,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     });
     return;
   }
+  if(action==="preview-bracket-local"){openCompactDrawPreview();return;}
   if(action==="draw-bracket"){
     const rosterSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
     if(rosterSave&&rosterSave.roomId===state.id&&rosterSave.roomCode===state.cloudCode&&(rosterSave.status==='saving'||(rosterSave.status==='failed'&&rosterSave.players===state.players))){showToast(rosterSave.status==='saving'?'測試名單仍在儲存中，請稍候':'測試名單儲存未確認，請先重新整理或再次建立',true);return;}
