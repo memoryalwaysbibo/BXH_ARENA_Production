@@ -18,7 +18,25 @@ function load(file){
  new Function('require','module','exports',prepared)(name=>name.startsWith('.')?load(path.posix.normalize(path.posix.join(path.posix.dirname(file),name))+(/\.(?:js|cjs)$/.test(name)?'':'.js')):require(name),module,module.exports);
  return module.exports;
 }
-const familyFactory=load('family-registration.js').createFamilyRegistration;
+// Optional materialized writer mode: use the exact reviewed ZIP bytes rather
+// than regenerate the writer from the captured source fixture.
+const packageRoot=process.env.BXH_PTN_REVIEW_PACKAGE_ROOT;
+let familyFactory;
+if(packageRoot){
+ const fs=require('node:fs');
+ const root=fs.realpathSync(packageRoot);
+ const writer=path.join(root,'writer-inputs/familyRegistration/family-registration.js');
+ assert.equal(crypto.createHash('sha256').update(fs.readFileSync(writer)).digest('hex'),
+  '8157dafdb9b2215a0eddabccdd9d3a3c8a95349b5f715503399df097e0bb5f1a');
+ const {createFamilyRegistration}=require(writer);
+ const {guardFirestore}=require(path.join(root,'writer-inputs/familyRegistration/_qr_checkin/guard-firestore.cjs'));
+ familyFactory=Object.assign((store,clock,options)=>createFamilyRegistration(guardFirestore(store),clock,options),
+  {v2CapacityAware:createFamilyRegistration.v2CapacityAware});
+ assert.equal(familyFactory.v2CapacityAware,true);
+ console.info('PTN materialized family writer loaded: 8157daf');
+}else{
+ familyFactory=load('family-registration.js').createFamilyRegistration;
+}
 // Hosted CI has the public overlay. A local release check can inject the reviewed package.
 const rosterSource=process.env.BXH_REGISTRATION_V2_ROSTER_SOURCE;
 const rosterFactory=rosterSource
