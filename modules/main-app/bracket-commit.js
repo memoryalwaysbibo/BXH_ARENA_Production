@@ -40,6 +40,45 @@ function confirmedRosterMatches(privateData,publicData){
  const left=key(privateData),right=key(publicData);
  return left!==null&&left===right;
 }
+// A read-only local preview projection. The caller supplies participants
+// already selected by the existing eligibility logic. This is not a server
+// receipt, permission grant, or a new authoritative roster.
+function createPreviewPool(eligible,revision,previous=[]){
+ if(!Array.isArray(eligible)||!Number.isSafeInteger(revision)||revision<0)throw Error('invalid-preview-pool');
+ const entries=eligible.map(p=>({id:String(p?.id??''),name:String(p?.name??'').trim()}));
+ if(entries.some(p=>!p.id||!p.name)||new Set(entries.map(p=>p.id)).size!==entries.length)throw Error('invalid-preview-identity');
+ const counts=new Map();
+ for(const p of entries)counts.set(p.name,(counts.get(p.name)||0)+1);
+ const liveNames=new Set(entries.map(p=>p.name));
+ const prior=new Map(previous.map(p=>[p.id,p]));
+ const used=new Set(),labels=new Map();
+ // Reuse existing disambiguated labels while the canonical name is unchanged.
+ // A newly arrived duplicate may require labeling a formerly unique name.
+ for(const p of entries){
+  const old=prior.get(p.id);
+  if(old?.name===p.name&&old.label!==p.name&&!liveNames.has(old.label)&&!used.has(old.label)){
+   labels.set(p.id,old.label);used.add(old.label);
+  }
+ }
+ const suffix=n=>{let out='';for(;n>0;n=Math.floor((n-1)/26))out=String.fromCharCode(65+(n-1)%26)+out;return out;};
+ for(const p of entries){
+  if(labels.has(p.id))continue;
+  let label=p.name;
+  if(counts.get(p.name)>1||used.has(label)){
+   let i=1;do{label=p.name+'-'+suffix(i++);}while(used.has(label)||liveNames.has(label));
+  }
+  labels.set(p.id,label);used.add(label);
+ }
+ return {revision,players:entries.map(p=>({...p,label:labels.get(p.id)}))};
+}
+function previewPoolStillCurrent(pool,eligible,revision){
+ if(!pool||pool.revision!==revision)return false;
+ try{
+  const current=createPreviewPool(eligible,revision,pool.players);
+  const identities=players=>JSON.stringify(players.map(p=>[p.id,p.name]).sort((a,b)=>a[0].localeCompare(b[0])));
+  return identities(pool.players)===identities(current.players);
+ }catch{return false;}
+}
 function assertWrite(remote,incoming,options={}){
  const same=remote.bracketDraw?.id&&remote.bracketDraw.id===incoming.bracketDraw?.id;
  if(options.bracketCommit){
@@ -457,7 +496,7 @@ function createServer(ctx){
    catch{return false;}
   }};
 }
-const api={signature,rosterDifference,confirmedRosterMatches,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
+const api={signature,rosterDifference,confirmedRosterMatches,createPreviewPool,previewPoolStillCurrent,assertWrite,create,createServer};if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHBracketCommit=api;
 })(typeof window==='object'?window:globalThis);
 
 
