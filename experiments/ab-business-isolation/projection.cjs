@@ -11,7 +11,7 @@ function uniqueRows(rows){
 }
 function rosterProjection(snapshot){
  if(![1,2,3].includes(snapshot.registrationVersion)||!integer(snapshot.revision))throw Error('invalid-roster-version');
- const rows=uniqueRows(snapshot.players).map(p=>({id:p.id,name:String(p.name??''),status:p.status,checkedIn:p.checkedIn===true}));
+ const rows=uniqueRows(snapshot.players??snapshot.rows).map(p=>({id:p.id,name:String(p.name??''),status:p.status,checkedIn:p.checkedIn===true}));
  if(rows.some(p=>!['confirmed','waitlist','pending','cancelled'].includes(p.status)||!p.name))throw Error('invalid-roster');
  // Pending V3 holds and waitlist names are not effective entrants.
  const eligible=rows.filter(p=>p.status==='confirmed'&&(!snapshot.checkinRequired||p.checkedIn));
