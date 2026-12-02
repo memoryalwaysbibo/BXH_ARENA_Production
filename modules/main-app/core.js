@@ -17395,7 +17395,8 @@ function renderStaffRegistrationRoster(){
     ['tools','新增／同步',null],
     ['bracket','賽事編排',null]
   ];
-  const section=navItems.some(item=>item[0]===peopleRosterSection&&item[0]!=='bracket')?peopleRosterSection:'confirmed';
+  const requestedSection=typeof peopleRosterSection==='string'?peopleRosterSection:'confirmed';
+  const section=navItems.some(item=>item[0]===requestedSection&&item[0]!=='bracket')?requestedSection:'confirmed';
   const subnav='<div class="people-subnav">'+navItems.map(([id,label,count])=>'<button class="btn '+(section===id?'btn-primary':'btn-ghost')+'" data-action="people-section" data-section="'+id+'" '+(id==='bracket'?'disabled aria-disabled="true" title="此身分無法操作賽事編排"':'')+'><strong>'+label+'</strong>'+(count!=null?'<span>'+count+' 人</span>':'')+'</button>').join('')+'</div>';
   const viewRows=rows?.filter(row=>section==='confirmed'?row.status==='confirmed':section==='pending'?pending.includes(row):section==='checked'?checked.includes(row):section==='waitlist'?row.status==='waitlist':false);
   const controls=section==='tools'?'':(window.BXHRosterView?.controls({contextKey:registrationRosterContextKey(),section})||'');
