@@ -267,3 +267,13 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 既有 scoreStorage 或 scoreBucketProjection 來源不使用一般 root matches 比對（可能是過期快照），標示 existing-bucket 並保留原有分桶機制。團體、多賽制、季軍、附魔及 ticket 不進一般內容比較。此為範圍辨識，不是新路由、授權或分桶遷移。此步只核對所列欄位，不能視為完整名單/帳本或一致性驗收；完整正式 projection 接線、權威寫入與部署仍待完成。
 
 實際 cloud-runtime 函式切片測試：同名獨立識別、異動分類、分桶來源排除、無效 ID、原回覆與讀取次數不變。專項 60/60，既有回歸 209/209，前端 51/51。預設旗標仍 false；未啟用、未部署、未新增 CI、未修改正式 Rules 或資料。
+
+### 第九階段（第一輪）：現行實際 A/B writer 並行及名單鏡像修正候選
+
+新增 `real-writers-lab.cjs`，沿用現有 QR checkin handler 與四台分桶 scoring handler，兩間合成房同時運作，在專用 demo Emulator 內執行 8 筆合法人工報到與 8 筆逐筆加分/撤回。沒有改 routing、原權限、App Check 或 Rules。前後證據分存 `evidence/real-writers-baseline.json` 和 `evidence/real-writers-fixed.json`。
+
+實際基準發現：QR writer 更新公私名單內容及 QR revision 均成功，但 private registrationRosterRevision=8、公 mirror registrationRosterRevision=0。此為目前 checkout 的可重現正常資料一致性問題，**不是已確認 #937 授權拒絕根因或正式環境實測**。修正候選只在 `qr-checkin/backend/firebase-callable.cjs` 的既有報到 transaction 同步公開名單的 registrationRosterRevision，未改任何檢查、授權、交易讀寫範圍或其他回覆；修正後 8/8、8/8 公私版本一致。新增既有 QR concurrent scan regression assert。
+
+既有 B 分桶逐筆計分在兩輪皆不修改私房根或公開文件；各 8 筆收據與稽核都保留，後續公開投影追上。A 仍需公私房根同交易更新；尚未改為獨立列權威。交易 callback 額外嘗試基準 A 6、B 4；修正後 A 6、B 3；此單欄位修正不是性能優化，兩輪延遲不推論效能因果。測試使用 Admin SDK 及合成正常身分，未驗證正式 Rules 或 App Check 原生服務。
+
+本輪測試：A/B 專項 60/60，既有功能回歸（含 QR core、guard）257/257，前端規格 51/51；完整 QR Firestore Emulator 47/47，包括新增版本一致性斷言；實際 A/B writer lab 基準與修正後各 16/16 成功。使用既有 demo-bxh-four-court-buckets/8188（A/B lab），demo-qr-checkin/8091（QR suite），不接正式專案。修正留在 #939，未合併、未發布、未新增 CI；正式發布必須核對真正 Functions 來源/revision 及安全、版本相容性。下一步 A 的獨立資料儲存契約仍需保留現有權威與原子約束；B 優先沿用現有分桶，不新增 writer。
