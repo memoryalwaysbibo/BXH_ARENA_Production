@@ -95,3 +95,14 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 測試接入現行 publicProjection 的合成來源：V1/V2/V3 初始三場；一場確認加下游晉級只輸出兩場差異；重複內容輸出零場。檢驗不同步的比分／晉級、舊世代、未知參賽者、結算待同步與封存狀態。仍需要外部已確認來源及單調的快照 sequence，目前不是正式事件序列或權限憑證。此階段範圍僅固定對戰結構的個人單淘汰標準賽；動態季軍戰、分桶、團體、多賽制與撤銷開賽尚未整合。僅顯示已有積分／封存狀態，不驗證積分帳本、不提供發放入口。既有公私整份文件輸入未縮小；此階段減少的是 B 投影輸出，而非已量測的 Firestore 讀寫量。
 
 驗證：專項 27/27、既有 scoring/bridge/bracket/backfill 回歸 97/97，前端規格 51/51。此階段沒有重新執行 Emulator 效能測量或正式 Rules 驗收。未變更部署、CI、正式流程或資料。
+
+## 第五階段：結算收據、帳本及分桶封存（離線）
+
+現行一般／正式天梯流程由 `performAutoArchiveState` 分離積分與封存，正式積分呼叫只傳房號（分桶另帶 roomId/epoch），不讓前端重新計算積分。現行 `group-stages/settlement.cjs` 使用 `ladderTransactions/{parentCode}_{uid}`、計畫 settlement 收據及公私房間同一 transaction；既有分桶 `modules/scoring/four-court-archive.cjs` 核對 epoch、完整 bucket vector、賽果與 ranked settlement 收據。不建立第二套結算或帳本。
+
+新增 `settlement-readback.cjs`：
+- 分組正式積分：依已確認的合成完整來源核對房間、季別、收據、有效／入帳人數、唯一 ledger、名次與積分差額；僅返回季別及人數摘要，不輸出會員 ID、逐人分數或報名資料。缺少完整帳本或來源不是同一確認快照不可用於判定。
+- 分桶：直接重用既有 archive verifier，不重新實作封存契約；一般／ranked 結算回讀都保留既有版本與收據門檻。
+- 重複呼叫只讀回相同結果；不發放積分、不觸發重試、不確認正式帳本。既有 completion-flow mock 測試另驗證積分成功但封存失敗的重試只入帳一次。這不等同正式 callable 交易競爭實測。
+
+專項 32/32；一般賽事完成、天梯公式／入口、分組 core、分桶封存與收據既有回歸 40/40；前端規格 51/51。分組 coordinator 完整整合測試需要指定 demo-bxh-group-stages 與 loopback Firestore Emulator 8199，初次未設定環境即由測試 guard 停止，未連線預設／正式專案；本階段尚未執行該整合測試。一般 ranked 實際後端逐筆 ledger 及 TEST-S1 帳本未納入此 adapter，沒有宣稱全賽制／全帳本完成。下一階段以完整賽事生命週期、重連、跨房併行及既有分桶整合為驗收門檻。無正式資料、Rules、CI、部署變更。
