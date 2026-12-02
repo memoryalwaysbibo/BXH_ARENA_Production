@@ -5398,6 +5398,7 @@ function mapRegistrationError(e){
   const reason=String(e?.code||e?.message||'');
   if(['qr-checkin-state-stale','registration-roster-stale'].includes(reason))return '雲端名單或報到狀態已更新，請重新同步名單後再操作。';
   if(reason==='roster-cloud-write-failed')return '名單尚未寫入雲端，請確認連線後重新同步。';
+  if(reason==='roster-content-mismatch')return '雲端正備取或公開名單尚未一致，已停止抽籤或開始賽事。請重新同步名單後再試。';
   if(reason==='roster-readback-failed')return '無法確認雲端最新名單，請重新同步後再報到。';
   const code = (e && e.code) || (e && e.message) || "unknown";
   return REGISTRATION_ERROR_MESSAGES[code] || Object.entries(REGISTRATION_ERROR_MESSAGES).find(([key])=>String(e?.message||"").includes(key))?.[1] || "發生未知錯誤，請稍後再試";
@@ -10379,13 +10380,50 @@ async function syncLatestOnlineRosterBeforeLock(registrationRows){
   if(peopleOnsiteWaitlistManaged()) return refreshBackendRegistrationRoster(context);
   if(isCommunityQuickRegistration(state)) return refreshBackendRegistrationRoster(context,canCatchUpCommunityRegistrationRoster());
   if(!window.cloudSync||!window.cloudSync.listRegistrationsForAdmin) throw new Error("registration api unavailable");
-  const publicRoom=await window.cloudSync.getPublicTournamentFull(context.code);
+  const publicRoom=await window.cloudSync.getPublicTournamentFull(context.code,{serverOnly:!Array.isArray(registrationRows)});
   requireRegistrationRosterContext(context);
   if(window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(context.code)){
     if(publicRoom?.registrationRosterSyncBackendEnabled!==true)throw Error('backend-roster-sync-required');
     return refreshBackendRegistrationRoster(context,false,true);
   }
-  if(publicRoom?.registrationRosterSyncBackendEnabled===true) return refreshBackendRegistrationRoster(context);
+  if(publicRoom?.registrationRosterSyncBackendEnabled===true){
+    // Explicit V1 draw/start preflight only, never a listener polling loop.
+    // The existing final write still owns the transaction and stale-state fences.
+    const v1=[state,state.meta,publicRoom].every(x=>!x||
+      [undefined,null,1].includes(x.registrationFlowVersion)&&[undefined,null,1].includes(x.registrationQueueVersion)&&
+      !x.ticketRoomVersion&&!Object.hasOwn(x,'scoreStorage')&&!Object.hasOwn(x,'scoreBucketProjection')&&
+      x.battleMode!=="team"&&(!x.eventAuthority||x.eventAuthority==="official"));
+    if(!Array.isArray(registrationRows)&&v1&&publicRoom.eventAuthority==="official"&&
+       !["BXH-BZ2JW6","BXH-XJ7WJ5","BXH-XXDNAH","BXH-TKFB6E3F94"].includes(context.code)){
+      const proof=await window.cloudSync.readAdminRosterFromServer({code:context.code});
+      requireRegistrationRosterContext(context);
+      const rows=await window.cloudSync.listRegistrationsForAdmin(context.code,{serverOnly:true,activeOnly:true});
+      requireRegistrationRosterContext(context);
+      const a=proof?.data,b=proof?.publicData,c=proof?.counts;
+      const active=status=>rows.filter(r=>r.status===status);
+      const online=p=>p.source==="online"||(!p.source&&!!(p.registrationId||p.registrationUid||p.familyPlayerId));
+      const key=p=>p.familyPlayerId?"family:"+p.familyPlayerId:"self:"+(p.registrationId||p.registrationUid||"");
+      const same=(left,right)=>JSON.stringify(left)===JSON.stringify(right);
+      const identities=list=>list.filter(online).map(p=>JSON.stringify([key(p),p.name])).sort();
+      const expected=list=>list.map(r=>JSON.stringify([key(r),String(r.displayName||r.publicName||r.realName||"").trim()])).sort();
+      const visible=list=>list.map(p=>[p.id,p.name||"",p.checkedIn===true]);
+      const valid=rows.length<=400&&proof?.ok===true&&a?.id===context.roomId&&!a.startedAt&&Array.isArray(a.players)&&Array.isArray(b?.players)&&
+        Array.isArray(a.waitlistPlayers||[])&&Number.isSafeInteger(a.registrationRosterRevision??0)&&
+        (a.registrationRosterRevision??0)>=(state.registrationRosterRevision??0)&&
+        (a.registrationRosterRevision??0)===(b.registrationRosterRevision??0)&&
+        same(visible(a.players),visible(b.players))&&
+        new Set([...a.players,...(a.waitlistPlayers||[])].map(p=>p.id)).size===a.players.length+(a.waitlistPlayers||[]).length&&
+        same(identities(a.players),expected(active("confirmed")))&&
+        same(identities(a.waitlistPlayers||[]),expected(active("waitlist")))&&
+        ["confirmed","waitlist"].every(status=>c?.private?.[status+"Count"]===active(status).length&&c?.public?.[status+"Count"]===active(status).length);
+      if(!valid)throw Object.assign(new Error("roster-content-mismatch"),{code:"roster-content-mismatch"});
+      const before=JSON.stringify(state.players||[]);
+      applyRemoteState(a,true);
+      requireRegistrationRosterContext(context);
+      return {ok:true,changed:before!==JSON.stringify(state.players||[]),confirmed:active("confirmed").length};
+    }
+    return refreshBackendRegistrationRoster(context);
+  }
   const regs=Array.isArray(registrationRows)?registrationRows:await window.cloudSync.listRegistrationsForAdmin(context.code);
   requireRegistrationRosterContext(context);
   if(Array.isArray(registrationRows) && (registrationRows!==adminRegistrationsCache || peopleRosterBusy))

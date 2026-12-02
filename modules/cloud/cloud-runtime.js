@@ -121,7 +121,7 @@
         fx = {
           doc: fsMod.doc, setDoc: fsMod.setDoc, getDoc: fsMod.getDoc, getDocFromServer: fsMod.getDocFromServer, deleteDoc: fsMod.deleteDoc,
           onSnapshot: fsMod.onSnapshot, serverTimestamp: fsMod.serverTimestamp,
-          collection: fsMod.collection, query: fsMod.query, where: fsMod.where, startAfter: fsMod.startAfter, getDocs: fsMod.getDocs, updateDoc: fsMod.updateDoc,
+          collection: fsMod.collection, query: fsMod.query, where: fsMod.where, startAfter: fsMod.startAfter, getDocs: fsMod.getDocs, getDocsFromServer: fsMod.getDocsFromServer, updateDoc: fsMod.updateDoc,
           runTransaction: fsMod.runTransaction, writeBatch: fsMod.writeBatch, deleteField: fsMod.deleteField,
           increment: fsMod.increment, collectionGroup: fsMod.collectionGroup, orderBy: fsMod.orderBy, limit: fsMod.limit, getCountFromServer: fsMod.getCountFromServer, or: fsMod.or
         };
@@ -2892,8 +2892,9 @@
 
     // 完整公開鏡像讀取，供賽事詳細頁使用（仍然只有公開安全欄位，因為
     // publicTournaments 這個集合本身就不含私人資料）。
-    async getPublicTournamentFull(code){
-      const snap = await fx.getDoc(fx.doc(dbHandle, "publicTournaments", code));
+    async getPublicTournamentFull(code,options={}){
+      const ref=fx.doc(dbHandle, "publicTournaments", code);
+      const snap = options.serverOnly===true?await fx.getDocFromServer(ref):await fx.getDoc(ref);
       if(!snap.exists()) return null;
       const d=snap.data();
       let parsedData=null;
@@ -2932,9 +2933,10 @@
     async readStaffRegistrationRoster(code){
       return callEngagementFunction('readStaffRegistrationRoster',{code:String(code||'').trim().toUpperCase()},30000);
     },
-    async listRegistrationsForAdmin(code){
-      const q = fx.collection(dbHandle, "tournaments", code, "registrations");
-      const snap = await fx.getDocs(q);
+    async listRegistrationsForAdmin(code,options={}){
+      const ref = fx.collection(dbHandle, "tournaments", code, "registrations");
+      const q=options.activeOnly===true?fx.query(ref,fx.where("status","in",["confirmed","waitlist"]),fx.limit(401)):ref;
+      const snap = options.serverOnly===true?await fx.getDocsFromServer(q):await fx.getDocs(q);
       const results = [];
       snap.forEach(docSnap => { results.push(Object.assign({registrationId:docSnap.id},docSnap.data())); });
       return results;

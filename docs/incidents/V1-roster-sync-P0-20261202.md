@@ -57,3 +57,7 @@
 
 ## #942/#494 介面相容
 INC-03 不納入 V1、不等待其歷史日誌。#942 head d428b6a 的 3-file patch 僅於 scratch 工作樹與 #943 39a4e52 合併測試，無衝突；lobby standard 38/38、P0 Node 226/226、Chromium 12/12。#494 B 為公開報名名單展示，不能作 A 抽籤權威；名額只計 online registration，A runtime 包含現場選手/QR。未修改 #942/#494、未合併草稿、無正式 CI/部署。最終發布需保留兩案 core.js 修改且核對 fresh cache URL。
+
+## 12/03 正式來源回補與抽籤前核對
+#496 正式來源五個 generation 及 Rules SHA-256 已核對，QR/admin 報到私有版遞增但公版不變已重現。#943 在既有 backend V1 official individual 路徑的明確抽籤/開始動作增加唯讀 server proof（雙 roster revision、公私 confirmed ID/姓名/報到、active 正備取身份/姓名、雙方計數），51/46、同版異內容、來源姓名改變及計數偏差停止操作。讀取非同一交易，最終 draw transaction 必須重新核對，未修改控制器。無新增輪詢、無 B 寫入、無正式資料變更。V1 現場 receipt adapter 尚未接正式 legacy writer；保持既有權限，不能借 V2 授權。成本一次 preflight 路由 1 + 公私 2 + active rows 上限 401 讀，0 寫；未測正式帳單。維持雙草稿 PR #943/#496、正式 CI/合併/部署需黑爸授權。
+本輪前端 Node 227/227、Chromium 12/12；後端 Node 29/29、Python 3/3、Emulator 32/32。合計 303/303（不重複累計舊輪）。
