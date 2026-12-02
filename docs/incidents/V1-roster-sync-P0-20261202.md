@@ -47,3 +47,6 @@
 
 ## 正式來源唯讀核對
 黑爸已授權處理唯讀來源。12/02 正式 Rules 指紋已由既有成功預檢日誌取得；歷史候選與 11/27 已驗證的 sync/backfill source pins 不同，不能直接發布。後端 [#496](https://github.com/memoryalwaysbibo/BXH_ARENA_Functions_Production/pull/496) 新增固定範圍唯讀 capture 與離線校對工具，5/5 測試通過。仍缺目前 source bytes 與 Rules 全文；維持草稿，未正式 CI、合併、部署。詳見後端工作日誌。
+
+## 等待正式來源期間：現場收據補強
+前端離線候選現場新增使用 roomId+operationId、完整 readback proof，保留待確認、拒絕錯誤 receipt，延遲舊成功不清除更新操作，superseded 不自行重建。專項 6/6；後端真 demo Firestore 21/21。正式 authorizer/transport 未接線，保留原 #943/#496、權限與發布閘門。

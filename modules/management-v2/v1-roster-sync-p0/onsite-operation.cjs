@@ -6,9 +6,10 @@ function createOnsiteOperation({storage,newId,digest,send,verify,isCurrent}){
  if(!storage||![newId,digest,send,verify,isCurrent].every(x=>typeof x==='function'))throw Error('onsite-transport-required');
  return async ({uid,code,roomId,names})=>{
   const context={uid,code,roomId};
-  if(!uid||!code||!roomId||!isCurrent(context)||!Array.isArray(names)||!names.length||names.length>320||names.some(n=>typeof n!=='string'||!n.trim()||n.length>100))throw Error('room-context-changed');
+  if(!uid||!code||!roomId||!isCurrent(context)||!Array.isArray(names)||!names.length||names.length>320||names.some(n=>typeof n!=='string'||!n.trim()||n.length>100||/[\r\n\x00]/.test(n)))throw Error('room-context-changed');
+  const normalized=names.map(n=>n.trim());
   const key='bxh.v1OnsiteAdd.'+JSON.stringify([uid,code,roomId]);
-  const fingerprint=await digest(JSON.stringify(names.map(n=>n.trim())));
+  const fingerprint=await digest(JSON.stringify(normalized));
   if(typeof fingerprint!=='string'||!/^[0-9a-f]{64}$/.test(fingerprint))throw Error('receipt-fingerprint-unavailable');
   if(!isCurrent(context))throw Error('room-context-changed');
   let record;
@@ -23,11 +24,24 @@ function createOnsiteOperation({storage,newId,digest,send,verify,isCurrent}){
   // Keep the same id after any ambiguous result, including permission denied
   // on a retry: the first request might have committed before role revocation.
   try{
-   const result=await send({...context,operationId:record.operationId,names});
+   const result=await send({...context,operationId:record.operationId,names:normalized});
    if(!isCurrent(context))return {status:'pending',operationId:record.operationId};
-   if(result?.ok!==true||result.operationId!==record.operationId||
-      !await verify(context,result)||!isCurrent(context))return {status:'pending',operationId:record.operationId};
-   storage.removeItem(key);
+   if(result?.ok!==true||result.roomId!==roomId||result.operationId!==record.operationId||
+      result.addedCount!==normalized.length||!Array.isArray(result.playerIds)||result.playerIds.length!==normalized.length||
+      new Set(result.playerIds).size!==normalized.length||result.playerIds.some(id=>typeof id!=='string'||!id)||
+      !Number.isSafeInteger(result.registrationRosterRevision)||result.registrationRosterRevision<1)return {status:'pending',operationId:record.operationId};
+   const proof=await verify(context,result);
+   if(proof?.reason==='operation-superseded'&&proof.roomId===roomId&&proof.operationId===record.operationId&&isCurrent(context))
+      return {status:'superseded',operationId:record.operationId};
+   if(proof?.ok!==true||proof.verified!==true||proof.roomId!==roomId||proof.operationId!==record.operationId||
+      proof.addedCount!==result.addedCount||!Array.isArray(proof.playerIds)||
+      JSON.stringify(proof.playerIds)!==JSON.stringify(result.playerIds)||
+      !Number.isSafeInteger(proof.registrationRosterRevision)||proof.registrationRosterRevision<result.registrationRosterRevision||
+      !isCurrent(context))return {status:'pending',operationId:record.operationId};
+   // A second tab or overlapping response can have already completed this
+   // operation and stored a newer one. Never delete its pending receipt.
+   const latest=JSON.parse(storage.getItem(key)||'null');
+   if(latest?.operationId===record.operationId&&latest.fingerprint===record.fingerprint)storage.removeItem(key);
    return {status:'confirmed',result};
   }catch{return {status:'pending',operationId:record.operationId};}
  };
