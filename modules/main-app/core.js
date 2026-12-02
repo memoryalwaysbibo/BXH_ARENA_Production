@@ -16839,14 +16839,24 @@ function lobbyPlayerRosterHtml(t){
   const players=lobbyPublicPlayers(t);
   const confirmed=Number(t&&t.confirmedCount||0);
   const checked=players.filter(p=>p.checkedIn).length;
-  const count=players.length||confirmed;
-  const countText=count+" 人"+(players.length&&checked?" · 已報到 "+checked:"");
+  // Before an individual registration event starts, the public seat summary
+  // and bracket roster are separate projections. A nonempty partial roster
+  // must never override the registration count or pretend to be complete.
+  const registrationSummary=t.phase==="waiting"&&t.registrationEnabled===true&&
+    t.authority!=="community"&&t.battleMode!=="team"&&!t.registrationSelection;
+  const waitlist=registrationSummary&&t.waitlistEnabled?Math.max(0,Number(t.waitlistCount)||0):0;
+  const count=registrationSummary?confirmed+waitlist:players.length||confirmed;
+  const countText=count+" 人"+(registrationSummary?` · 正取 ${confirmed}／備取 ${waitlist}`:"")+
+    (players.length&&checked?" · 已報到 "+checked:"");
+  const incomplete=registrationSummary&&players.length<confirmed;
+  const syncNote=incomplete?`<div class="lobby-roster-note" role="status">公開正取名單已同步 ${players.length}/${confirmed} 人，尚未完整；備取人數另計。</div>`:"";
   const body=players.length
     ? `<div class="lobby-roster-list">${players.map((p,i)=>`<div class="lobby-roster-player"><span class="lobby-roster-index">${String(i+1).padStart(2,"0")}</span><button type="button" class="lobby-roster-name lobby-roster-card-link" data-action="card-event-open" data-code="${esc(t.code)}" data-player-id="${esc(p.id)}" aria-label="查看 ${esc(p.name)} 的公開玩家名片">${esc(p.name)}</button>${p.checkedIn?'<span class="badge badge-ok">已報到</span>':""}</div>`).join("")}</div>
        <div class="lobby-roster-note">僅顯示公開名稱與報到狀態；點名稱可查看公開名片。電話、Email 與帳號識別資料不會顯示。</div>`
     : `<div class="lobby-roster-empty">${confirmed>0?"已有正取玩家，但正式公開名單尚未同步。":"目前尚無公開參賽名單。"}</div>`;
   return `<details class="lobby-roster-block">
     <summary class="lobby-roster-head"><span>👥 參賽玩家</span><span class="lobby-roster-count">${countText}</span></summary>
+    ${syncNote}
     ${body}
   </details>`;
 }

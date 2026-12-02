@@ -95,7 +95,7 @@ function harness() {
   vm.runInContext('captureLobbyContext(); myRegistrationsCache=[];', context);
   const api = vm.runInContext(`({
     apply: applyPublicTournamentItems, signature: publicTournamentListSignature, summary: lobbySummary,
-    actions: lobbyRegistrationButtons, capture: captureLobbyContext, current: lobbyContextIsCurrent,
+    actions: lobbyRegistrationButtons, roster: lobbyPlayerRosterHtml, capture: captureLobbyContext, current: lobbyContextIsCurrent,
     request: requestLobbyRender, reconcile: reconcileLobbyContext, refresh: reconcilePublicTournamentsNow,
     subscribe: startPublicTournamentsRealtime, stop: stopPublicTournamentsRealtime,
     handle: handleAction, remember: rememberLobbyTemplate, patchChildren: patchLobbyChildren,
@@ -603,4 +603,32 @@ test('shipped lobby hover fix only disables the card filter and has a fresh styl
   assert.match(css, /\[data-lobby-root\]\s+\.lobby-compact-card:hover\s*\{\s*filter\s*:\s*none\s*!important\s*;?\s*\}/);
   const index = read('index.html');
   assert.match(index, /href="modules\/main-css\/lobby-community\.css\?[^"\n]*lobby-hover=20261011-1[^"\n]*"/);
+});
+
+test('prestart official roster reports 24 confirmed and 8 waitlisted without fabricating missing names', () => {
+  const h=harness();
+  const players=Array.from({length:16},(_,i)=>({id:'p'+i,name:'Player '+i,checkedIn:i===0}));
+  const item=row({capacity:24,confirmedCount:24,waitlistCapacity:8,waitlistCount:8,parsedData:{players}});
+  const html=h.roster(h.summary(item));
+  assert.match(html,/32 人 · 正取 24／備取 8 · 已報到 1/);
+  assert.match(html,/公開正取名單已同步 16\/24 人/);
+  assert.equal((html.match(/data-player-id=/g)||[]).length,16);
+  const complete={...item,parsedData:{players:Array.from({length:24},(_,i)=>({id:'p'+i,name:'Player '+i}))}};
+  const updated=h.roster(h.summary(complete));
+  assert.match(updated,/32 人 · 正取 24／備取 8/);
+  assert.doesNotMatch(updated,/尚未完整/);
+  assert.equal((updated.match(/data-player-id=/g)||[]).length,24);
+  assert.notEqual(h.signature([item]),h.signature([complete]));
+});
+
+test('prestart registration summary keeps waitlist separate and does not change team or live roster counts', () => {
+  const h=harness(), players=[{id:'p1',name:'A'},{id:'p2',name:'B'}];
+  const item=row({confirmedCount:4,waitlistCount:2,parsedData:{players}});
+  assert.match(h.roster(h.summary(item)),/6 人 · 正取 4／備取 2/);
+  assert.match(h.roster(h.summary({...item,waitlistEnabled:false})),/4 人 · 正取 4／備取 0/);
+  for(const overrides of [{battleMode:'team'},{eventAuthority:'community'},{registrationSelection:{}},{tournamentPhase:'live',parsedData:{players,startedAt:1}}]){
+    const html=h.roster(h.summary({...item,...overrides}));
+    assert.match(html,/lobby-roster-count">2 人</);
+    assert.doesNotMatch(html,/尚未完整/);
+  }
 });
