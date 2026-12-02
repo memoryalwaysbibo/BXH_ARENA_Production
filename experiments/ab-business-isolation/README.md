@@ -181,3 +181,14 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 - 人工 reference 差異、跨房來源與 reference 例外各獨立分類，不隱藏為 matched。未執行完整歷史賽制、帳本、裁判 UI、真正讀寫及正式監聽。
 
 本輪專項 48/48；既有 roster、QR、V3、抽籤、裁判及 completion-flow 回歸 182/182；前端規格 51/51。沒有新的性能量測。下一步應優先核對既有正式開賽確認結果實際包含的前後版本，再以離線同一來源交易的回讀契約完善 shadow，而不是對前端備註或權限拒絕增加放行條件。發布評估維持未就緒。
+
+### 第七階段（第三輪）：開賽版本與交易回覆診斷
+
+核對本 repo 現行實作：
+- 一般 `cloud-runtime.js:pushUpdate` 在 transaction 內更新 QR/onsite fence 與公私資料。一般開賽回覆為布林成功，不是完整前後版本收據。既有 bracketCommit 的特定回覆含 committed data/publicData，不可與一般開賽回覆混用。
+- `registration-flow-v2/backend/lifecycle.cjs` 的 start transaction 會一併寫入私房、公開鏡像、既有 operation log；start result 是 ok、startedAt、drawId，沒有完整 pre/post vector。現行 `bracket-commit.js:createServer` 另做成對回讀核對，不以 callable 成功單獨視為畫面確認。
+- 前端 server lifecycle 依既有啟用範圍選路，不是單憑 V1/V2/V3 報名標記自動選路。未核實正式啟用清單或改變任何路由。
+
+新增離線 `start-observation.cjs`：只對既有已確認來源做前後診斷，區分內容異動、版本倒退、QR fence 相符的增量、其他版本異動、回覆不一致。即使名單完全相同且 QR 正常推進、回覆 drawId/startedAt 相符，仍標記 versionBinding: unavailable，不推斷原子交易關聯、不產生開賽收據、不提供任何放行決策。保守 roster-recovery.start 與既有 shadow 未改為接受該增量；正式接線仍需可信來源提供版本證據。
+
+5 組新測試使用現有 QR fence 與 publicProjection、合成 receipt 形狀；不是實際 callable、正式交易或授權驗證。專項 53/53，既有抽籤、恢復、名單、V3 與 QR 回歸 157/157，前端 51/51。無新性能量測。正式發布仍未就緒，下一步先明確定義只供觀察的交易結果版本資訊以及來源一致性驗收，另行評估實際後端整合；保留原權限、Rules 及回復路由。
