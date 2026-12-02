@@ -314,3 +314,11 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 既有 `real-writers-lab.cjs` 新增本機唯讀 transaction（paired roots + receipt query），使每次觀察使用同一讀取快照。正常實際 QR handler 完成八筆報到，前後觀察 0→8、attendance=8；再使唯讀觀察與正常取消報到交易同時發起，本輪觀察得到完整舊狀態 8（沒有混合資料），取消完成後重新讀回 7 且 attendance=1。符合 read-only snapshot 不是鎖定未來開賽的證據：必須在實際既有業務交易核對最新來源，不得用舊觀察決定開賽。正備取變動、版本倒退及 phase 變化是合成單元測試，未執行實際 promotion/start 併行。
 
 證據 `evidence/confirmation-review-lab.json`；8/8 A、8/8 B 及一次取消報到成功，B 既有根文件未變、後續公開追上。唯讀觀察及取消報到不計入 A/B 工作負載指標；沒有性能因果推論。專項 71/71、既有回歸 257/257、前端 51/51。尚未將這個 read-only transaction 接入正式路徑（它增加 receipt query，需評估成本及原授權）；不改正式資料、Rules、CI 或部署。
+
+## BXH-648T5M 基準後第一輪：共用同步重試排程
+
+依 S-Check 時間線及 Cloud Audit Logs（見 evidence/production-baseline-20261202.md），既有 core.js 發現 15 秒 queueCloudSyncRetry：尚未完成的 async tick 可能與下一次 tick 重疊，重複排入 whole-room write；一般 retry 回覆為 definitive permission failure 時原 interval 亦未停止。這是原始碼可核對的改善點，不等於已確認 23:44–23:49 的正式拒絕必定由此 timer 造成。
+
+本輪候選修改 core.js：單一 timer 同時只執行一個 retry；綁定既有 room/登入 context，延遲排程不再執行其他 context 的工作；一般同步明確授權拒絕時停止自動 timer、保留 pending 與人工恢復，原本暫時性錯誤與封存待同步路徑仍保留。沒有修改任何授權條件、Rules、後端 API 或資料。不能把此候選視為 #937 修復。封存路徑本身的錯誤分類、實際 S1 送分 504、抽籤交易競爭及正式 15 秒來源仍需分開核實。
+
+新 cloud-retry.test.cjs 使用實際函式切片測試重疊、拒絕停止、暫時性及封存恢復、context 變化；專項 75/75，既有 community quick registration、bracket commit、completion flow 257/257，前端規格 51/51。無正式發布、CI、資產 cache key 或正式資料變更。

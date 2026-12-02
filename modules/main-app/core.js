@@ -6896,34 +6896,59 @@ async function flushCloudStateWrites(){
 function queueCloudSyncRetry(tournamentId, code){
   cloudSyncPending = true;
   if(cloudSyncQueueTimer) return;
-  cloudSyncQueueTimer = setInterval(async ()=>{
+  let inFlight=false;
+  const actorUid=currentAuthUid();
+  const stop=()=>{
+    clearInterval(timer);
+    if(cloudSyncQueueTimer===timer)cloudSyncQueueTimer=null;
+  };
+  const current=()=>cloudSyncQueueTimer===timer&&state.id===tournamentId&&state.cloudCode===code&&currentAuthUid()===actorUid;
+  const timer=setInterval(async ()=>{
+    if(!current()||!cloudSyncPending||!cloudAvailable()){stop();return;}
+    if(inFlight)return;
     if(window.BXHRefereeSyncRecovery?.isBusy())return;
     if(window.BXHBracketCommit&&bracketCommitBlocked())return;
     if(communitySettingsWriteGate&&communitySettingsWriteGate.isCurrent()&&communitySettingsWriteGate.roomId===tournamentId&&communitySettingsWriteGate.roomCode===code)return;
-    if(!cloudSyncPending || state.id!==tournamentId || state.cloudCode!==code || !cloudAvailable()){
-      clearInterval(cloudSyncQueueTimer); cloudSyncQueueTimer=null; return;
-    }
+    inFlight=true;
     try{
       if(state.settlementPhase==="sync-pending" && isTournamentFullyDecided()){
         const ok=await finishTournament();
-        if(ok){clearInterval(cloudSyncQueueTimer);cloudSyncQueueTimer=null;}
+        if(ok)stop();
         return;
       }
       cloudStatus = "connecting";
-      const ok = await enqueueCloudStateWrite(code, cloneStateForSave(state));
+      const ok = await enqueueCloudStateWrite(code, cloneStateForSave(state), {isCurrent:current});
+      if(!current())return;
       if(ok){
         cloudSyncPending=false;
         cloudStatus = "connected";
         cloudLastSyncAt = Date.now();
-        clearInterval(cloudSyncQueueTimer); cloudSyncQueueTimer=null;
+        stop();
         showToast("已同步雲端");
         render();
       }else{
+        const error=window.__BXH_LAST_CLOUD_ERROR_CODE;
+        // A definite authorization rejection is not a transient outage.
+        // Keep the pending state for explicit recovery, but stop the timer.
+        if(['permission-denied','firestore/permission-denied','unauthenticated','auth/unauthenticated'].includes(error)){
+          stop();
+          cloudAccessLimited=true;
+          cloudAccessMessage="此帳號沒有執行這項雲端寫入的權限，請確認登入及授權後再重試。";
+        }
         cloudStatus = "error";
         render();
       }
-    }catch(e){ /* keep retrying on the interval */ }
+    }catch(e){
+      if(current()&&['permission-denied','firestore/permission-denied','unauthenticated','auth/unauthenticated'].includes(e?.code)){
+        stop();
+        cloudAccessLimited=true;
+        cloudAccessMessage="此帳號沒有執行這項雲端寫入的權限，請確認登入及授權後再重試。";
+        cloudStatus="error";
+        render();
+      }
+    }finally{inFlight=false;}
   }, 15000);
+  cloudSyncQueueTimer=timer;
 }
 
 // Builds a copy of the tournament state safe to expose to unauthenticated
