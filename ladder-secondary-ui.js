@@ -428,7 +428,7 @@
     var rows=sortedLogs(logs);
     var currentSeason=(typeof ladderPublicData!=="undefined"&&ladderPublicData&&ladderPublicData.control&&ladderPublicData.control.currentSeason)||"S1";
     var actorHead=adminMode?"<th>操作人</th>":"";
-    var actorCell=function(row){return adminMode?"<td>"+escLocal(row.actorName||row.actorUid||"—")+"</td>":"";};
+    var actorCell=function(row){return adminMode?"<td>"+escLocal(ladderTransactionActorLabel(row))+"</td>":"";};
     var body=rows.map(function(row){
       var delta=deltaOf(row);
       var type=row.type==="event"?"賽事積分":row.type==="adjustment"?"手動更正":String(row.type||"—");

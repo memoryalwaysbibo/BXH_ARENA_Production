@@ -5596,7 +5596,7 @@ function renderStableLobbyScreen(app,html){
   const context=captureLobbyContext(),fragment=document.createElement("template");fragment.innerHTML=html;
   if(!isTournamentLobbyVisible()||!fragment.content.querySelector("[data-lobby-root]")||lobbyMountedContext!==context.key||!app.querySelector("[data-lobby-root]")){
     app.innerHTML=html;lobbyTemplates=new WeakMap();rememberLobbyTemplate(app);
-    lobbyMountedContext=isTournamentLobbyVisible()?context.key:"";return false;
+    lobbyMountedContext=isTournamentLobbyVisible()?context.key:"";reconcileLobbyRosterWatches();return false;
   }
   const focused=document.activeElement;
   const anchor=[...app.querySelectorAll("[data-lobby-code]")].find(n=>n.getBoundingClientRect().bottom>0);
@@ -5621,6 +5621,7 @@ function renderStableLobbyScreen(app,html){
   const delta=anchor?.isConnected?anchor.getBoundingClientRect().top-anchorTop:0;
   if(delta||window.scrollY!==scrollY)window.scrollTo(scrollX,scrollY+delta);
   if(patch.deferred)lobbyRenderPending=true;
+  reconcileLobbyRosterWatches();
   return true;
 }
 function releaseLobbyGesture(){
@@ -5637,10 +5638,58 @@ window.addEventListener("blur",releaseLobbyGesture);
 window.addEventListener("offline",markLobbySourceUnknown);
 // End stable lobby rendering helpers.
 
+// Staged independently of the registration writer. No polling, no listener
+// until a roster is opened, and no listeners survive leaving the lobby.
+const lobbyRosterWatches=new Map();
+function lobbyRosterFeatureEnabled(){return window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED===true;}
+function lobbyRosterReadEligible(t){
+  return Array.isArray(window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES)&&window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES.includes(t?.code)&&
+    t?.phase==="waiting"&&t.registrationEnabled===true&&t.authority==="official"&&
+    t.battleMode!=="team"&&!t.registrationSelection&&!t.eventCancelled&&t.roomAccessMode==="public"&&
+    t.visibility==="public"&&t.raw?.registrationVisibility!=="private"&&t.raw?.onsiteWaitlistServerOwned!==true&&
+    Number.isSafeInteger(t.publishedAt)&&t.publishedAt>0&&Number(t.raw?.confirmedCount)===t.confirmedCount&&
+    /^BXH-[A-Z0-9]{4,16}$/.test(t.code||"")&&
+    [null,undefined,1].includes(t.raw?.registrationFlowVersion)&&[null,undefined,1].includes(t.raw?.registrationQueueVersion);
+}
+function stopLobbyRosterWatches(){
+  for(const watch of lobbyRosterWatches.values())try{watch.stop?.();}catch{}
+  lobbyRosterWatches.clear();
+}
+function reconcileLobbyRosterWatches(){
+  if(!lobbyRosterFeatureEnabled()||!isTournamentLobbyVisible()){stopLobbyRosterWatches();return;}
+  const api=window.cloudSync;
+  if(typeof api?.watchLobbyRegistrationRoster!=="function")return;
+  const desired=new Map();
+  if(publicTournamentsFreshness==="server"){
+    const rooms=new Map((publicTournamentsCache||[]).map(raw=>[raw.code,lobbySummary(raw)]));
+    for(const el of document.querySelectorAll("details[data-lobby-registration-roster][open]")){
+      const card=el.closest("details[data-lobby-code]");
+      const code=card?.getAttribute("data-lobby-code"),t=rooms.get(code);
+      if(card?.open&&lobbyRosterReadEligible(t))desired.set(code,t.publishedAt);
+    }
+  }
+  for(const [code,watch] of lobbyRosterWatches){
+    if(desired.get(code)!==watch.publishedAt){lobbyRosterWatches.delete(code);try{watch.stop?.();}catch{}}
+  }
+  for(const [code,publishedAt] of desired){
+    if(lobbyRosterWatches.has(code))continue;
+    const watch={publishedAt,data:null,error:false,stop:null},context=captureLobbyContext();
+    lobbyRosterWatches.set(code,watch);
+    const current=()=>lobbyContextIsCurrent(context)&&lobbyRosterWatches.get(code)===watch;
+    const receive=data=>{
+      if(!current())return;
+      const next=data?.ready===true&&data.publishedAt===publishedAt?data:null;
+      if(!watch.error&&JSON.stringify(next)===JSON.stringify(watch.data))return;
+      watch.error=false;watch.data=next;requestLobbyRender();
+    };
+    const fail=()=>{if(current()){watch.data=null;watch.error=true;requestLobbyRender();}};
+    try{watch.stop=api.watchLobbyRegistrationRoster(code,receive,fail);}catch{fail();}
+  }
+}
 function publicTournamentListSignature(items){
   return JSON.stringify((Array.isArray(items)?items:[]).filter(t=>t&&t.code).map(raw=>{
     const summary=lobbySummary(raw);const {raw:ignored,...view}=summary;
-    return {...view,players:lobbyPublicPlayers(summary)};
+    return {...view,players:lobbyPublicPlayers(summary),registrationRoster:lobbyRegistrationRoster(summary)};
   }).sort((a,b)=>String(a.code).localeCompare(String(b.code))));
 }
 // Official R2 is deliberately limited to the guest lobby for the initial staged rollout.
@@ -5698,7 +5747,7 @@ async function hydrateHomepageR2Card(code){
     applyPublicTournamentItems(next,{source:{ok:true,r2:true,fromCache:false,hasPendingWrites:false}});requestLobbyRender();
   }catch{if(homepageR2Controller===controller&&homepageR2PageVersion===version)homepageR2DetailReads.delete(code);}
 }
-document.addEventListener("toggle",e=>{const el=e.target;if(el?.open&&el.matches?.("details[data-lobby-code]"))void hydrateHomepageR2Card(el.getAttribute("data-lobby-code"));},true);
+document.addEventListener("toggle",e=>{const el=e.target;if(el?.open&&el.matches?.("details[data-lobby-code]"))void hydrateHomepageR2Card(el.getAttribute("data-lobby-code"));if(el?.matches?.("details[data-lobby-code],details[data-lobby-registration-roster]"))reconcileLobbyRosterWatches();},true);
 
 function applyPublicTournamentItems(items,{renderIfChanged=true,source=null}={}){
   const previousFreshness=publicTournamentsFreshness;
@@ -5725,6 +5774,7 @@ function detachPublicTournamentsRealtime(){
   if(dispose){try{dispose();}catch(e){}}
 }
 function stopPublicTournamentsRealtime(){
+  stopLobbyRosterWatches();
   detachPublicTournamentsRealtime();
   publicTournamentsRealtimeRetryPending=false;
   if(publicTournamentsReconcileTimer){
@@ -16841,11 +16891,45 @@ function lobbyPublicPlayers(t){
     checkedIn:p.checkedIn===true
   })).filter(p=>p.name);
 }
+// Candidate read-model contract. A backend must supply both groups from the
+// same authoritative registration snapshot; absent or inconsistent data is
+// not promoted into a complete list and never changes registration actions.
+function lobbyRegistrationRoster(t){
+  if(!lobbyRosterFeatureEnabled()||!lobbyRosterReadEligible(t))return null;
+  const data=lobbyRosterWatches.get(t.code)?.data;
+  if(data?.version!==1||!Array.isArray(data.confirmed)||!Array.isArray(data.waitlist))return null;
+  if(lobbyRosterFeatureEnabled()&&(!lobbyRosterReadEligible(t)||publicTournamentsFreshness!=="server"||data.ready!==true||data.publishedAt!==t.publishedAt))return null;
+  const seen=new Set();
+  function clean(rows){
+    const out=[];
+    for(const p of rows){
+      if(!p||typeof p.key!=="string"||!p.key||seen.has(p.key)||typeof p.name!=="string"||!p.name.trim())return null;
+      seen.add(p.key);out.push({key:p.key,name:p.name.trim()});
+    }
+    return out;
+  }
+  const confirmed=clean(data.confirmed),waitlist=clean(data.waitlist);
+  if(!confirmed||!waitlist||confirmed.length!==Number(t.raw.confirmedCount)||confirmed.length!==t.confirmedCount||waitlist.length!==Number(t.raw.waitlistCount||0)||(!t.waitlistEnabled&&waitlist.length>0))return null;
+  return {confirmed,waitlist};
+}
 function lobbyPlayerRosterHtml(t){
-  if(t.raw?.__r2Summary&&!t.raw.__r2DetailLoaded)return `<div class="lobby-roster-note">展開後讀取公開名單與活動介紹</div>`;
+  if(t.raw?.__r2Summary&&!t.raw.__r2DetailLoaded)return `<div class="lobby-roster-note">展開後讀取名單與活動介紹</div>`;
   const players=lobbyPublicPlayers(t);
   const confirmed=Number(t&&t.confirmedCount||0);
   const checked=players.filter(p=>p.checkedIn).length;
+  const registrationSummary=lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t);
+  const projection=lobbyRegistrationRoster(t);
+  const waitlist=registrationSummary&&t.waitlistEnabled?Math.max(0,Number(t.waitlistCount)||0):0;
+  if(projection){
+    const section=(label,rows,total,group)=>`<details class="lobby-roster-block" data-lobby-section="roster-${group}"><summary class="lobby-roster-head"><span>${label}</span><span class="lobby-roster-count">${total} 人</span></summary>
+      ${rows.length?`<div class="lobby-roster-list">${rows.map((p,i)=>`<div class="lobby-roster-player"><span class="lobby-roster-index">${String(i+1).padStart(2,"0")}</span><span class="lobby-roster-name">${esc(p.name)}</span></div>`).join("")}</div>`:`<div class="lobby-roster-empty">${total?"名單確認中":"目前無玩家"}</div>`}</details>`;
+    return `<details class="lobby-roster-block" data-lobby-registration-roster=""><summary class="lobby-roster-head"><span>👥 報名玩家</span><span class="lobby-roster-count">${confirmed+waitlist} 人 · 正取 ${confirmed}／備取 ${waitlist}</span></summary>
+      ${section("正取玩家名單",projection.confirmed,confirmed,"confirmed")+section("備取玩家名單",projection.waitlist,waitlist,"waitlist")}
+    </details>`;
+  }
+  if(lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t)){
+    return `<details class="lobby-roster-block" data-lobby-registration-roster=""><summary class="lobby-roster-head"><span>👥 報名玩家</span><span class="lobby-roster-count">${confirmed+waitlist} 人 · 正取 ${confirmed}／備取 ${waitlist}</span></summary><div class="lobby-roster-note" role="status">${lobbyRosterWatches.get(t.code)?.error?"名單暫時無法確認，請收合後重新展開":"正在確認報名名單…"}</div></details>`;
+  }
   const count=players.length||confirmed;
   const countText=count+" 人"+(players.length&&checked?" · 已報到 "+checked:"");
   const body=players.length
@@ -16869,6 +16953,7 @@ function lobbyCard(t, kind, loggedIn, expanded=false){
     t.location?`地點｜${esc(t.location)}`:"",
     `賽制｜${esc(FORMAT_LABELS[t.formatType]||t.formatType||"—")}`,
     isUnlimitedCommunityRegistration(t)?`名額｜${Number(t.confirmedCount||0)} 人已報名／不限人數`:t.capacity?`名額｜${Number(t.confirmedCount||0)} / ${Number(t.capacity||0)}`:"",
+    lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t)&&t.waitlistEnabled?`備取｜${Number(t.waitlistCount||0)} / ${Number(t.waitlistCapacity||0)}`:"",
     t.fee!=null?`報名費｜${esc(String(t.fee))} 元`:"",
     t.checkInAt?`報到｜${esc(t.checkInAt)}`:"",
     t.closeAt?`報名截止｜${esc(new Date(t.closeAt).toLocaleString())}`:"",
@@ -17391,7 +17476,22 @@ function renderStaffRegistrationRoster(){
   const status={confirmed:'正取',waitlist:'備取'};
   const confirmed=rows?.filter(row=>row.status==='confirmed').length;
   const waitlist=rows?.filter(row=>row.status==='waitlist').length;
-  const controls=window.BXHRosterView?.controls({contextKey:registrationRosterContextKey(),section:'confirmed'})||'';
+  const needsCheckin=!!state.meta?.checkinRequired;
+  const pending=rows?.filter(row=>row.status==='confirmed'&&needsCheckin&&row.checkedIn!==true);
+  const checked=rows?.filter(row=>row.status==='confirmed'&&(!needsCheckin||row.checkedIn===true));
+  const navItems=[
+    ['confirmed','正取',confirmed],
+    ['pending','待報到',pending?.length],
+    ['checked',needsCheckin?'已報到':'有效參賽',checked?.length],
+    ['waitlist','備取',waitlist],
+    ['tools','新增／同步',null],
+    ['bracket','賽事編排',null]
+  ];
+  const requestedSection=typeof peopleRosterSection==='string'?peopleRosterSection:'confirmed';
+  const section=navItems.some(item=>item[0]===requestedSection&&item[0]!=='bracket')?requestedSection:'confirmed';
+  const subnav='<div class="people-subnav">'+navItems.map(([id,label,count])=>'<button class="btn '+(section===id?'btn-primary':'btn-ghost')+'" data-action="people-section" data-section="'+id+'" '+(id==='bracket'?'disabled aria-disabled="true" title="此身分無法操作賽事編排"':'')+'><strong>'+label+'</strong>'+(count!=null?'<span>'+count+' 人</span>':'')+'</button>').join('')+'</div>';
+  const viewRows=rows?.filter(row=>section==='confirmed'?row.status==='confirmed':section==='pending'?pending.includes(row):section==='checked'?checked.includes(row):section==='waitlist'?row.status==='waitlist':false);
+  const controls=section==='tools'?'':(window.BXHRosterView?.controls({contextKey:registrationRosterContextKey(),section})||'');
   const checkinLabel=row=>{
     if(row.status!=='confirmed')return '—';
     if(!state.meta?.checkinRequired)return '免報到';
@@ -17405,11 +17505,11 @@ function renderStaffRegistrationRoster(){
     if(!registrationId&&!playerId)return '—';
     return `<button class="btn btn-primary btn-sm" data-action="staff-roster-promote" ${registrationId?`data-registration-id="${esc(registrationId)}"`:`data-player-id="${esc(playerId)}"`} ${staffPromotionBusy||peopleRosterBusy||staffCheckinBusy?'disabled':''}>升正取</button>`;
   };
-  return `<div id="people-roster-view">${controls}<div class="panel"><div class="panel-title">玩家名單</div>
+  return `${subnav}<div id="people-roster-view">${controls}<div class="panel"><div class="panel-title">${navItems.find(item=>item[0]===section)[1]}</div>
     <p class="hint">${staffRosterCache?.promotionEnabled===true?'升正取會即時核對名額；名額已滿時請由房主調整。':staffRosterCache?.checkinEnabled===true?'可為正取選手報到或取消報到；請依實際到場選手逐位操作。':'工作人員可同步查看正取、備取與報到狀態。'}</p>
     <button class="btn btn-primary" data-action="load-staff-registration-roster" ${peopleRosterBusy||staffCheckinBusy||staffPromotionBusy?'disabled':''}>${peopleRosterBusy?'同步中…':'重新同步名單'}</button>
     ${adminRegistrationsError?`<div class="banner warn" role="alert">${esc(adminRegistrationsError)}</div>`:''}
-    ${rows?`<p>正取 ${confirmed} 人 ／ 備取 ${waitlist} 人</p><div class="table-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>名單</th><th>報到</th>${staffRosterCache?.promotionEnabled===true?'<th>遞補</th>':''}</tr></thead><tbody>${rows.map((row,index)=>`<tr><td>${index+1}</td><td class="people-col-name">${esc(row.name)}</td><td>${status[row.status]||'—'}</td><td>${checkinLabel(row)}</td>${staffRosterCache?.promotionEnabled===true?`<td>${promotionLabel(row)}</td>`:''}</tr>`).join('')}</tbody></table></div>`:`<div class="empty-state">${adminRegistrationsError?'尚未取得最新名單':'正在讀取玩家名單…'}</div>`}
+    ${section==='tools'?'<p class="hint">此身分可重新同步名單；其他操作依既有授權。</p>':rows?`<p>正取 ${confirmed} 人 ／ 備取 ${waitlist} 人</p><div class="table-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>名單</th><th>報到</th>${staffRosterCache?.promotionEnabled===true?'<th>遞補</th>':''}</tr></thead><tbody>${viewRows.map((row,index)=>`<tr><td>${index+1}</td><td class="people-col-name">${esc(row.name)}</td><td>${status[row.status]||'—'}</td><td>${checkinLabel(row)}</td>${staffRosterCache?.promotionEnabled===true?`<td>${promotionLabel(row)}</td>`:''}</tr>`).join('')}</tbody></table></div>`:`<div class="empty-state">${adminRegistrationsError?'尚未取得最新名單':'正在讀取玩家名單…'}</div>`}
     </div></div>`;
 }
 function canManageRegistrationRoster(){

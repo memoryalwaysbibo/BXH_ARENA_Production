@@ -102,7 +102,7 @@ jobs:
       - name: Verify QR camera lifecycle and existing check-in routing
         run: node --test tests/qr-scanner-lifecycle.test.cjs qr-checkin/ui.test.cjs
       - name: Verify latest member location and regional leaderboard states
-        run: node --test tests/ladder-location.test.cjs tests/ladder-adjust-modal.test.cjs
+        run: node --test tests/ladder-location.test.cjs tests/ladder-adjust-modal.test.cjs tests/ladder-history-access.test.cjs tests/ladder-event-actor-label.test.cjs
       - name: Verify interface theme account isolation
         run: |
           node tests/theme-entrance-account.test.cjs
@@ -306,6 +306,7 @@ jobs:
         run: |
           node --test tests/ladder-location-browser.test.cjs
           node tests/ladder-adjust-modal.browser.cjs
+          node tests/ladder-history-actor.browser.cjs
       - name: Verify isolated community quick registration in Chromium
         if: ${{ !cancelled() && steps.install_ui.outcome == 'success' }}
         run: node tests/e2e/community-quick-registration-browser.cjs
