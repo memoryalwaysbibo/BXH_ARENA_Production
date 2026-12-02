@@ -26,4 +26,4 @@
 - 現場新增必須盤查原子 roster/receipt、防重複/操作 ID、並發與既有權限；抽籤與開賽需核對最新伺服器快照並在提交交易再檢查，與 #937 交界需審核。暫不寫入或更換現場入口。
 
 ## PR
-- 前後端均保留獨立分支；正式 CI 不得自行執行。PR 編號於建立後回填工作回報。
+- 前端 [#943](https://github.com/memoryalwaysbibo/BXH_ARENA_Production/pull/943)；後端 [#496](https://github.com/memoryalwaysbibo/BXH_ARENA_Functions_Production/pull/496)，皆草稿、獨立分支。提交使用 [skip ci]，不手動執行正式 CI；正式 CI、合併、部署須黑爸授權。
