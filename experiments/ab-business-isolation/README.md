@@ -253,3 +253,9 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 新增 [整合與發布門檻](INTEGRATION-PLAN.md)，逐項核對現行來源、既有分桶能力與可逆試點／回復範圍。新增 `integration-boundary.test.cjs`，載入原有 `readBracketFromServer` 函式，在合成 snapshot transport 上驗證成功讀回仍只有 ok/data/publicData（root-only 版本資訊缺失），失敗不產生任何可用來源。這是實際 source 形狀驗證，不是正式角色、Firestore Rules 或新傳輸驗收。專項 55/55、既有回歸 209/209、前端 51/51。
 
 決策：B 優先重用現有分桶架構，不新增平行權威；A 保留正式名單管理與原子一致性。先完成既有授權讀回的 shadow 觀察接線，再做有界試點。無正式寫入、權限、規則、CI 或部署變更，正式發布仍 NO-GO。
+
+### 第八階段（第四輪）：既有讀回入口的第一個接線候選
+
+本輪首次在實際 frontend source `modules/cloud/cloud-runtime.js` 修改一個窄範圍接線（仍在 #939 未合併分支）。`AB_READBACK_OBSERVATION_ENABLED=false` 固定關閉；沒有新 UI、遠端開關、全域 raw snapshot hook、資料傳輸或 Firebase 寫入。觀察只在原本 `readBracketFromServer` 公私讀回成功後可執行，僅輸出固定版本欄位的 matched/mismatch/missing/partial/invalid 及 phase 比對類別，不含 UID、房號、姓名、revision 數值、文件或例外。原成功回覆仍為 ok/data/publicData，原錯誤行為不變。觀察本身為診斷，不提供開賽、計分或授權判定。實際完整 shadow、交易關聯及分流權威寫入仍未接線。
+
+`integration-boundary.test.cjs` 直接執行真實源碼切片，測試預設關閉、隔離 harness 啟用、分類輸出、無額外讀取、相同回覆、讀回失敗與 logger 例外不改變結果。專項 57/57，既有回歸 209/209，前端 51/51。未改 index cache key（不是發布）、未新增 CI、未部署、未修改 Rules 或正式資料。啟用／部署須另行授權且完整驗收；不能直接翻轉 flag 作為正式測試。

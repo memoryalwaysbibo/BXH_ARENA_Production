@@ -27,6 +27,30 @@
     } catch (_) { /* Diagnostics must never alter the operation outcome. */ }
   }
 
+  // Disabled integration candidate: observe ONLY the already-authorized
+  // paired readback, never pass raw documents to a separate consumer.
+  // This does not change routing, authorization, reads or response shape.
+  const AB_READBACK_OBSERVATION_ENABLED = false;
+  function observeAbReadback(privateDoc, publicDoc, data, publicData){
+    try {
+      const classify = (rootA,rootB,stateA,stateB,key) => {
+        const values = [rootA,rootB,stateA,stateB].map(x=>x?.[key]).filter(x=>x!=null);
+        if (!values.length) return "missing";
+        if (values.some(x=>!Number.isSafeInteger(x)||x<0)) return "invalid";
+        if (values.some(x=>x!==values[0])) return "mismatch";
+        if ((rootA?.[key]??stateA?.[key])==null||(rootB?.[key]??stateB?.[key])==null) return "partial";
+        return "matched";
+      };
+      const keys = ["registrationFlowVersion","registrationQueueVersion","registrationRosterRevision",
+        "qrCheckinRevision","registrationFormalRevision","onsiteWaitlistRuntimeRevision"];
+      const versions = Object.fromEntries(keys.map(key=>[key,classify(privateDoc,publicDoc,data,publicData,key)]));
+      // No IDs, names, revision values, raw documents or errors in diagnostics.
+      console.debug("[BXH A/B readback observation]", {versions,
+        phase:privateDoc?.tournamentPhase==null||publicDoc?.tournamentPhase==null?"missing":
+          privateDoc.tournamentPhase===publicDoc.tournamentPhase?"matched":"mismatch"});
+    } catch (_) { /* Observation never changes the existing read result. */ }
+  }
+
   // Release switch: flip only after the isolated Callable source is verified
   // and systemConfig/refereeSeatsV1.autoCreateEnabled is enabled.
   const AUTO_SEAT_ROOM_CREATE_ROLLOUT = true;
@@ -3608,9 +3632,10 @@
           fx.getDocFromServer(fx.doc(dbHandle,'publicTournaments',normalized))
         ]);
         if(!privateSnap.exists()||!publicSnap.exists())return {ok:false};
-        const d=privateSnap.data(),data=JSON.parse(d.data),publicData=JSON.parse(publicSnap.data().bracketView);
+        const d=privateSnap.data(),p=publicSnap.data(),data=JSON.parse(d.data),publicData=JSON.parse(p.bracketView);
         for(const key of ['createdBy','ownerUid','createdByRole'])if(d[key])data[key]=d[key];
         data.cloudCode=normalized;
+        if(typeof AB_READBACK_OBSERVATION_ENABLED!=="undefined"&&AB_READBACK_OBSERVATION_ENABLED)observeAbReadback(d,p,data,publicData);
         return {ok:true,data,publicData};
       }catch{return {ok:false};}
     },
