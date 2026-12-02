@@ -169,3 +169,15 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 | 發布 | 不合併、不部署、不新增 CI |
 
 建議下一個可逆整合切面：先將 A/B 投影作為隔離的唯讀 shadow 與原本資料進行逐筆對照，在有既有授權的測試來源驗證完整讀回邊界，不改主畫面及正式儲存，再依一致性及性能結果決定是否推進真正的資料寫入隔離。不得將 shadow 當權威資料或以它取代正常授權。
+
+### 第七階段（第二輪）：唯讀 shadow 平行比對
+
+`shadow-compare.cjs` 接受已確認合成快照及獨立 reference view，並以現有 roster-recovery/scoring-readback 在記憶體中比較。輸出僅 matched/divergent/unavailable 與原因類別／計數；不輸出人員名單、私有資料、逐場資料或原始例外。不修改來源，不影響原本 read/write 或畫面，不新增 production listener。
+
+測試從目前 checkout 載入實際 `core.js:tournamentEligiblePlayers/eligiblePlayers`、`cloud-runtime.js:buildPublicMirrorFields/computeTournamentPhase`，以及 referee `publicProjection`。僅與比較無關的 event-info formatter 模擬為空物件；未載入整個前端、未呼叫交易或驗證正式 Rules。
+- V1/V2/V3 各 6 筆合成 source：初始名單、報到更新、開賽、比分、完成及結算待同步、封存；18/18 matched。
+- 注入公私名單不同步：unavailable，下一份一致讀回恢復 matched，原輸入不變。
+- 使用實際 QR fence 推進開賽版本：原 source phase 為 live，shadow 仍回報 review-required；具體證明目前候選尚未支援正式開始交易的前後版本確認契約，不影響原開賽。
+- 人工 reference 差異、跨房來源與 reference 例外各獨立分類，不隱藏為 matched。未執行完整歷史賽制、帳本、裁判 UI、真正讀寫及正式監聽。
+
+本輪專項 48/48；既有 roster、QR、V3、抽籤、裁判及 completion-flow 回歸 182/182；前端規格 51/51。沒有新的性能量測。下一步應優先核對既有正式開賽確認結果實際包含的前後版本，再以離線同一來源交易的回讀契約完善 shadow，而不是對前端備註或權限拒絕增加放行條件。發布評估維持未就緒。
