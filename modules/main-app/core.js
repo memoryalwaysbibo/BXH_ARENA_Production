@@ -5643,13 +5643,19 @@ window.addEventListener("offline",markLobbySourceUnknown);
 const lobbyRosterWatches=new Map();
 function lobbyRosterFeatureEnabled(){return window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED===true;}
 function lobbyRosterReadEligible(t){
-  return Array.isArray(window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES)&&window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES.includes(t?.code)&&
-    t?.phase==="waiting"&&t.registrationEnabled===true&&t.authority==="official"&&
+  const raw=t?.raw;
+  const enabled=window.BXH_LOBBY_REGISTRATION_ROSTER_STANDARD_ENABLED===true||
+    (Array.isArray(window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES)&&window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES.includes(t?.code));
+  return enabled&&raw?.tournamentPhase==="waiting"&&t.phase==="waiting"&&t.registrationEnabled===true&&raw.eventAuthority==="official"&&
     t.battleMode!=="team"&&!t.registrationSelection&&!t.eventCancelled&&t.roomAccessMode==="public"&&
-    t.visibility==="public"&&t.raw?.registrationVisibility!=="private"&&t.raw?.onsiteWaitlistServerOwned!==true&&
-    Number.isSafeInteger(t.publishedAt)&&t.publishedAt>0&&Number(t.raw?.confirmedCount)===t.confirmedCount&&
+    t.visibility==="public"&&raw.registrationVisibility==="public"&&raw.onsiteWaitlistServerOwned!==true&&
+    raw.testMode!==true&&raw.systemClosed!==true&&!raw.startedAt&&(!t.systemClosure?.closedAt||!!t.systemClosure?.restoredAt)&&
+    !raw.ticketRoomVersion&&!raw.partnerOrganizationCode&&!raw.partnerContractOrderCode&&raw.createdByRole!=="partner_organizer"&&
+    !["BXH-BZ2JW6","BXH-XJ7WJ5","BXH-XXDNAH","BXH-TKFB6E3F94"].includes(t.code)&&
+    window.engagementService?.knownRegistrationV2DisplayRoute?.(t.code)!==true&&
+    Number.isSafeInteger(t.publishedAt)&&t.publishedAt>0&&Number.isSafeInteger(raw.confirmedCount)&&raw.confirmedCount>=0&&Number.isSafeInteger(raw.waitlistCount??0)&&(raw.waitlistCount??0)>=0&&
     /^BXH-[A-Z0-9]{4,16}$/.test(t.code||"")&&
-    [null,undefined,1].includes(t.raw?.registrationFlowVersion)&&[null,undefined,1].includes(t.raw?.registrationQueueVersion);
+    [null,undefined,1].includes(raw.registrationFlowVersion)&&[null,undefined,1].includes(raw.registrationQueueVersion);
 }
 function stopLobbyRosterWatches(){
   for(const watch of lobbyRosterWatches.values())try{watch.stop?.();}catch{}
@@ -16902,17 +16908,17 @@ function lobbyRegistrationRoster(t){
     return out;
   }
   const confirmed=clean(data.confirmed),waitlist=clean(data.waitlist);
-  if(!confirmed||!waitlist||confirmed.length!==Number(t.raw.confirmedCount)||confirmed.length!==t.confirmedCount||waitlist.length!==Number(t.raw.waitlistCount||0)||(!t.waitlistEnabled&&waitlist.length>0))return null;
+  if(!confirmed||!waitlist||confirmed.length!==t.raw.confirmedCount||waitlist.length!==(t.raw.waitlistCount??0))return null;
   return {confirmed,waitlist};
 }
 function lobbyPlayerRosterHtml(t){
   if(t.raw?.__r2Summary&&!t.raw.__r2DetailLoaded)return `<div class="lobby-roster-note">展開後讀取名單與活動介紹</div>`;
   const players=lobbyPublicPlayers(t);
-  const confirmed=Number(t&&t.confirmedCount||0);
-  const checked=players.filter(p=>p.checkedIn).length;
   const registrationSummary=lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t);
+  const confirmed=registrationSummary?t.raw.confirmedCount:Number(t&&t.confirmedCount||0);
+  const checked=players.filter(p=>p.checkedIn).length;
   const projection=lobbyRegistrationRoster(t);
-  const waitlist=registrationSummary&&t.waitlistEnabled?Math.max(0,Number(t.waitlistCount)||0):0;
+  const waitlist=registrationSummary?(t.raw.waitlistCount??0):0;
   if(projection){
     const section=(label,rows,total,group)=>`<details class="lobby-roster-block" data-lobby-section="roster-${group}"><summary class="lobby-roster-head"><span>${label}</span><span class="lobby-roster-count">${total} 人</span></summary>
       ${rows.length?`<div class="lobby-roster-list">${rows.map((p,i)=>`<div class="lobby-roster-player"><span class="lobby-roster-index">${String(i+1).padStart(2,"0")}</span><span class="lobby-roster-name">${esc(p.name)}</span></div>`).join("")}</div>`:`<div class="lobby-roster-empty">${total?"名單確認中":"目前無玩家"}</div>`}</details>`;
@@ -16942,11 +16948,12 @@ function lobbyCard(t, kind, loggedIn, expanded=false){
   const authorityLabel=t.authority==="community"?"COMMUNITY":t.authority==="ticket"&&t.code?.startsWith("PTN-")?"合作賽事":"BXH OFFICIAL";
   const authorityClass=t.authority==="community"?"community":"official";
   const timeLabel=[t.date,t.startAt].filter(Boolean).join(" ") || "時間待公布";
+  const registrationSummary=lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t);
   const details=[
     t.location?`地點｜${esc(t.location)}`:"",
     `賽制｜${esc(FORMAT_LABELS[t.formatType]||t.formatType||"—")}`,
-    isUnlimitedCommunityRegistration(t)?`名額｜${Number(t.confirmedCount||0)} 人已報名／不限人數`:t.capacity?`名額｜${Number(t.confirmedCount||0)} / ${Number(t.capacity||0)}`:"",
-    lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t)&&t.waitlistEnabled?`備取｜${Number(t.waitlistCount||0)} / ${Number(t.waitlistCapacity||0)}`:"",
+    isUnlimitedCommunityRegistration(t)?`名額｜${Number(t.confirmedCount||0)} 人已報名／不限人數`:t.capacity?`名額｜${registrationSummary?t.raw.confirmedCount:Number(t.confirmedCount||0)} / ${Number(t.capacity||0)}`:"",
+    registrationSummary&&(t.waitlistEnabled||(t.raw.waitlistCount??0)>0)?`備取｜${t.raw.waitlistCount??0} / ${Number(t.waitlistCapacity||0)}`:"",
     t.fee!=null?`報名費｜${esc(String(t.fee))} 元`:"",
     t.checkInAt?`報到｜${esc(t.checkInAt)}`:"",
     t.closeAt?`報名截止｜${esc(new Date(t.closeAt).toLocaleString())}`:"",
