@@ -5643,7 +5643,8 @@ window.addEventListener("offline",markLobbySourceUnknown);
 const lobbyRosterWatches=new Map();
 function lobbyRosterFeatureEnabled(){return window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED===true;}
 function lobbyRosterReadEligible(t){
-  return t?.phase==="waiting"&&t.registrationEnabled===true&&t.authority==="official"&&
+  return Array.isArray(window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES)&&window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES.includes(t?.code)&&
+    t?.phase==="waiting"&&t.registrationEnabled===true&&t.authority==="official"&&
     t.battleMode!=="team"&&!t.registrationSelection&&!t.eventCancelled&&t.roomAccessMode==="public"&&
     t.visibility==="public"&&t.raw?.registrationVisibility!=="private"&&t.raw?.onsiteWaitlistServerOwned!==true&&
     Number.isSafeInteger(t.publishedAt)&&t.publishedAt>0&&Number(t.raw?.confirmedCount)===t.confirmedCount&&

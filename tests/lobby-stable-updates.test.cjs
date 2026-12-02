@@ -646,7 +646,7 @@ test('prestart registration summary keeps waitlist separate and does not change 
 });
 
 test('independent roster listener reads only expanded room and ignores late or mismatched data',()=>{
-  const h=harness();h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;
+  const h=harness();h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;h.window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=["BXH-648T5M"];
   const item=row({code:'BXH-648T5M',capacity:24,confirmedCount:24,waitlistCapacity:8,waitlistCount:8,publishedAt:123});
   h.apply([item],{source:fresh([item])});
   const watches=[];h.window.cloudSync.watchLobbyRegistrationRoster=(code,next,fail)=>{
