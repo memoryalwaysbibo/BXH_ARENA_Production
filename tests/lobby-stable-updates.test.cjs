@@ -97,7 +97,7 @@ function harness() {
     apply: applyPublicTournamentItems, signature: publicTournamentListSignature, summary: lobbySummary,
     actions: lobbyRegistrationButtons, roster: lobbyPlayerRosterHtml, capture: captureLobbyContext, current: lobbyContextIsCurrent,
     request: requestLobbyRender, reconcile: reconcileLobbyContext, refresh: reconcilePublicTournamentsNow,
-    subscribe: startPublicTournamentsRealtime, stop: stopPublicTournamentsRealtime,
+    subscribe: startPublicTournamentsRealtime, stop: stopPublicTournamentsRealtime, rosterWatches: reconcileLobbyRosterWatches,
     handle: handleAction, remember: rememberLobbyTemplate, patchChildren: patchLobbyChildren,
     invalidateRegistrations: invalidateMyRegistrationsCache,
     tick: tickRegistrationCountdowns, visible: isTournamentLobbyVisible,
@@ -643,4 +643,31 @@ test('prestart registration summary keeps waitlist separate and does not change 
     assert.match(html,/lobby-roster-count">2 人</);
     assert.doesNotMatch(html,/名單確認中/);
   }
+});
+
+test('independent roster listener reads only expanded room and ignores late or mismatched data',()=>{
+  const h=harness();h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;
+  const item=row({code:'BXH-648T5M',capacity:24,confirmedCount:24,waitlistCapacity:8,waitlistCount:8,publishedAt:123});
+  h.apply([item],{source:fresh([item])});
+  const watches=[];h.window.cloudSync.watchLobbyRegistrationRoster=(code,next,fail)=>{
+    const w={code,next,fail,closed:false};watches.push(w);return()=>{w.closed=true;};
+  };
+  h.rosterWatches();assert.equal(watches.length,0);
+  const card={open:true,getAttribute:()=>item.code};
+  h.document.querySelectorAll=()=>[{closest:()=>card}];
+  h.rosterWatches();h.rosterWatches();assert.equal(watches.length,1);
+  assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
+  const confirmed=Array.from({length:24},(_,i)=>({key:'c'+i,name:'Confirmed '+i}));
+  const waitlist=Array.from({length:8},(_,i)=>({key:'w'+i,name:'Wait '+i}));
+  const data={version:1,ready:true,publishedAt:123,confirmed,waitlist};
+  watches[0].next(data);
+  assert.equal((h.roster(h.summary(item)).match(/class="lobby-roster-player"/g)||[]).length,32);
+  const changed=clone(data);changed.waitlist[0].name='New wait name';
+  watches[0].next(changed);assert.match(h.roster(h.summary(item)),/New wait name/);
+  watches[0].next({...data,waitlist:waitlist.slice(0,7)});assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
+  watches[0].next({...data,publishedAt:122});assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
+  card.open=false;h.rosterWatches();assert(watches[0].closed);
+  watches[0].next(data);assert.doesNotMatch(h.roster(h.summary(item)),/Confirmed 0/);
+  card.open=true;h.rosterWatches();assert.equal(watches.length,2);
+  h.context.playerActiveTab='registered';h.reconcile();assert(watches[1].closed);
 });
