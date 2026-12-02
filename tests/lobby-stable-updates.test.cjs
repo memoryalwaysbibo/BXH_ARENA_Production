@@ -605,20 +605,32 @@ test('shipped lobby hover fix only disables the card filter and has a fresh styl
   assert.match(index, /href="modules\/main-css\/lobby-community\.css\?[^"\n]*lobby-hover=20261011-1[^"\n]*"/);
 });
 
-test('prestart official roster reports 24 confirmed and 8 waitlisted without fabricating missing names', () => {
+test('prestart roster requires a complete authoritative display projection, not bracket names', () => {
   const h=harness();
-  const players=Array.from({length:16},(_,i)=>({id:'p'+i,name:'Player '+i,checkedIn:i===0}));
+  const players=Array.from({length:16},(_,i)=>({id:'p'+i,name:'Old '+i}));
   const item=row({capacity:24,confirmedCount:24,waitlistCapacity:8,waitlistCount:8,parsedData:{players}});
   const html=h.roster(h.summary(item));
-  assert.match(html,/32 人 · 正取 24／備取 8 · 已報到 1/);
-  assert.match(html,/公開正取名單已同步 16\/24 人/);
-  assert.equal((html.match(/data-player-id=/g)||[]).length,16);
-  const complete={...item,parsedData:{players:Array.from({length:24},(_,i)=>({id:'p'+i,name:'Player '+i}))}};
+  assert.match(html,/32 人 · 正取 24／備取 8/);
+  assert.match(html,/名單確認中/);
+  assert.match(html,/Old 0/); // preserve existing player-card links while upstream is being verified
+  assert.doesNotMatch(html,/備取玩家名單/);
+  const confirmed=Array.from({length:24},(_,i)=>({key:'p'+i,name:'Confirmed '+i}));
+  const waitlist=Array.from({length:8},(_,i)=>({key:'w'+i,name:'Waitlist '+i}));
+  confirmed[1].name=confirmed[0].name;
+  const complete={...item,lobbyRegistrationRoster:{version:1,confirmed,waitlist}};
   const updated=h.roster(h.summary(complete));
-  assert.match(updated,/32 人 · 正取 24／備取 8/);
-  assert.doesNotMatch(updated,/尚未完整/);
-  assert.equal((updated.match(/data-player-id=/g)||[]).length,24);
+  assert.match(updated,/正取玩家名單/);
+  assert.match(updated,/備取玩家名單/);
+  assert.equal((updated.match(/class="lobby-roster-player"/g)||[]).length,32);
+  assert.equal((updated.match(/Confirmed 0</g)||[]).length,2);
+  assert.doesNotMatch(updated,/名單確認中/);
   assert.notEqual(h.signature([item]),h.signature([complete]));
+  const changed=clone(complete);changed.lobbyRegistrationRoster.waitlist[0].name='New name';
+  assert.notEqual(h.signature([complete]),h.signature([changed]));
+  const invalid=clone(complete);invalid.lobbyRegistrationRoster.waitlist[0].key='p0';
+  assert.match(h.roster(h.summary(invalid)),/名單確認中/);
+  const stale=clone(complete);stale.waitlistCount=7;
+  assert.match(h.roster(h.summary(stale)),/名單確認中/);
 });
 
 test('prestart registration summary keeps waitlist separate and does not change team or live roster counts', () => {
@@ -629,6 +641,6 @@ test('prestart registration summary keeps waitlist separate and does not change 
   for(const overrides of [{battleMode:'team'},{eventAuthority:'community'},{registrationSelection:{}},{tournamentPhase:'live',parsedData:{players,startedAt:1}}]){
     const html=h.roster(h.summary({...item,...overrides}));
     assert.match(html,/lobby-roster-count">2 人</);
-    assert.doesNotMatch(html,/尚未完整/);
+    assert.doesNotMatch(html,/名單確認中/);
   }
 });

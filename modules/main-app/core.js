@@ -5640,7 +5640,7 @@ window.addEventListener("offline",markLobbySourceUnknown);
 function publicTournamentListSignature(items){
   return JSON.stringify((Array.isArray(items)?items:[]).filter(t=>t&&t.code).map(raw=>{
     const summary=lobbySummary(raw);const {raw:ignored,...view}=summary;
-    return {...view,players:lobbyPublicPlayers(summary)};
+    return {...view,players:lobbyPublicPlayers(summary),registrationRoster:lobbyRegistrationRoster(summary)};
   }).sort((a,b)=>String(a.code).localeCompare(String(b.code))));
 }
 // Official R2 is deliberately limited to the guest lobby for the initial staged rollout.
@@ -16834,29 +16834,51 @@ function lobbyPublicPlayers(t){
     checkedIn:p.checkedIn===true
   })).filter(p=>p.name);
 }
+// Candidate read-model contract. A backend must supply both groups from the
+// same authoritative registration snapshot; absent or inconsistent data is
+// not promoted into a complete list and never changes registration actions.
+function lobbyRegistrationRoster(t){
+  if(t.phase!=="waiting"||t.registrationEnabled!==true||t.authority==="community"||t.battleMode==="team"||t.registrationSelection)return null;
+  const data=t.raw?.lobbyRegistrationRoster;
+  if(data?.version!==1||!Array.isArray(data.confirmed)||!Array.isArray(data.waitlist))return null;
+  const seen=new Set();
+  function clean(rows){
+    const out=[];
+    for(const p of rows){
+      if(!p||typeof p.key!=="string"||!p.key||seen.has(p.key)||typeof p.name!=="string"||!p.name.trim())return null;
+      seen.add(p.key);out.push({key:p.key,name:p.name.trim()});
+    }
+    return out;
+  }
+  const confirmed=clean(data.confirmed),waitlist=clean(data.waitlist);
+  if(!confirmed||!waitlist||confirmed.length!==Number(t.raw.confirmedCount)||confirmed.length!==t.confirmedCount||waitlist.length!==Number(t.raw.waitlistCount||0)||(!t.waitlistEnabled&&waitlist.length>0))return null;
+  return {confirmed,waitlist};
+}
 function lobbyPlayerRosterHtml(t){
-  if(t.raw?.__r2Summary&&!t.raw.__r2DetailLoaded)return `<div class="lobby-roster-note">展開後讀取公開名單與活動介紹</div>`;
+  if(t.raw?.__r2Summary&&!t.raw.__r2DetailLoaded)return `<div class="lobby-roster-note">展開後讀取名單與活動介紹</div>`;
   const players=lobbyPublicPlayers(t);
   const confirmed=Number(t&&t.confirmedCount||0);
   const checked=players.filter(p=>p.checkedIn).length;
-  // Before an individual registration event starts, the public seat summary
-  // and bracket roster are separate projections. A nonempty partial roster
-  // must never override the registration count or pretend to be complete.
   const registrationSummary=t.phase==="waiting"&&t.registrationEnabled===true&&
     t.authority!=="community"&&t.battleMode!=="team"&&!t.registrationSelection;
+  const projection=lobbyRegistrationRoster(t);
   const waitlist=registrationSummary&&t.waitlistEnabled?Math.max(0,Number(t.waitlistCount)||0):0;
+  if(projection){
+    const section=(label,rows,total,group)=>`<details class="lobby-roster-block" data-lobby-section="roster-${group}"><summary class="lobby-roster-head"><span>${label}</span><span class="lobby-roster-count">${total} 人</span></summary>
+      ${rows.length?`<div class="lobby-roster-list">${rows.map((p,i)=>`<div class="lobby-roster-player"><span class="lobby-roster-index">${String(i+1).padStart(2,"0")}</span><span class="lobby-roster-name">${esc(p.name)}</span></div>`).join("")}</div>`:`<div class="lobby-roster-empty">${total?"名單確認中":"目前無玩家"}</div>`}</details>`;
+    return `<details class="lobby-roster-block"><summary class="lobby-roster-head"><span>👥 報名玩家</span><span class="lobby-roster-count">${confirmed+waitlist} 人 · 正取 ${confirmed}／備取 ${waitlist}</span></summary>
+      ${section("正取玩家名單",projection.confirmed,confirmed,"confirmed")+section("備取玩家名單",projection.waitlist,waitlist,"waitlist")}
+    </details>`;
+  }
   const count=registrationSummary?confirmed+waitlist:players.length||confirmed;
-  const countText=count+" 人"+(registrationSummary?` · 正取 ${confirmed}／備取 ${waitlist}`:"")+
-    (players.length&&checked?" · 已報到 "+checked:"");
-  const incomplete=registrationSummary&&players.length<confirmed;
-  const syncNote=incomplete?`<div class="lobby-roster-note" role="status">公開正取名單已同步 ${players.length}/${confirmed} 人，尚未完整；備取人數另計。</div>`:"";
+  const countText=count+" 人"+(registrationSummary?` · 正取 ${confirmed}／備取 ${waitlist}`:"")+(players.length&&checked?" · 已報到 "+checked:"");
   const body=players.length
     ? `<div class="lobby-roster-list">${players.map((p,i)=>`<div class="lobby-roster-player"><span class="lobby-roster-index">${String(i+1).padStart(2,"0")}</span><button type="button" class="lobby-roster-name lobby-roster-card-link" data-action="card-event-open" data-code="${esc(t.code)}" data-player-id="${esc(p.id)}" aria-label="查看 ${esc(p.name)} 的公開玩家名片">${esc(p.name)}</button>${p.checkedIn?'<span class="badge badge-ok">已報到</span>':""}</div>`).join("")}</div>
        <div class="lobby-roster-note">僅顯示公開名稱與報到狀態；點名稱可查看公開名片。電話、Email 與帳號識別資料不會顯示。</div>`
     : `<div class="lobby-roster-empty">${confirmed>0?"已有正取玩家，但正式公開名單尚未同步。":"目前尚無公開參賽名單。"}</div>`;
   return `<details class="lobby-roster-block">
     <summary class="lobby-roster-head"><span>👥 參賽玩家</span><span class="lobby-roster-count">${countText}</span></summary>
-    ${syncNote}
+    ${registrationSummary?'<div class="lobby-roster-note" role="status">名單確認中</div>':""}
     ${body}
   </details>`;
 }
@@ -16872,6 +16894,7 @@ function lobbyCard(t, kind, loggedIn, expanded=false){
     t.location?`地點｜${esc(t.location)}`:"",
     `賽制｜${esc(FORMAT_LABELS[t.formatType]||t.formatType||"—")}`,
     isUnlimitedCommunityRegistration(t)?`名額｜${Number(t.confirmedCount||0)} 人已報名／不限人數`:t.capacity?`名額｜${Number(t.confirmedCount||0)} / ${Number(t.capacity||0)}`:"",
+    t.phase==="waiting"&&t.registrationEnabled===true&&t.waitlistEnabled&&!t.registrationSelection&&t.battleMode!=="team"?`備取｜${Number(t.waitlistCount||0)} / ${Number(t.waitlistCapacity||0)}`:"",
     t.fee!=null?`報名費｜${esc(String(t.fee))} 元`:"",
     t.checkInAt?`報到｜${esc(t.checkInAt)}`:"",
     t.closeAt?`報名截止｜${esc(new Date(t.closeAt).toLocaleString())}`:"",
