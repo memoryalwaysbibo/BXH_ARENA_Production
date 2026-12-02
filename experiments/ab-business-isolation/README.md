@@ -145,3 +145,27 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 3 組全數成功且鏡像一致；aggregate 相較 shared 額外重試下降約 51%、讀取次數下降 21%、JSON 寫入量下降 89%、commit P95 下降約 8%，整批用時下降約 17%。相較 split 訂閱 34→2，但整批略慢。這是單次擴大量測，過往反向順序有 P95 退化；仍不能確認正式延遲或正式交易競爭改善。Emulator 內有 transaction lock timeout 並成功重試；SDK metadata lookup 警告未影響本機結果。未接觸正式 Firestore 或更改 Rules。容量與實際交易內容、資料安全及部署驗收仍未完成。
 
 本階段補上 B 封存後變更的離線拒絕測試：同一已封存 projection 不接受不同賽果；正式更正必須沿用另案契約。遠端 main 唯讀核對仍是候選基準 2b37aa3；本 PR 變更限 experiments/ab-business-isolation。
+
+## 第七階段（第一輪）：版本一致性與發布前門檻
+
+實際 `qr-checkin/backend/qr-checkin-fence.cjs` 的既有 full-state fence 會獨立增加 QR revision，且保留既有報到欄位；V3 `summary-sync.cjs` 的 canonical formal revision 則獨立於 runtime roster。原候選只比較 roster revision，可能漏掉 QR-only 更新。
+
+新增離線 `roster-recovery.cjs`，由已確認的公私讀回比對四個版本：roster、QR、formal、onsite waitlist runtime。任何分量倒退、版本完全相同但資料不同、來源版型遷移均保留上一份投影；相同內容與版本視為重複，不因名單排列改變而重送。開始交接採已檢視版本與已確認開始讀回一致的保守候選，凍結 A 端；不產生開賽憑證、不修改正式寫入或 Rules。
+
+**新發現的整合門檻：** 既有 QR full-state fence 在確認開賽本身也可能增加 QR revision，即使名單沒有變。新增測試確認離線候選不可把這種增量推斷成正式開始收據。正式接線必須有既有可信交易結果所提供的前後版本關聯，辨別正常 fence 推進與真的名單衝突，不能將目前保守 readback comparator 直接作為現場開賽攔截器。無版本的 legacy 來源、完整備取、跨版本遷移與正式重連仍需正式契約；不假定前端 sequence 是權威。
+
+驗證：專項 42/42；既有 roster/QR fence/V3/bracket 回歸 139/139；前端 51/51。遠端 main 仍為 2b37aa3（唯讀核對）。本輪沒有重新量測性能。
+
+### 發布評估：目前不建議正式合併部署為運作功能
+
+| 門檻 | 現況 |
+|---|---|
+| 合成流程與本機量測 | 有完整記錄；不代表正式延遲保證 |
+| 條件與版本契約 | QR/formal/waitlist 分量離線對照；開始交易的前後版本確認仍需接線 |
+| 實際寫入者及作用域 | 舊、新入口與分桶需完整盤點；候選未替代任何 writer |
+| 角色／Rules | 現有政策不變；需隔離環境實際授權回歸 |
+| 資料遷移、恢復及舊版本 | 尚未建立正式遷移，禁止自行轉換現有房間 |
+| 其他賽制、結算、撤銷開賽 | 未完成完整整合與相容驗收 |
+| 發布 | 不合併、不部署、不新增 CI |
+
+建議下一個可逆整合切面：先將 A/B 投影作為隔離的唯讀 shadow 與原本資料進行逐筆對照，在有既有授權的測試來源驗證完整讀回邊界，不改主畫面及正式儲存，再依一致性及性能結果決定是否推進真正的資料寫入隔離。不得將 shadow 當權威資料或以它取代正常授權。
