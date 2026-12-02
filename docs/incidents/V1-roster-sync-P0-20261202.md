@@ -64,3 +64,7 @@ INC-03 不納入 V1、不等待其歷史日誌。#942 head d428b6a 的 3-file pa
 
 ## 12/03 四項整合第二輪
 #943 opt-in non-QR V1 official individual，既有直接 client 管理授權 paired onsite transaction、server active query preflight、穩定 operation IDs 與不明結果 read-only recovery；不經 V2 queue 授權代寫，不使用本機 optimistic whole-state。實際 Active Rules demo 普通 admin、房主 staff、assigned staff 正常管理／並行；actual #943 method 兩人並行 51→53/53。QR 管理房合法直接提交觸發既有 Rules 評估上限，候選停止且保持原資料；不放寬 Rules、不強制放行，不能用此結果宣稱事故根因。最終 draw/start 已在原 pushUpdate 讀 public peer 與內容、count、版本、QR fence 核對，仍缺 server active query 同交易整合。後端 gate/backfill/rollback 隔離通過，#496 詳 INTEGRATION-ACCEPTANCE-20261203.md。未發布；QR onsite、durable server receipt、最終 authority query 是 release blockers。
+
+## 12/03 第四輪
+既有 V1 paired guard 再核對公鏡像 JSON 內的 roster owner/scope（含 V2/V3、team、score bucket、ticket 等排除），防相同 revision 但異 owner 的資料提交。原 V1 現場新增及抽籤權限不擴大；仍需正式可信入口，#496 RELEASE-GATE-20261203.md 明列待取得的窄範圍證據，保持草稿及發布阻擋。
+本輪 315/315 隔離驗證（前端 Node 237、Chromium 12、bracket 60、captured Rules 6）；不累計前輪。

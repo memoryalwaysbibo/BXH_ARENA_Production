@@ -1287,6 +1287,8 @@
         x.battleMode==="team"||x.ticketRoomVersion||x.onsiteWaitlistServerOwned||x.onsiteWaitlistDrawEnabled||x.onsiteWaitlistDraw?.enabled||
         x.registrationOnsiteWaitlistEnabled||x.registrationSelection||x.entrySelection?.mode==="registration"||
         x.testMode===true||x.partnerOrganizationCode||x.partnerContractOrderCode||
+        ["tester","partner_organizer"].includes(x.createdByRole)||
+        (x.eventAuthority&&x.eventAuthority!=="official")||
         Object.hasOwn(x,"scoreStorage")||Object.hasOwn(x,"scoreBucketProjection")));
   }
   function assertV1RosterCommit(remoteDoc,remoteState,publicDoc,incoming,code){
@@ -1297,6 +1299,9 @@
        remoteDoc.registrationEnabled!==true||publicDoc.registrationEnabled!==true)fail();
     let mirror;
     try{mirror=JSON.parse(publicDoc.bracketView);}catch{fail();}
+    // The root and JSON projection must agree on ownership. A conflicting
+    // mirror must not be accepted as V1 merely because its revision matches.
+    if(!mirror||typeof mirror!=="object"||Array.isArray(mirror)||!v1RosterCommitScope(publicDoc,mirror,code))fail();
     if([remoteDoc,remoteState,publicDoc].some(x=>x?.qrCheckinManaged===true)&&
        (![remoteDoc,remoteState,publicDoc].every(x=>x?.qrCheckinManaged===true&&Number.isSafeInteger(x.qrCheckinRevision)&&x.qrCheckinRevision===remoteDoc.qrCheckinRevision)))fail();
     const revision=remoteState?.registrationRosterRevision??0;

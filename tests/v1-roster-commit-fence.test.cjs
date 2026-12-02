@@ -55,3 +55,9 @@ test('pending active registration blocks onsite before writing a new roster',asy
  const x=directFixture();x.setRows([{registrationId:'r',status:'confirmed',displayName:'New'}]);
  await assert.rejects(x.run(['Guest']),/roster-content-mismatch/);assert.equal(x.read().writes,0);assert.equal(x.storage.size,0);
 });
+
+test('public JSON owner mismatch is blocked before V1 commit',()=>{
+ for(const marker of [{registrationFlowVersion:3},{meta:{battleMode:'team'}},{scoreBucketProjection:{}},{ticketRoomVersion:1},{eventAuthority:'community'}]){
+  const f=fixture();Object.assign(f.mirror,marker);assert.throws(()=>run(f),/roster-content-mismatch/);
+ }
+});
