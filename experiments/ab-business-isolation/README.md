@@ -192,3 +192,18 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 新增離線 `start-observation.cjs`：只對既有已確認來源做前後診斷，區分內容異動、版本倒退、QR fence 相符的增量、其他版本異動、回覆不一致。即使名單完全相同且 QR 正常推進、回覆 drawId/startedAt 相符，仍標記 versionBinding: unavailable，不推斷原子交易關聯、不產生開賽收據、不提供任何放行決策。保守 roster-recovery.start 與既有 shadow 未改為接受該增量；正式接線仍需可信來源提供版本證據。
 
 5 組新測試使用現有 QR fence 與 publicProjection、合成 receipt 形狀；不是實際 callable、正式交易或授權驗證。專項 53/53，既有抽籤、恢復、名單、V3 與 QR 回歸 157/157，前端 51/51。無新性能量測。正式發布仍未就緒，下一步先明確定義只供觀察的交易結果版本資訊以及來源一致性驗收，另行評估實際後端整合；保留原權限、Rules 及回復路由。
+
+### 第七階段（第四輪）：實際 V2 來源整合驗證
+
+新增 `start-readback-emulator.cjs`：僅能在專用 loopback demo project 執行，使用兩位合成參賽者與原有正常 V2 管理員流程，直接呼叫既有 draw/start handler，經本機 Firestore transaction 實際讀回前後公私資料，不改來源函式或規則。測試結果見 `evidence/start-readback-emulator.json`：
+- 抽籤成功，開賽成功，公私 phase 均 live。
+- QR revision 2→3，名單、formal、waitlist 等比較分量沒有異動。
+- 實際 start result keys = drawId、ok、startedAt。
+- 觀察分類 consistent-with-qr-fence；receiptObserved=true；versionBinding=unavailable。
+這次證明正常版本推進確實發生在既有開賽 transaction，而不只是手工合成 fence，仍不表示正式工作人員權限已修復。使用 Admin SDK 與合成管理員，未測正式 Security Rules 或 App Check。此輪只覆蓋公私 root 都標記 V2 的一般個人單淘汰合成來源；現有 start-320 fixture 也顯示 public root 並非每種來源都帶 queue marker，完整實際來源相容性仍需補驗，不自行推斷缺少的 marker。
+
+觀察契約（設計要求，未接入 production）：任何正式整合須由原本已授權的交易執行者在交易完成後提供關聯性的前後資料版本觀察資訊。觀察內容僅限操作關聯、房間／世代關聯、名單/QR/formal/waitlist 版本差異與既有成功回覆；只有實際成功交易才能提供，不能由客戶端自填或由 shadow 生成。既有結果回覆及錯誤行為不變，診斷故障不得改變主要操作結果；回讀不同步保留未確認狀態。不可將診斷結果用作開賽授權或取代正常安全檢查。若來源不提供該資訊，維持 unavailable。
+
+執行方式：使用 Firestore Emulator 1.19.8、Firebase Admin SDK 13.10.0，loopback 127.0.0.1:8274，project demo-bxh-ab-start-readback；專用新空白 lab，設定 `GCLOUD_PROJECT` 與 `FIRESTORE_EMULATOR_HOST` 後跑本腳本。SDK metadata 警告不影響本機結果。
+
+本輪專項 53/53，再跑既有回歸 157/157、前端 51/51，另實際本機來源整合一次成功。無正式部署、CI、安全規則或權限變更。尚未建立正式交易遙測接線或 A/B 寫入分流。
