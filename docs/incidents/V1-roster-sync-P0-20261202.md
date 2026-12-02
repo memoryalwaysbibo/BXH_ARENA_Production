@@ -38,3 +38,6 @@
 - 現場新增盤查：V2 addLocal 已有 session operation ID / queue receipt 與後端 authorizer；V1 peopleQuickAddPlayers 在 queue 不適用時使用本機 guest ID + saveState，失敗若結果不明有重送重複風險。既有名稱比對不能作唯一身分或防重憑證；需使用同一 operationId、actor+room+request hash、同交易寫公私及 receipt；不應切 V1 到 V2 queue 或擴大既有角色。原有現場新增入口未變更。
 - 正式阻擋：目前 repo overlay 不等同 live source；既有 syncRegistrationRoster 與候選不得雙重部署。需確認新 V1 房間的 server-owned rollout/新建流程與舊房安全切換（正式房間不修改）、常態後端 trigger 與現場 writer 同交易責任、既有 #937 抽籤路徑整合。現行 admin override 路徑可能提供跳過一般同步的選項，P0 候選不新增任何 override，整合時一致性不符須 fail closed。公開備取姓名由 #942/#494 處理，本案不擴大公開欄位。尚缺真手機、普通合法管理員及 staff Rules、S1/S2 真正交鏈及成本負載驗收。
 - 跨倉草稿 #943/#496 保持；未正式 CI、未合併部署、未變更任何正式房間。
+
+## 第三批 — S-Check 追加驗收
+事故取樣、寫入者盤查、51/46 重現、安全恢復及抽籤名單一致性契約：[S-Check 交接報告](V1-roster-sync-S-CHECK-20261202.md)。前端 175/175、後端 Node 15/15、真 Emulator 12/12，合計 202/202。前端本批僅更新文件，不更動抽籤控制器。未證實 permission-denied 根因，正式觸發器尚未接線，雙 PR #943/#496 草稿，未正式 CI/合併/部署。
