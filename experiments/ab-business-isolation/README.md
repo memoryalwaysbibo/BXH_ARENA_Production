@@ -283,3 +283,26 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 新增 `attendance-readback.cjs`，純離線、輸入由呼叫端另行取得的同來源完整 current roster + checkinReceipts；使用既有 player ID／receipt document identity，比對目前參賽者狀態。摘要只含人數與原因，未確認（含 legacy 無收據）、收據差異、已移除參賽者歷史收據明確區分；不能將收據清單當成報名名單或將缺少收據視為未報到。最小記憶體投影只有 id、已確認 receipt checkedIn、coverage；未知狀態為 null，有衝突不輸出可用列。不是權威抽籤池、不新增存取權限、不設置正式 reader/writer。
 
 現有 A/B writer lab 追加靜止後讀回既有 checkinReceipts，實際本機 Emulator 報到 8/8、收據 8/8、名單比對 8/8 一致；私人與公開 roster/QR revisions 各 8，B 8/8 計分仍不改私房及公開根，並追上公開投影。證據 `evidence/attendance-readback-lab.json`；此額外 receipt query 僅實驗事後驗證，不加入正式網路路徑，不代表正式讀取成本下降。現行 writer 仍更新完整 root，分流實際寫入權威尚未完成。正式資料讀回須有一致快照、穩定參賽者生命週期及原授權，不能從不完整／不同時間的 source 確認。專項 66/66、既有回歸 257/257、前端 51/51。無正式環境變更、新 CI 或部署。
+
+### 第九階段（第三輪）：獨立報到列與整體確認成本
+
+新增 `attendance-materialization-lab.cjs`，固定專用 loopback demo Emulator，不呼叫正式 checkin handler 或建立新授權。比較合成公私整份投影與公私獨立最小列兩種持久化模型。相同 32 位合成選手、32 筆報到與 8 筆取消報到，每波 4 筆並行，另重播一筆不寫入；每次兩文件 atomic 投影、分別維持每人版本。完成後在靜止狀態讀回全域範圍、公私資料與獨立已知合成來源核對；最後 24 位 checkedIn 一致。這不是可用來開賽的正式抽籤池。
+
+實測證據 `evidence/attendance-materialization-lab.json`（Firestore Emulator 1.19.8，demo-bxh-ab-attendance/8277，whole→scoped）：
+
+| 指標 | 整份文件 | 獨立列 |
+|---|---:|---:|
+| 正常操作 | 40/40 | 40/40 |
+| 額外 transaction callback（不含一次重播） | 30 | 0 |
+| 工作階段文件讀取 | 142 | 82 |
+| callback 安排寫入 | 140 | 80 |
+| JSON payload 讀取 bytes | 1,977,662 | 3,472 |
+| JSON payload 安排寫入 bytes | 1,949,736 | 3,340 |
+| Commit P95 ms | 3472.82 | 25.17 |
+| 整體確認文件讀取 | 2 | 64 |
+| 整體確認 JSON bytes | 27,842 | 2,684 |
+| 整體確認 ms | 49.49 | 10.39 |
+
+工作階段統計含重播讀取、不含初始化與確認；寫入計數為 callback 安排寫入（含失敗重試），成功文件寫入兩組各 80。payload 是合成資料 JSON，whole 私有玩家包含人工 synthetic profile，非正式資料量或帳單。單輪延遲不能外推。獨立列模型省去每次大型資料重送，但整體確認讀取文件數由 2 增至 64，需要在正式設計衡量確認頻率與既有原子一致性成本；尚未處理真實併發名單變更、授權、稽核/收據與跨來源版本關聯。原 checkin 權威未替換。
+
+本輪專項 66/66、既有功能回歸 257/257、前端 51/51，Emulator 兩組 80/80；未部署、未新增 CI、未改正式權限或資料。執行方式：專用空白 loopback Firestore，`GCLOUD_PROJECT=demo-bxh-ab-attendance FIRESTORE_EMULATOR_HOST=127.0.0.1:8277` 後，以既有 Admin SDK 執行 lab。正式整合下一關是現行合法 writer 的完整一致性契約，不將本 lab 的 projection 當正式來源。
