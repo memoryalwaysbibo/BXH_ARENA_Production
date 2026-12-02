@@ -14170,7 +14170,8 @@ async function peopleQuickAddPlayers(lines,guestConfirmed=false,expectedRoom=sta
   peopleRosterBusy=true;
   try{
     if(code&&window.cloudSync?.addLocalRosterPlayers){
-      const result=await window.cloudSync.addLocalRosterPlayers(code,names);
+      const result=await window.cloudSync.addLocalRosterPlayers(code,names,room.meta?.eventAuthority==="official"&&room.meta?.registrationEnabled===true&&room.meta?.battleMode!=="team"&&
+        [undefined,null,1].includes(room.registrationFlowVersion)&&[undefined,null,1].includes(room.meta?.registrationFlowVersion)?context:null);
       if(!peoplePromotionContextCurrent(context))return false;
       if(result){
         await peopleApplyCloudRosterResult(result,"已新增 "+result.addedCount+" 位選手"+(result.checkedIn?"，已完成報到":"，尚未報到"));
@@ -14201,7 +14202,8 @@ async function peopleQuickAddPlayers(lines,guestConfirmed=false,expectedRoom=sta
   }catch(e){
     if(state!==room)return false;
     const reason=String(e?.code||e?.message||"");
-    const message=reason.includes("capacity-full")?"剩餘正取名額不足，這一批現場選手未新增。":
+    const message=reason.includes("roster-qr-direct-not-verified")?"本場 QR 報到名單尚未完成現場新增授權驗證，本次未新增。請聯絡主辦確認。":
+      reason.includes("capacity-full")?"剩餘正取名額不足，這一批現場選手未新增。":
       reason.includes("registration-management-pending")?"現場新增尚待確認。請保留原名單，重試同一筆以查詢結果。":"現場新增未完成，請同步名單確認。";
     showToast(message,true);return false;
   }

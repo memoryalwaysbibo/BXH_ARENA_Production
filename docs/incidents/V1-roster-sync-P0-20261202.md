@@ -61,3 +61,6 @@ INC-03 不納入 V1、不等待其歷史日誌。#942 head d428b6a 的 3-file pa
 ## 12/03 正式來源回補與抽籤前核對
 #496 正式來源五個 generation 及 Rules SHA-256 已核對，QR/admin 報到私有版遞增但公版不變已重現。#943 在既有 backend V1 official individual 路徑的明確抽籤/開始動作增加唯讀 server proof（雙 roster revision、公私 confirmed ID/姓名/報到、active 正備取身份/姓名、雙方計數），51/46、同版異內容、來源姓名改變及計數偏差停止操作。讀取非同一交易，最終 draw transaction 必須重新核對，未修改控制器。無新增輪詢、無 B 寫入、無正式資料變更。V1 現場 receipt adapter 尚未接正式 legacy writer；保持既有權限，不能借 V2 授權。成本一次 preflight 路由 1 + 公私 2 + active rows 上限 401 讀，0 寫；未測正式帳單。維持雙草稿 PR #943/#496、正式 CI/合併/部署需黑爸授權。
 本輪前端 Node 227/227、Chromium 12/12；後端 Node 29/29、Python 3/3、Emulator 32/32。合計 303/303（不重複累計舊輪）。
+
+## 12/03 四項整合第二輪
+#943 opt-in non-QR V1 official individual，既有直接 client 管理授權 paired onsite transaction、server active query preflight、穩定 operation IDs 與不明結果 read-only recovery；不經 V2 queue 授權代寫，不使用本機 optimistic whole-state。實際 Active Rules demo 普通 admin、房主 staff、assigned staff 正常管理／並行；actual #943 method 兩人並行 51→53/53。QR 管理房合法直接提交觸發既有 Rules 評估上限，候選停止且保持原資料；不放寬 Rules、不強制放行，不能用此結果宣稱事故根因。最終 draw/start 已在原 pushUpdate 讀 public peer 與內容、count、版本、QR fence 核對，仍缺 server active query 同交易整合。後端 gate/backfill/rollback 隔離通過，#496 詳 INTEGRATION-ACCEPTANCE-20261203.md。未發布；QR onsite、durable server receipt、最終 authority query 是 release blockers。
