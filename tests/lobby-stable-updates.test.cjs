@@ -605,43 +605,29 @@ test('shipped lobby hover fix only disables the card filter and has a fresh styl
   assert.match(index, /href="modules\/main-css\/lobby-community\.css\?[^"\n]*lobby-hover=20261011-1[^"\n]*"/);
 });
 
-test('prestart roster requires a complete authoritative display projection, not bracket names', () => {
+test('pilot disabled or unlisted rooms retain legacy roster and ignore embedded projections', () => {
   const h=harness();
   const players=Array.from({length:16},(_,i)=>({id:'p'+i,name:'Old '+i}));
-  const item=row({capacity:24,confirmedCount:24,waitlistCapacity:8,waitlistCount:8,parsedData:{players}});
-  const html=h.roster(h.summary(item));
-  assert.match(html,/32 人 · 正取 24／備取 8/);
-  assert.match(html,/名單確認中/);
-  assert.match(html,/Old 0/); // preserve existing player-card links while upstream is being verified
-  assert.doesNotMatch(html,/備取玩家名單/);
-  const confirmed=Array.from({length:24},(_,i)=>({key:'p'+i,name:'Confirmed '+i}));
-  const waitlist=Array.from({length:8},(_,i)=>({key:'w'+i,name:'Waitlist '+i}));
-  confirmed[1].name=confirmed[0].name;
-  const complete={...item,lobbyRegistrationRoster:{version:1,confirmed,waitlist}};
-  const updated=h.roster(h.summary(complete));
-  assert.match(updated,/正取玩家名單/);
-  assert.match(updated,/備取玩家名單/);
-  assert.equal((updated.match(/class="lobby-roster-player"/g)||[]).length,32);
-  assert.equal((updated.match(/Confirmed 0</g)||[]).length,2);
-  assert.doesNotMatch(updated,/名單確認中/);
-  assert.notEqual(h.signature([item]),h.signature([complete]));
-  const changed=clone(complete);changed.lobbyRegistrationRoster.waitlist[0].name='New name';
-  assert.notEqual(h.signature([complete]),h.signature([changed]));
-  const invalid=clone(complete);invalid.lobbyRegistrationRoster.waitlist[0].key='p0';
-  assert.match(h.roster(h.summary(invalid)),/名單確認中/);
-  const stale=clone(complete);stale.waitlistCount=7;
-  assert.match(h.roster(h.summary(stale)),/名單確認中/);
+  const item=row({code:'BXH-648T5M',capacity:24,confirmedCount:24,waitlistCapacity:8,waitlistCount:8,parsedData:{players}});
+  assert.match(h.roster(h.summary(item)),/lobby-roster-count">16 人/);
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=['BXH-OTHER1'];
+  const unexpected={...item,lobbyRegistrationRoster:{version:1,confirmed:[{key:'x',name:'Unexpected'}],waitlist:[]}};
+  assert.match(h.roster(h.summary(unexpected)),/lobby-roster-count">16 人/);
+  assert.doesNotMatch(h.roster(h.summary(unexpected)),/Unexpected|名單確認中/);
 });
 
-test('prestart registration summary keeps waitlist separate and does not change team or live roster counts', () => {
+test('pilot registration summary does not affect unsupported team, community, selection or live rooms', () => {
   const h=harness(), players=[{id:'p1',name:'A'},{id:'p2',name:'B'}];
-  const item=row({confirmedCount:4,waitlistCount:2,parsedData:{players}});
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=['BXH-648T5M'];
+  const item=row({code:'BXH-648T5M',confirmedCount:4,waitlistCount:2,parsedData:{players}});
   assert.match(h.roster(h.summary(item)),/6 人 · 正取 4／備取 2/);
   assert.match(h.roster(h.summary({...item,waitlistEnabled:false})),/4 人 · 正取 4／備取 0/);
   for(const overrides of [{battleMode:'team'},{eventAuthority:'community'},{registrationSelection:{}},{tournamentPhase:'live',parsedData:{players,startedAt:1}}]){
     const html=h.roster(h.summary({...item,...overrides}));
     assert.match(html,/lobby-roster-count">2 人</);
-    assert.doesNotMatch(html,/名單確認中/);
+    assert.doesNotMatch(html,/正在確認報名名單/);
   }
 });
 
@@ -660,8 +646,12 @@ test('independent roster listener reads only expanded room and ignores late or m
   const confirmed=Array.from({length:24},(_,i)=>({key:'c'+i,name:'Confirmed '+i}));
   const waitlist=Array.from({length:8},(_,i)=>({key:'w'+i,name:'Wait '+i}));
   const data={version:1,ready:true,publishedAt:123,confirmed,waitlist};
+  confirmed[1].name=confirmed[0].name;
   watches[0].next(data);
   assert.equal((h.roster(h.summary(item)).match(/class="lobby-roster-player"/g)||[]).length,32);
+  assert.equal((h.roster(h.summary(item)).match(/Confirmed 0</g)||[]).length,2);
+  const duplicate=clone(data);duplicate.waitlist[0].key=confirmed[0].key;
+  watches[0].next(duplicate);assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
   const changed=clone(data);changed.waitlist[0].name='New wait name';
   watches[0].next(changed);assert.match(h.roster(h.summary(item)),/New wait name/);
   watches[0].next({...data,waitlist:waitlist.slice(0,7)});assert.match(h.roster(h.summary(item)),/正在確認報名名單/);

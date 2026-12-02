@@ -16888,8 +16888,8 @@ function lobbyPublicPlayers(t){
 // same authoritative registration snapshot; absent or inconsistent data is
 // not promoted into a complete list and never changes registration actions.
 function lobbyRegistrationRoster(t){
-  if(t.phase!=="waiting"||t.registrationEnabled!==true||t.authority==="community"||t.battleMode==="team"||t.registrationSelection)return null;
-  const data=lobbyRosterFeatureEnabled()?lobbyRosterWatches.get(t.code)?.data:t.raw?.lobbyRegistrationRoster;
+  if(!lobbyRosterFeatureEnabled()||!lobbyRosterReadEligible(t))return null;
+  const data=lobbyRosterWatches.get(t.code)?.data;
   if(data?.version!==1||!Array.isArray(data.confirmed)||!Array.isArray(data.waitlist))return null;
   if(lobbyRosterFeatureEnabled()&&(!lobbyRosterReadEligible(t)||publicTournamentsFreshness!=="server"||data.ready!==true||data.publishedAt!==t.publishedAt))return null;
   const seen=new Set();
@@ -16910,8 +16910,7 @@ function lobbyPlayerRosterHtml(t){
   const players=lobbyPublicPlayers(t);
   const confirmed=Number(t&&t.confirmedCount||0);
   const checked=players.filter(p=>p.checkedIn).length;
-  const registrationSummary=t.phase==="waiting"&&t.registrationEnabled===true&&
-    t.authority!=="community"&&t.battleMode!=="team"&&!t.registrationSelection;
+  const registrationSummary=lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t);
   const projection=lobbyRegistrationRoster(t);
   const waitlist=registrationSummary&&t.waitlistEnabled?Math.max(0,Number(t.waitlistCount)||0):0;
   if(projection){
@@ -16924,15 +16923,14 @@ function lobbyPlayerRosterHtml(t){
   if(lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t)){
     return `<details class="lobby-roster-block" data-lobby-registration-roster=""><summary class="lobby-roster-head"><span>👥 報名玩家</span><span class="lobby-roster-count">${confirmed+waitlist} 人 · 正取 ${confirmed}／備取 ${waitlist}</span></summary><div class="lobby-roster-note" role="status">${lobbyRosterWatches.get(t.code)?.error?"名單暫時無法確認，請收合後重新展開":"正在確認報名名單…"}</div></details>`;
   }
-  const count=registrationSummary?confirmed+waitlist:players.length||confirmed;
-  const countText=count+" 人"+(registrationSummary?` · 正取 ${confirmed}／備取 ${waitlist}`:"")+(players.length&&checked?" · 已報到 "+checked:"");
+  const count=players.length||confirmed;
+  const countText=count+" 人"+(players.length&&checked?" · 已報到 "+checked:"");
   const body=players.length
     ? `<div class="lobby-roster-list">${players.map((p,i)=>`<div class="lobby-roster-player"><span class="lobby-roster-index">${String(i+1).padStart(2,"0")}</span><button type="button" class="lobby-roster-name lobby-roster-card-link" data-action="card-event-open" data-code="${esc(t.code)}" data-player-id="${esc(p.id)}" aria-label="查看 ${esc(p.name)} 的公開玩家名片">${esc(p.name)}</button>${p.checkedIn?'<span class="badge badge-ok">已報到</span>':""}</div>`).join("")}</div>
        <div class="lobby-roster-note">僅顯示公開名稱與報到狀態；點名稱可查看公開名片。電話、Email 與帳號識別資料不會顯示。</div>`
     : `<div class="lobby-roster-empty">${confirmed>0?"已有正取玩家，但正式公開名單尚未同步。":"目前尚無公開參賽名單。"}</div>`;
   return `<details class="lobby-roster-block">
     <summary class="lobby-roster-head"><span>👥 參賽玩家</span><span class="lobby-roster-count">${countText}</span></summary>
-    ${registrationSummary?'<div class="lobby-roster-note" role="status">名單確認中</div>':""}
     ${body}
   </details>`;
 }
@@ -16948,7 +16946,7 @@ function lobbyCard(t, kind, loggedIn, expanded=false){
     t.location?`地點｜${esc(t.location)}`:"",
     `賽制｜${esc(FORMAT_LABELS[t.formatType]||t.formatType||"—")}`,
     isUnlimitedCommunityRegistration(t)?`名額｜${Number(t.confirmedCount||0)} 人已報名／不限人數`:t.capacity?`名額｜${Number(t.confirmedCount||0)} / ${Number(t.capacity||0)}`:"",
-    t.phase==="waiting"&&t.registrationEnabled===true&&t.waitlistEnabled&&!t.registrationSelection&&t.battleMode!=="team"?`備取｜${Number(t.waitlistCount||0)} / ${Number(t.waitlistCapacity||0)}`:"",
+    lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t)&&t.waitlistEnabled?`備取｜${Number(t.waitlistCount||0)} / ${Number(t.waitlistCapacity||0)}`:"",
     t.fee!=null?`報名費｜${esc(String(t.fee))} 元`:"",
     t.checkInAt?`報到｜${esc(t.checkInAt)}`:"",
     t.closeAt?`報名截止｜${esc(new Date(t.closeAt).toLocaleString())}`:"",
