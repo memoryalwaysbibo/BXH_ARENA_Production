@@ -661,3 +661,10 @@ test('independent roster listener reads only expanded room and ignores late or m
   card.open=true;h.rosterWatches();assert.equal(watches.length,2);
   h.context.playerActiveTab='registered';h.reconcile();assert(watches[1].closed);
 });
+
+test('published pilot config lists exactly BXH-648T5M',()=>{
+  const source=read('index.html');
+  const match=source.match(/window\.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=Object\.freeze\(\[([^\]]*)\]\)/);
+  assert(match);assert.equal(match[1],"'BXH-648T5M'");
+  assert.match(source,/window\.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true/);
+});
