@@ -17471,7 +17471,22 @@ function renderStaffRegistrationRoster(){
   const status={confirmed:'正取',waitlist:'備取'};
   const confirmed=rows?.filter(row=>row.status==='confirmed').length;
   const waitlist=rows?.filter(row=>row.status==='waitlist').length;
-  const controls=window.BXHRosterView?.controls({contextKey:registrationRosterContextKey(),section:'confirmed'})||'';
+  const needsCheckin=!!state.meta?.checkinRequired;
+  const pending=rows?.filter(row=>row.status==='confirmed'&&needsCheckin&&row.checkedIn!==true);
+  const checked=rows?.filter(row=>row.status==='confirmed'&&(!needsCheckin||row.checkedIn===true));
+  const navItems=[
+    ['confirmed','正取',confirmed],
+    ['pending','待報到',pending?.length],
+    ['checked',needsCheckin?'已報到':'有效參賽',checked?.length],
+    ['waitlist','備取',waitlist],
+    ['tools','新增／同步',null],
+    ['bracket','賽事編排',null]
+  ];
+  const requestedSection=typeof peopleRosterSection==='string'?peopleRosterSection:'confirmed';
+  const section=navItems.some(item=>item[0]===requestedSection&&item[0]!=='bracket')?requestedSection:'confirmed';
+  const subnav='<div class="people-subnav">'+navItems.map(([id,label,count])=>'<button class="btn '+(section===id?'btn-primary':'btn-ghost')+'" data-action="people-section" data-section="'+id+'" '+(id==='bracket'?'disabled aria-disabled="true" title="此身分無法操作賽事編排"':'')+'><strong>'+label+'</strong>'+(count!=null?'<span>'+count+' 人</span>':'')+'</button>').join('')+'</div>';
+  const viewRows=rows?.filter(row=>section==='confirmed'?row.status==='confirmed':section==='pending'?pending.includes(row):section==='checked'?checked.includes(row):section==='waitlist'?row.status==='waitlist':false);
+  const controls=section==='tools'?'':(window.BXHRosterView?.controls({contextKey:registrationRosterContextKey(),section})||'');
   const checkinLabel=row=>{
     if(row.status!=='confirmed')return '—';
     if(!state.meta?.checkinRequired)return '免報到';
@@ -17485,11 +17500,11 @@ function renderStaffRegistrationRoster(){
     if(!registrationId&&!playerId)return '—';
     return `<button class="btn btn-primary btn-sm" data-action="staff-roster-promote" ${registrationId?`data-registration-id="${esc(registrationId)}"`:`data-player-id="${esc(playerId)}"`} ${staffPromotionBusy||peopleRosterBusy||staffCheckinBusy?'disabled':''}>升正取</button>`;
   };
-  return `<div id="people-roster-view">${controls}<div class="panel"><div class="panel-title">玩家名單</div>
+  return `${subnav}<div id="people-roster-view">${controls}<div class="panel"><div class="panel-title">${navItems.find(item=>item[0]===section)[1]}</div>
     <p class="hint">${staffRosterCache?.promotionEnabled===true?'升正取會即時核對名額；名額已滿時請由房主調整。':staffRosterCache?.checkinEnabled===true?'可為正取選手報到或取消報到；請依實際到場選手逐位操作。':'工作人員可同步查看正取、備取與報到狀態。'}</p>
     <button class="btn btn-primary" data-action="load-staff-registration-roster" ${peopleRosterBusy||staffCheckinBusy||staffPromotionBusy?'disabled':''}>${peopleRosterBusy?'同步中…':'重新同步名單'}</button>
     ${adminRegistrationsError?`<div class="banner warn" role="alert">${esc(adminRegistrationsError)}</div>`:''}
-    ${rows?`<p>正取 ${confirmed} 人 ／ 備取 ${waitlist} 人</p><div class="table-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>名單</th><th>報到</th>${staffRosterCache?.promotionEnabled===true?'<th>遞補</th>':''}</tr></thead><tbody>${rows.map((row,index)=>`<tr><td>${index+1}</td><td class="people-col-name">${esc(row.name)}</td><td>${status[row.status]||'—'}</td><td>${checkinLabel(row)}</td>${staffRosterCache?.promotionEnabled===true?`<td>${promotionLabel(row)}</td>`:''}</tr>`).join('')}</tbody></table></div>`:`<div class="empty-state">${adminRegistrationsError?'尚未取得最新名單':'正在讀取玩家名單…'}</div>`}
+    ${section==='tools'?'<p class="hint">此身分可重新同步名單；其他操作依既有授權。</p>':rows?`<p>正取 ${confirmed} 人 ／ 備取 ${waitlist} 人</p><div class="table-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>名單</th><th>報到</th>${staffRosterCache?.promotionEnabled===true?'<th>遞補</th>':''}</tr></thead><tbody>${viewRows.map((row,index)=>`<tr><td>${index+1}</td><td class="people-col-name">${esc(row.name)}</td><td>${status[row.status]||'—'}</td><td>${checkinLabel(row)}</td>${staffRosterCache?.promotionEnabled===true?`<td>${promotionLabel(row)}</td>`:''}</tr>`).join('')}</tbody></table></div>`:`<div class="empty-state">${adminRegistrationsError?'尚未取得最新名單':'正在讀取玩家名單…'}</div>`}
     </div></div>`;
 }
 function canManageRegistrationRoster(){
