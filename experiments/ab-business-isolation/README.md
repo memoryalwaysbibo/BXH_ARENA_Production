@@ -106,3 +106,42 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 - 重複呼叫只讀回相同結果；不發放積分、不觸發重試、不確認正式帳本。既有 completion-flow mock 測試另驗證積分成功但封存失敗的重試只入帳一次。這不等同正式 callable 交易競爭實測。
 
 專項 32/32；一般賽事完成、天梯公式／入口、分組 core、分桶封存與收據既有回歸 40/40；前端規格 51/51。分組 coordinator 完整整合測試需要指定 demo-bxh-group-stages 與 loopback Firestore Emulator 8199，初次未設定環境即由測試 guard 停止，未連線預設／正式專案；本階段尚未執行該整合測試。一般 ranked 實際後端逐筆 ledger 及 TEST-S1 帳本未納入此 adapter，沒有宣稱全賽制／全帳本完成。下一階段以完整賽事生命週期、重連、跨房併行及既有分桶整合為驗收門檻。無正式資料、Rules、CI、部署變更。
+
+## 第六階段：完整生命週期離線串接
+
+新增 `lifecycle.test.cjs`：V1/V2/V3 各建立兩個合成房間，A 房 128 筆報到事件與 B 房 128 人／127 場個人單淘汰確認事件交錯。利用現行 publicProjection、名單與開賽 adapter、觀察者 generation、B readback adapter 核對完整流程。測試結果各版本皆為 128 位有效參賽者、127 場結果、253 筆實際改變的對戰列；重複事件、跨房晚到事件、斷線後舊 generation、鏡像不同步事件均不套用，B 房 A 名單凍結。先收到 sync-pending，再收到合成已確認封存來源；不是正式計分或積分結算壓測。
+
+每個版本 127 次對戰確認，合成 private JSON 共 4,054,161 bytes，B delta event JSON（含事件 metadata 及名次變化）共 59,216 bytes，約 98.5% 減少。範圍不含初始化、監聽重新載入及結算訊息，仍需完整來源快照作輸入；只代表這組 fixture 的投影輸出大小，不是 Firestore 讀寫、傳輸量、延遲或費用的實際降低。
+
+本機專項 35/35，合併既有名單、QR、計分、抽籤、結算及分桶封存相關回歸 209/209，前端規格 51/51。完整分組 coordinator 整合仍未驗收。
+
+### 正式發布前尚未滿足的條件
+
+- 必須核對目前正式 main 與候選基準之間的變動、所有實際寫入者，以及既有 R2/分桶/撤銷開賽的交互影響。
+- 實際 A/B 儲存／同步服務尚未串入現行授權入口，也沒有定義正式 migration、回復或版本 fencing；不能將目前 adapter 視為 production-ready。
+- 正式 QR-only revision、V3 formal revision、備取完整資料及多來源不一致的恢復策略；實際重連必須有一致的讀回版本，不可由前端自行生成 confirmed 或 sequence。
+- 完整團體、季軍戰、雙淘汰、積分帳本（一般及 TEST-S1）、分桶與撤銷開賽；正式角色與資料範圍驗收維持原政策。
+- 需正式唯讀監測或經另行授權的隔離 staging 確認真實負載與延遲，不以合成結果推論 87 筆事故原因，也不以 #939 代替 #937 授權修復。
+
+### 擴大本機 Firestore 壓力測量（80 筆／模型）
+
+使用同一 loopback demo Emulator v1.19.8 與 Admin SDK；新增 `BXH_AB_LAB_SIZE=expanded`，32 筆 A 報到及 48 筆 B 計分交錯、每波 6 筆並行，順序 shared → split → aggregate。維持原 30 筆預設。原始數據 `evidence/emulator-expanded-shared-first.json`。
+
+| 指標 | shared | split | aggregate |
+|---|---:|---:|---:|
+| 成功／監聽確認 | 80/80 | 80/80 | 80/80 |
+| 額外 callback 嘗試 | 57 | 29 | 28 |
+| 交易文件讀取 | 274 | 218 | 216 |
+| 提交文件寫入 | 160 | 160 | 160 |
+| JSON payload 讀取 bytes | 6,369,652 | 628,712 | 628,998 |
+| JSON payload 寫入 bytes | 3,721,290 | 398,120 | 398,118 |
+| 訂閱數 | 2 | 34 | 2 |
+| Snapshot callback（含初始） | 82 | 114 | 69 |
+| 觀察文件變更 | 80 | 80 | 80 |
+| Commit P95 ms | 3615.13 | 3446.80 | 3310.17 |
+| Request-to-observation P95 ms | 3614.69 | 3446.39 | 3310.00 |
+| 整批 ms | 53376.62 | 44130.72 | 44386.30 |
+
+3 組全數成功且鏡像一致；aggregate 相較 shared 額外重試下降約 51%、讀取次數下降 21%、JSON 寫入量下降 89%、commit P95 下降約 8%，整批用時下降約 17%。相較 split 訂閱 34→2，但整批略慢。這是單次擴大量測，過往反向順序有 P95 退化；仍不能確認正式延遲或正式交易競爭改善。Emulator 內有 transaction lock timeout 並成功重試；SDK metadata lookup 警告未影響本機結果。未接觸正式 Firestore 或更改 Rules。容量與實際交易內容、資料安全及部署驗收仍未完成。
+
+本階段補上 B 封存後變更的離線拒絕測試：同一已封存 projection 不接受不同賽果；正式更正必須沿用另案契約。遠端 main 唯讀核對仍是候選基準 2b37aa3；本 PR 變更限 experiments/ab-business-isolation。

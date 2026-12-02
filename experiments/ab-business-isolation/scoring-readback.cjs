@@ -58,6 +58,9 @@ function createScoringReadback({room,roomId,handoff,initialPrivateDoc}){
     // A progression readback may change multiple matches together. Publish
     // only after checking the complete paired snapshot, never individual rows.
     const next={matches:rows,result,settlementPhase};
+    // A different completed readback needs the separate correction / rebase
+    // contract; this observer does not silently replace an archived result.
+    if(last?.result.archiveStatus==='completed'&&!same(last,next))return fail('archived-readback-changed');
     const previous=new Map((last?.matches||[]).map(m=>[m.id,m]));
     const changed=rows.filter(m=>!same(m,previous.get(m.id)));
     const resultChanged=!last||!same(result,last.result)||settlementPhase!==last.settlementPhase;

@@ -12,7 +12,8 @@ const size=x=>Buffer.byteLength(JSON.stringify(x));
 const percentile=(values,p)=>{const x=values.slice().sort((a,b)=>a-b);return x.length?Number(x[Math.ceil(p*x.length)-1].toFixed(2)):null;};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function run(split,aggregate=false){
- const data=workload(),events=data.events.filter(e=>e.lane==='A'?Number(e.key.slice(1))<12:Number(e.key.slice(1))<18);
+ const data=workload(),expanded=process.env.BXH_AB_LAB_SIZE==='expanded';
+ const events=data.events.filter(e=>e.lane==='A'?Number(e.key.slice(1))<(expanded?32:12):Number(e.key.slice(1))<(expanded?48:18));
  const label=aggregate?'split-aggregate':split?'split':'shared',prefix=db.collection('abLab').doc(label).collection('docs');
  const key=e=>split?(e.lane==='A'?'a-'+e.key:'b-'+e.bucket):e.lane==='A'?'a-root':'b-root';
  const keys=[...new Set(events.map(key))];
