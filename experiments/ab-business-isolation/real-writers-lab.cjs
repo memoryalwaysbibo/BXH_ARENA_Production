@@ -11,6 +11,7 @@ const {createBucketPublicProjection}=require('../../referee-seats/functions/buck
 const {fixture,request}=require('../../tests/four-court-buckets/trusted-fixture.cjs');
 const B=require('../../referee-seats/functions/bucket-state.cjs');
 const {inspectAttendance}=require('./attendance-readback.cjs');
+const {inspectReview}=require('./confirmation-observation.cjs');
 const stats={A:{accepted:0,attempts:0,ms:[]},B:{accepted:0,attempts:0,ms:[]}};
 function observed(lane){
  return {projectId:db.projectId,doc:p=>db.doc(p),runTransaction:(fn,...options)=>db.runTransaction(tx=>{stats[lane].attempts++;return fn(tx);},...options)};
@@ -25,7 +26,7 @@ async function run(){
  const state={id:'synthetic-a',meta:{checkinRequired:true,name:'Synthetic A'},players,matches:[],registrationRosterRevision:0};
  const f=fixture(codeB,4,false),batch=db.batch();
  batch.set(a,{tournamentPhase:'waiting',data:JSON.stringify(state)});
- batch.set(ap,{tournamentPhase:'waiting',bracketView:JSON.stringify({players:players.map(({id,name,checkedIn})=>({id,name,checkedIn})),registrationRosterRevision:0})});
+ batch.set(ap,{tournamentPhase:'waiting',bracketView:JSON.stringify({meta:{},players:players.map(({id,name,checkedIn})=>({id,name,checkedIn})),registrationRosterRevision:0})});
  batch.set(db.doc('users/synthetic-manager'),{active:true,role:'admin',accountStatus:'normal'});
  batch.set(db.doc('systemConfig/qrCheckin'),{enabled:true,writerGuardsVerified:true,roomCodes:[codeA]});
  batch.set(db.doc('systemConfig/fourCourtScoreBuckets'),{enabled:true,automaticPublicProjectionEnabled:false});
@@ -34,6 +35,11 @@ async function run(){
  for(let i=1;i<=4;i++)batch.set(db.doc('users/ref'+i),f.user);
  await batch.commit();
  const [aBefore,apBefore,bBefore,bpBefore]=await db.getAll(a,ap,b,bp);
+ const review=()=>db.runTransaction(async tx=>{
+  const [x,y]=await tx.getAll(a,ap),receipts=await tx.get(a.collection('checkinReceipts'));
+  return {source:{room:codeA,roomId:state.id,privateDoc:x.data(),publicDoc:y.data()},receipts:receipts.docs.map(d=>({documentId:d.id,data:d.data()}))};
+ },{readOnly:true});
+ const beforeReview=await review();
  const checkin=createCheckinHandler(observed('A'),()=> 'synthetic-local-lab-secret');
  const scoring=createBucketScoringHandler(observed('B'));
  // Registration and scoring in different rooms, each operation strictly
@@ -68,8 +74,21 @@ async function run(){
  assert.equal((await b.collection('bucketScoreAudit').get()).size,8);
  assert((await createBucketPublicProjection(db)(codeB)).ok);
  const projected=JSON.parse((await bp.get()).data().bracketView);assert(projected.matches.every(m=>m.scoreA===0));
+ const afterReview=await review(),observedReview=inspectReview(beforeReview,afterReview);
+ assert.equal(observedReview.classification,'content-changed');assert.equal(observedReview.changes.attendance,8);
+ assert.equal(observedReview.eligibleAfter,8);
+ // Separate normal revoke after main workload, so its cost is not mixed
+ // into the concurrent operation metrics.
+ const [during,revoke]=await Promise.all([review(),createCheckinHandler(db,()=> 'synthetic-local-lab-secret')({auth:{uid:'synthetic-manager'},data:{code:codeA,action:'revoke',playerId:players[0].id,operationId:'synthetic-revoke-01'}})]);
+ assert.equal(revoke.ok,true);
+ const concurrentReview=inspectReview(afterReview,during);
+ assert(['unchanged','content-changed'].includes(concurrentReview.classification));
+ assert([7,8].includes(concurrentReview.eligibleAfter));
+ assert.equal(concurrentReview.receiptCoverage[1],'matched');
+ const revokeReview=inspectReview(afterReview,await review());
+ assert.equal(revokeReview.classification,'content-changed');assert.equal(revokeReview.changes.attendance,1);assert.equal(revokeReview.eligibleAfter,7);
  const summarize=x=>({accepted:x.accepted,attempts:x.attempts,extraAttempts:x.attempts-x.accepted,p95Ms:Number(x.ms.sort((a,b)=>a-b)[Math.ceil(x.ms.length*.95)-1].toFixed(2))});
- return {scope:'actual existing trusted handlers with synthetic fixtures in local emulator; not production authorization or latency',A:summarize(stats.A),B:summarize(stats.B),aPrivatePublicUpdated:true,aReceiptsAndAudits:8,attendance,bPrivatePublicUnchangedDuringScore:true,bReceiptsAndAudits:8,bPublicCatchup:true,
+ return {scope:'actual existing trusted handlers with synthetic fixtures in local emulator; not production authorization or latency',A:summarize(stats.A),B:summarize(stats.B),aPrivatePublicUpdated:true,aReceiptsAndAudits:8,attendance,observedReview,concurrentReview,revokeReview,bPrivatePublicUnchangedDuringScore:true,bReceiptsAndAudits:8,bPublicCatchup:true,
   rosterRevision:{private:next.registrationRosterRevision,public:mirror.registrationRosterRevision},qrRevision:{private:aa.data().qrCheckinRevision,public:apa.data().qrCheckinRevision}};
 }
 run().then(x=>console.log('AB_RESULT '+JSON.stringify(x))).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>deleteApp(app));

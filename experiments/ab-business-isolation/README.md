@@ -306,3 +306,11 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 工作階段統計含重播讀取、不含初始化與確認；寫入計數為 callback 安排寫入（含失敗重試），成功文件寫入兩組各 80。payload 是合成資料 JSON，whole 私有玩家包含人工 synthetic profile，非正式資料量或帳單。單輪延遲不能外推。獨立列模型省去每次大型資料重送，但整體確認讀取文件數由 2 增至 64，需要在正式設計衡量確認頻率與既有原子一致性成本；尚未處理真實併發名單變更、授權、稽核/收據與跨來源版本關聯。原 checkin 權威未替換。
 
 本輪專項 66/66、既有功能回歸 257/257、前端 51/51，Emulator 兩組 80/80；未部署、未新增 CI、未改正式權限或資料。執行方式：專用空白 loopback Firestore，`GCLOUD_PROJECT=demo-bxh-ab-attendance FIRESTORE_EMULATOR_HOST=127.0.0.1:8277` 後，以既有 Admin SDK 執行 lab。正式整合下一關是現行合法 writer 的完整一致性契約，不將本 lab 的 projection 當正式來源。
+
+### 第九階段（第四輪）：名單確認的版本與收據一致性觀察
+
+新增 `confirmation-observation.cjs`：僅比較兩份由既有可信來源取得的合成 readback，不產生開賽或授權結果。核對公私名單、QR/formal/roster/waitlist 版本與現有收據，分開統計新增、移除、正備取狀態、報到、姓名、報到需求異動；相同版本內容異動、版本倒退、phase 變化和來源不完整皆不默認成一致。只有人數、欄位類別及 coverage 的診斷輸出，不傳個資。V3 hold 等全量權威仍需既有來源；不以 runtime waitlist shadow 當完整報名資料。
+
+既有 `real-writers-lab.cjs` 新增本機唯讀 transaction（paired roots + receipt query），使每次觀察使用同一讀取快照。正常實際 QR handler 完成八筆報到，前後觀察 0→8、attendance=8；再使唯讀觀察與正常取消報到交易同時發起，本輪觀察得到完整舊狀態 8（沒有混合資料），取消完成後重新讀回 7 且 attendance=1。符合 read-only snapshot 不是鎖定未來開賽的證據：必須在實際既有業務交易核對最新來源，不得用舊觀察決定開賽。正備取變動、版本倒退及 phase 變化是合成單元測試，未執行實際 promotion/start 併行。
+
+證據 `evidence/confirmation-review-lab.json`；8/8 A、8/8 B 及一次取消報到成功，B 既有根文件未變、後續公開追上。唯讀觀察及取消報到不計入 A/B 工作負載指標；沒有性能因果推論。專項 71/71、既有回歸 257/257、前端 51/51。尚未將這個 read-only transaction 接入正式路徑（它增加 receipt query，需評估成本及原授權）；不改正式資料、Rules、CI 或部署。
