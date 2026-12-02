@@ -247,3 +247,9 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 結論：合成獨立 row 用途，共用 cursor 是顯著競爭點；建議保留獨立操作逐筆更新，只在需要一致性時使用既有正式交易與經確認的完整來源。不能移除名單容量、進位、結算等原子約束，也不能直接套用本 lab 的 cursor 模型到正式 Rules。需要後續實際合法來源、版本與聚合契約以及正式角色驗收。
 
 執行：專用空白 Firestore Emulator 1.19.8、loopback 8276、demo-bxh-ab-cursors、既有 Admin SDK；設定 `GCLOUD_PROJECT=demo-bxh-ab-cursors FIRESTORE_EMULATOR_HOST=127.0.0.1:8276` 後執行 `node experiments/ab-business-isolation/cursor-lab.cjs`，`BXH_AB_CURSOR_ORDER=scoped-first` 可反轉。專項 53/53、既有回歸 209/209、前端 51/51；沒有正式讀寫、Rules、CI 或部署。
+
+### 第八階段（第三輪）：正式接線邊界與發布設計
+
+新增 [整合與發布門檻](INTEGRATION-PLAN.md)，逐項核對現行來源、既有分桶能力與可逆試點／回復範圍。新增 `integration-boundary.test.cjs`，載入原有 `readBracketFromServer` 函式，在合成 snapshot transport 上驗證成功讀回仍只有 ok/data/publicData（root-only 版本資訊缺失），失敗不產生任何可用來源。這是實際 source 形狀驗證，不是正式角色、Firestore Rules 或新傳輸驗收。專項 55/55、既有回歸 209/209、前端 51/51。
+
+決策：B 優先重用現有分桶架構，不新增平行權威；A 保留正式名單管理與原子一致性。先完成既有授權讀回的 shadow 觀察接線，再做有界試點。無正式寫入、權限、規則、CI 或部署變更，正式發布仍 NO-GO。
