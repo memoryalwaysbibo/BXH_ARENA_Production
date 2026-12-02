@@ -10,6 +10,7 @@ const {createBucketScoringHandler}=require('../../referee-seats/functions/bucket
 const {createBucketPublicProjection}=require('../../referee-seats/functions/bucket-public-projection.cjs');
 const {fixture,request}=require('../../tests/four-court-buckets/trusted-fixture.cjs');
 const B=require('../../referee-seats/functions/bucket-state.cjs');
+const {inspectAttendance}=require('./attendance-readback.cjs');
 const stats={A:{accepted:0,attempts:0,ms:[]},B:{accepted:0,attempts:0,ms:[]}};
 function observed(lane){
  return {projectId:db.projectId,doc:p=>db.doc(p),runTransaction:(fn,...options)=>db.runTransaction(tx=>{stats[lane].attempts++;return fn(tx);},...options)};
@@ -55,7 +56,10 @@ async function run(){
  const next=JSON.parse(aa.data().data),mirror=JSON.parse(apa.data().bracketView);
  assert(next.players.every(p=>p.checkedIn===true));assert(mirror.players.every(p=>p.checkedIn===true));
  assert.equal(mirror.registrationRosterRevision,next.registrationRosterRevision);
- assert.equal((await a.collection('checkinReceipts').get()).size,8);
+ const received=await a.collection('checkinReceipts').get();
+ assert.equal(received.size,8);
+ const attendance=inspectAttendance({room:codeA,players:next.players,receipts:received.docs.map(d=>({documentId:d.id,data:d.data()}))});
+ assert.equal(attendance.status,'matched');
  assert.equal((await a.collection('checkinAudit').get()).size,8);
  const buckets=(await b.collection('matchBuckets').get()).docs.map(s=>s.data());
  const final=B.materialize(f.state,f.room.scoreStorage,buckets);
@@ -65,7 +69,7 @@ async function run(){
  assert((await createBucketPublicProjection(db)(codeB)).ok);
  const projected=JSON.parse((await bp.get()).data().bracketView);assert(projected.matches.every(m=>m.scoreA===0));
  const summarize=x=>({accepted:x.accepted,attempts:x.attempts,extraAttempts:x.attempts-x.accepted,p95Ms:Number(x.ms.sort((a,b)=>a-b)[Math.ceil(x.ms.length*.95)-1].toFixed(2))});
- return {scope:'actual existing trusted handlers with synthetic fixtures in local emulator; not production authorization or latency',A:summarize(stats.A),B:summarize(stats.B),aPrivatePublicUpdated:true,aReceiptsAndAudits:8,bPrivatePublicUnchangedDuringScore:true,bReceiptsAndAudits:8,bPublicCatchup:true,
+ return {scope:'actual existing trusted handlers with synthetic fixtures in local emulator; not production authorization or latency',A:summarize(stats.A),B:summarize(stats.B),aPrivatePublicUpdated:true,aReceiptsAndAudits:8,attendance,bPrivatePublicUnchangedDuringScore:true,bReceiptsAndAudits:8,bPublicCatchup:true,
   rosterRevision:{private:next.registrationRosterRevision,public:mirror.registrationRosterRevision},qrRevision:{private:aa.data().qrCheckinRevision,public:apa.data().qrCheckinRevision}};
 }
 run().then(x=>console.log('AB_RESULT '+JSON.stringify(x))).catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>deleteApp(app));

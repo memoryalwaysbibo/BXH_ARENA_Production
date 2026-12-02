@@ -277,3 +277,9 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 既有 B 分桶逐筆計分在兩輪皆不修改私房根或公開文件；各 8 筆收據與稽核都保留，後續公開投影追上。A 仍需公私房根同交易更新；尚未改為獨立列權威。交易 callback 額外嘗試基準 A 6、B 4；修正後 A 6、B 3；此單欄位修正不是性能優化，兩輪延遲不推論效能因果。測試使用 Admin SDK 及合成正常身分，未驗證正式 Rules 或 App Check 原生服務。
 
 本輪測試：A/B 專項 60/60，既有功能回歸（含 QR core、guard）257/257，前端規格 51/51；完整 QR Firestore Emulator 47/47，包括新增版本一致性斷言；實際 A/B writer lab 基準與修正後各 16/16 成功。使用既有 demo-bxh-four-court-buckets/8188（A/B lab），demo-qr-checkin/8091（QR suite），不接正式專案。修正留在 #939，未合併、未發布、未新增 CI；正式發布必須核對真正 Functions 來源/revision 及安全、版本相容性。下一步 A 的獨立資料儲存契約仍需保留現有權威與原子約束；B 優先沿用現有分桶，不新增 writer。
+
+### 第九階段（第二輪）：既有報到收據與最小 A 投影
+
+新增 `attendance-readback.cjs`，純離線、輸入由呼叫端另行取得的同來源完整 current roster + checkinReceipts；使用既有 player ID／receipt document identity，比對目前參賽者狀態。摘要只含人數與原因，未確認（含 legacy 無收據）、收據差異、已移除參賽者歷史收據明確區分；不能將收據清單當成報名名單或將缺少收據視為未報到。最小記憶體投影只有 id、已確認 receipt checkedIn、coverage；未知狀態為 null，有衝突不輸出可用列。不是權威抽籤池、不新增存取權限、不設置正式 reader/writer。
+
+現有 A/B writer lab 追加靜止後讀回既有 checkinReceipts，實際本機 Emulator 報到 8/8、收據 8/8、名單比對 8/8 一致；私人與公開 roster/QR revisions 各 8，B 8/8 計分仍不改私房及公開根，並追上公開投影。證據 `evidence/attendance-readback-lab.json`；此額外 receipt query 僅實驗事後驗證，不加入正式網路路徑，不代表正式讀取成本下降。現行 writer 仍更新完整 root，分流實際寫入權威尚未完成。正式資料讀回須有一致快照、穩定參賽者生命週期及原授權，不能從不完整／不同時間的 source 確認。專項 66/66、既有回歸 257/257、前端 51/51。無正式環境變更、新 CI 或部署。
