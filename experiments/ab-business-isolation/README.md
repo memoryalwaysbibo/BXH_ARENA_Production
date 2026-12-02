@@ -227,3 +227,23 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 讀寫計數為 transaction callback 內的讀取／安排寫入，包含一次重播與一次缺號讀取，不含初始化與結束讀回；不是 Firestore 帳單或網路量。每 lane 的單一 cursor 仍可能是同房熱點；本輪無對照性能測量、無正式寫入者整合。相較前期模擬的新增價值是將實際投影輸出寫入本機交易並驗證持久化。正式整合必須補齊來源事件可信度、版本關聯、嚴格作用域、重播與內容一致性、監聽恢復、遷移與安全驗收；不可把 lab cursor 當正式收據。使用專用空白 Firestore Emulator localhost 8275，`GCLOUD_PROJECT=demo-bxh-ab-materialized` 與 `FIRESTORE_EMULATOR_HOST=127.0.0.1:8275` 執行。無正式寫入、規則修改、CI 或部署。
 
 本輪專項 53/53、既有功能回歸 209/209、前端 51/51，另本機持久化 lab 成功。
+
+### 第八階段（第二輪）：同房 cursor 競爭與監聽重連
+
+新增 `cursor-lab.cjs`：僅專用 demo Emulator，單一合成房間的 A 階段 16 筆獨立報到列、B 階段 12 筆獨立計分列，每波 4 個並行交易。A、B 分別測試，不在同一房仍報到時同時開賽。比較每個更新額外讀寫同一 lane cursor（含總數）與只更新獨立 row 的模型；後者沒有全域 cursor／原子總數，**不是等價的完整業務契約**，只用於識別熱點與區分可獨立／需要整體一致性的事件。跨場晉級、容量、抽籤、結算不在此模型。
+
+兩輪皆成功，順序反轉以減輕先後影響。原始資料 `evidence/cursor-shared-first.json`、`evidence/cursor-scoped-first.json`。
+
+| 指標 | 第一輪 shared → independent | 反向輪 shared → independent |
+|---|---:|---:|
+| 正常操作成功 | 28→28 | 28→28 |
+| 額外交易 callback（扣除 28 正常及 2 重播） | 26→0 | 25→0 |
+| 交易 callback 文件讀取 | 112→30 | 110→30 |
+| callback 安排文件寫入 | 108→28 | 106→28 |
+| Commit P95 ms | 6632.29→19.26 | 3507.03→40.61 |
+
+每組 A、B 在第一次 4 筆更新後解除 listener，再完成剩餘更新，重新訂閱實際 Firestore query，分別恢復 12 與 8 筆期間未觀察的列；最終全部一致，兩個重播無新增寫入。此為解除與重新訂閱而非真實網路故障，未觀察到晚到 callback，且不保證重連期間每個中間事件都重播。query 讀取與初始化未計入 transaction 指標。第一輪同機亦執行一般回歸測試，延遲數字不能視為受控生產基準；第二輪結果方向一致。SDK metadata lookup 警告不影響測試。
+
+結論：合成獨立 row 用途，共用 cursor 是顯著競爭點；建議保留獨立操作逐筆更新，只在需要一致性時使用既有正式交易與經確認的完整來源。不能移除名單容量、進位、結算等原子約束，也不能直接套用本 lab 的 cursor 模型到正式 Rules。需要後續實際合法來源、版本與聚合契約以及正式角色驗收。
+
+執行：專用空白 Firestore Emulator 1.19.8、loopback 8276、demo-bxh-ab-cursors、既有 Admin SDK；設定 `GCLOUD_PROJECT=demo-bxh-ab-cursors FIRESTORE_EMULATOR_HOST=127.0.0.1:8276` 後執行 `node experiments/ab-business-isolation/cursor-lab.cjs`，`BXH_AB_CURSOR_ORDER=scoped-first` 可反轉。專項 53/53、既有回歸 209/209、前端 51/51；沒有正式讀寫、Rules、CI 或部署。
