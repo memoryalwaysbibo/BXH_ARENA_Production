@@ -259,3 +259,11 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 本輪首次在實際 frontend source `modules/cloud/cloud-runtime.js` 修改一個窄範圍接線（仍在 #939 未合併分支）。`AB_READBACK_OBSERVATION_ENABLED=false` 固定關閉；沒有新 UI、遠端開關、全域 raw snapshot hook、資料傳輸或 Firebase 寫入。觀察只在原本 `readBracketFromServer` 公私讀回成功後可執行，僅輸出固定版本欄位的 matched/mismatch/missing/partial/invalid 及 phase 比對類別，不含 UID、房號、姓名、revision 數值、文件或例外。原成功回覆仍為 ok/data/publicData，原錯誤行為不變。觀察本身為診斷，不提供開賽、計分或授權判定。實際完整 shadow、交易關聯及分流權威寫入仍未接線。
 
 `integration-boundary.test.cjs` 直接執行真實源碼切片，測試預設關閉、隔離 harness 啟用、分類輸出、無額外讀取、相同回覆、讀回失敗與 logger 例外不改變結果。專項 57/57，既有回歸 209/209，前端 51/51。未改 index cache key（不是發布）、未新增 CI、未部署、未修改 Rules 或正式資料。啟用／部署須另行授權且完整驗收；不能直接翻轉 flag 作為正式測試。
+
+### 第八階段（第五輪）：實際讀回中的 A/B 內容觀察
+
+在既有預設關閉的 `observeAbReadback` 內加入一般個人單淘汰的公私投影內容比較：正取 ID/名稱/報到狀態、對戰位置/參賽者、比分/勝負/狀態，以及既有名次/封存摘要。名單順序不同不構成差異，重複或缺失 ID 不可標成一致。固定類別輸出，仍不保留或輸出姓名、UID、房號、完整資料或逐場比分；沒有額外讀寫。
+
+既有 scoreStorage 或 scoreBucketProjection 來源不使用一般 root matches 比對（可能是過期快照），標示 existing-bucket 並保留原有分桶機制。團體、多賽制、季軍、附魔及 ticket 不進一般內容比較。此為範圍辨識，不是新路由、授權或分桶遷移。此步只核對所列欄位，不能視為完整名單/帳本或一致性驗收；完整正式 projection 接線、權威寫入與部署仍待完成。
+
+實際 cloud-runtime 函式切片測試：同名獨立識別、異動分類、分桶來源排除、無效 ID、原回覆與讀取次數不變。專項 60/60，既有回歸 209/209，前端 51/51。預設旗標仍 false；未啟用、未部署、未新增 CI、未修改正式 Rules 或資料。

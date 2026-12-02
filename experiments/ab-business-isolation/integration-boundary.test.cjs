@@ -43,7 +43,7 @@ test('disabled candidate has no observation; enabled local harness reports only 
  assert.deepEqual(JSON.parse(JSON.stringify(observed)),JSON.parse(JSON.stringify(legacy)));assert.equal(off.reads(),2);assert.equal(on.reads(),2);assert.equal(off.diagnostics.length,0);
  assert.equal(on.diagnostics.length,1);
  const summary=JSON.parse(JSON.stringify(on.diagnostics[0][1]));
- assert.deepEqual(summary,{versions:{registrationFlowVersion:'matched',registrationQueueVersion:'missing',registrationRosterRevision:'missing',qrCheckinRevision:'matched',registrationFormalRevision:'mismatch',onsiteWaitlistRuntimeRevision:'missing'},phase:'matched'});
+ assert.deepEqual(summary,{versions:{registrationFlowVersion:'matched',registrationQueueVersion:'missing',registrationRosterRevision:'missing',qrCheckinRevision:'matched',registrationFormalRevision:'mismatch',onsiteWaitlistRuntimeRevision:'missing'},content:{scope:'unsupported'},phase:'matched'});
  assert(!JSON.stringify(on.diagnostics).includes('private-'));
 });
 test('observation failure preserves successful result; failed source produces no observation',async()=>{
@@ -51,4 +51,32 @@ test('observation failure preserves successful result; failed source produces no
  const off=harness(a,b),on=harness(a,b,{enable:true,loggerThrows:true});
  assert.deepEqual(JSON.parse(JSON.stringify(await on.read())),JSON.parse(JSON.stringify(await off.read())));assert.equal(on.reads(),2);
  const failed=harness(a,null,{enable:true});assert.equal((await failed.read()).ok,false);assert.equal(failed.diagnostics.length,0);
+});
+test('content comparison checks identities, attendance, scores and result without changing the primary view',async()=>{
+ const state={id:'private-room',meta:{formatType:'single'},players:[{id:'private-a',name:'same-name',checkedIn:true},{id:'private-b',name:'same-name',checkedIn:false}],matches:[{id:'match-one',a:{playerId:'private-a'},b:{playerId:'private-b'},scoreA:1,scoreB:0}],archiveStatus:'ongoing'};
+ const publicState=structuredClone(state);publicState.players.reverse();
+ const a={data:JSON.stringify(state)},b={bracketView:JSON.stringify(publicState)};
+ const h=harness(a,b,{enable:true});const original=await h.read();
+ assert.deepEqual(JSON.parse(JSON.stringify(h.diagnostics[0][1].content)),{scope:'individual-single',roster:'matched',pairing:'matched',scores:'matched',result:'matched'});
+ publicState.players[0].checkedIn=true;publicState.matches[0].scoreA=2;publicState.archiveStatus='completed';
+ const mismatch=harness(a,{bracketView:JSON.stringify(publicState)},{enable:true});
+ assert.equal((await mismatch.read()).data.matches[0].scoreA,1);
+ assert.deepEqual(JSON.parse(JSON.stringify(mismatch.diagnostics[0][1].content)),{scope:'individual-single',roster:'mismatch',pairing:'matched',scores:'mismatch',result:'mismatch'});
+ assert(!JSON.stringify(mismatch.diagnostics).includes('private-'));assert(!JSON.stringify(mismatch.diagnostics).includes('same-name'));
+ assert.equal(h.reads(),2);assert.equal(mismatch.reads(),2);assert.equal(original.data.players.length,2);
+});
+test('bucket roots and unsupported modes do not compare stale root results',async()=>{
+ const a={data:JSON.stringify({meta:{formatType:'single'},players:[],matches:[]})};
+ const b={bracketView:JSON.stringify({meta:{formatType:'single'},players:[],matches:[]})};
+ for(const [x,y] of [[{...a,scoreStorage:{}},b],[a,{...b,scoreBucketProjection:{}}]]){
+  const h=harness(x,y,{enable:true});assert.equal((await h.read()).ok,true);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.diagnostics[0][1].content)),{scope:'existing-bucket'});
+ }
+ const h=harness({...a,data:JSON.stringify({meta:{formatType:'double'}})},b,{enable:true});await h.read();
+ assert.deepEqual(JSON.parse(JSON.stringify(h.diagnostics[0][1].content)),{scope:'unsupported'});
+});
+test('malformed or duplicate row identifiers are not reported as matching',async()=>{
+ const state={meta:{formatType:'single'},players:[{id:'a',name:'same'},{id:'a',name:'same'}],matches:[]};
+ const h=harness({data:JSON.stringify(state)},{bracketView:JSON.stringify(state)},{enable:true});await h.read();
+ assert.equal(h.diagnostics[0][1].content.roster,'invalid');
 });
