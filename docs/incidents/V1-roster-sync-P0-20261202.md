@@ -44,3 +44,6 @@
 
 ## V2.0 計畫第一輪
 [計畫與驗收日誌](V1-roster-sync-PLAN-V2.md)：專項 273/273、額外回歸 151/151，合計 424/424。現場操作 ID / receipt transport 仍為未接線候選，實際 390px Chromium 斷線恢復通過。本次不碰抽籤控制器/S1，需 live source/Rules 唯讀核對與黑爸正式 CI/合併/部署授權。
+
+## 正式來源唯讀核對
+黑爸已授權處理唯讀來源。12/02 正式 Rules 指紋已由既有成功預檢日誌取得；歷史候選與 11/27 已驗證的 sync/backfill source pins 不同，不能直接發布。後端 [#496](https://github.com/memoryalwaysbibo/BXH_ARENA_Functions_Production/pull/496) 新增固定範圍唯讀 capture 與離線校對工具，5/5 測試通過。仍缺目前 source bytes 與 Rules 全文；維持草稿，未正式 CI、合併、部署。詳見後端工作日誌。
