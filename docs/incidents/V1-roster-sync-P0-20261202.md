@@ -50,3 +50,7 @@
 
 ## 等待正式來源期間：現場收據補強
 前端離線候選現場新增使用 roomId+operationId、完整 readback proof，保留待確認、拒絕錯誤 receipt，延遲舊成功不清除更新操作，superseded 不自行重建。專項 6/6；後端真 demo Firestore 21/21。正式 authorizer/transport 未接線，保留原 #943/#496、權限與發布閘門。
+
+## 等待正式來源期間：交錯交易補驗及本機入口
+新增 `tests/v1-roster-local-acceptance.sh`，本機/合成 Chromium 可重跑。後端 #496 補驗線上 pending projection 阻擋現場新增、取消後釋位、QR/現場併發及歷史 identity 歧義保護；不修改正式 UI 路由、抽籤控制器或計分。
+本輪重跑：前端 226/226、Chromium 12/12、後端 Node 27/27、Python 3/3、Firestore Emulator 25/25，共 293/293。保留正式來源阻擋與 black-dad 發布閘門。
