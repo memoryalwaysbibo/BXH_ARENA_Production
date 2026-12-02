@@ -329,3 +329,11 @@ P0-A：現行 bracket retry 已有提交單次、in-flight write 等待、交易
 
 P0-B：既有 S1 UI 每 match 有 in-flight guard 和 station permission/upload UI，本輪於 command busy set 加上同房同帳號同裁判台 guard，避免不同 match 的命令重疊；其他台仍可並行。現有 operationId、提交回覆、timeout 未確認狀態、joinRoom 回讀均不變，不將逾時視為未提交、不自動再送分。此改善未證實可消除正式 504，仍需實際服務時間與 receipt correlation。
 P1：前一版背景重試改動與本次前端一起回歸，未新增正式寫入或權限。專項 75/75、community quick registration/bracket/referee upload/recovery/completion 回歸 279/279、前端 51/51。未部署、未新增 CI；未核實正式 504 或週期性拒絕來源。
+
+### BXH-648T5M 基準後第三輪：逾時讀回與權威比分恢復
+
+P0-A：V2 server draw/start 確認最多三次 readPair；UI 逾時不會取消底層讀取。本輪將同一輪確認內未完成的讀取共用，避免短時間啟動多份相同讀回；完成或失敗後才允許下一次 fresh read，新的交易確認輪不共用舊讀回。原先配對、房間、receipt、開賽時間與錯誤判定保持不變。合成 timeout 測試確認 3 個等待窗口只有 1 個 read、1 次 send，結果保持未確認（不把遲到回覆當完成）。
+
+P0-B：現行裁判命令失敗回讀改用既有 joinRoom serverOnly 選項，不用可能回到本機 cache 的一般讀回；分桶路徑利用既有 server-only root read，不需先取得普通 root 再讀一次確認。沒有新增重送比分，也沒有修改成功回覆、操作 ID、權限或後端交易。測試確認逾時仍為未確認且只送一次命令。未證明正式 HTTP 504 根因解決，正式 S1 服務延遲仍需核對。
+
+專項 75/75，既有 community quick registration/bracket/referee upload/recovery/completion 回歸 281/281，前端 51/51。未部署、未新增 CI、未改正式資料或安全檢查。

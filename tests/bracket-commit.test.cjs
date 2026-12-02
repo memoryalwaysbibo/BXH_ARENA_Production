@@ -602,3 +602,14 @@ test('draw diagnostics and write fixes share a fresh browser asset version',()=>
   assert.equal(sources[0].searchParams.get('draw-permission'),'20261130.2',asset);
  }
 });
+test('V2 confirmation timeout does not fan out overlapping server reads',async()=>{
+ const storage=new Map(),pending=deferred();let reads=0,writes=0;
+ const snapshot={id:'r',registrationRosterRevision:1,bracketDraw:{id:'d'},matches:[]};
+ const c=api.createServer({key:'single-flight',code:'DEMO',roomId:'r',current:()=>true,state:()=>snapshot,
+  storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+  operationId:()=> 'demo-op',send:async()=>{writes++;return {ok:true,drawId:'d'};},
+  read:()=>{reads++;return pending.promise;},changed:()=>{},apply:()=>{},success:()=>{},
+  readTimeoutMs:5,confirmationAttempts:3,confirmationDelayMs:1});
+ assert.equal(await c.begin(),false);assert.equal(reads,1);assert.equal(writes,1);assert(c.blocked());
+ pending.resolve({ok:true,data:snapshot,publicData:snapshot});
+});

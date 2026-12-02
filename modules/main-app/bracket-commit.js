@@ -289,10 +289,17 @@ function createServer(ctx){
   }
  }catch{}
  function clear(){pending=null;try{ctx.storage?.removeItem(key);}catch{}}
- async function readPair(){
+ async function readPair(observation={}){
   let timer;
+  // A UI timeout does not cancel the underlying server read. Within this
+  // one confirmation round, wait for it rather than fan out another read.
+  if(!observation.inFlight){
+   const read=Promise.resolve().then(ctx.read);
+   observation.inFlight=read;
+   read.finally(()=>{if(observation.inFlight===read)observation.inFlight=null;}).catch(()=>{});
+  }
   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('confirmation-timeout')),ctx.readTimeoutMs??8000);});
-  const latest=await Promise.race([Promise.resolve().then(ctx.read),timeout]).finally(()=>clearTimeout(timer));
+  const latest=await Promise.race([observation.inFlight,timeout]).finally(()=>clearTimeout(timer));
   if(!ctx.current()||!latest?.ok||latest.data?.id!==ctx.roomId||!latest.publicData||
      signature(latest.data)!==signature(latest.publicData))throw Error('confirmation-timeout');
   return latest;
@@ -300,10 +307,10 @@ function createServer(ctx){
  async function confirm(receipt,kind){
   // A server-only read can fail briefly even after the transaction has committed.
   // Keep the same operation pending and retry the read, never generating a new draw.
-  const attempts=ctx.confirmationAttempts??3;
+  const attempts=ctx.confirmationAttempts??3,observation={};
   for(let attempt=0;attempt<attempts;attempt++){
    try{
-    const latest=await readPair();
+    const latest=await readPair(observation);
     if(latest.data.bracketDraw?.id===receipt.drawId&&
        (kind!=='start'||latest.data.startedAt===receipt.startedAt&&latest.publicData.startedAt===receipt.startedAt)){
      return latest;

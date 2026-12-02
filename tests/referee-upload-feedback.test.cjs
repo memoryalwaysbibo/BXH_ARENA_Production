@@ -85,3 +85,11 @@ test('same-court commands for different matches cannot overlap while another cou
  h.pending.shift().resolve({ok:false,reason:'score-stale'});
  await Promise.all([first,other]);assert.equal(h.writes.length,2);
 });
+test('failed score confirmation reads authoritative server state and never resends score',async()=>{
+ const h=harness(),calls=[];
+ h.c.window.cloudSync.joinRoom=async (...args)=>{calls.push(args);return {ok:false};};
+ const p=h.c.executeRefereeSeatCommand('m1',{action:'score'});
+ h.pending.shift().resolve({ok:false,reason:'deadline-exceeded'});
+ assert.equal(await p,false);assert.equal(h.writes.length,1);assert.equal(calls.length,1);
+ assert.equal(calls[0][1].serverOnly,true);assert.match(h.c.refereeUploadStatusHtml(1),/結果尚未確認/);
+});

@@ -6526,7 +6526,7 @@ async function executeRefereeSeatCommand(matchId,command){
     if(!result?.ok){
       const reason=result?.reason||"cloud-unavailable";
       showToast(({"seat-stale":"裁判席位已變更，請確認權限後再操作。","seat-command-required":"請使用最新版裁判台送分。","release-not-ready":"後端計分服務尚未開放。","not-started":"賽事尚未正式開始。","nothing-to-undo":"目前沒有可撤銷的紀錄。","no-pass-alternative":"本輪沒有其他可延後場次，請使用暫停比賽。"})[reason]||stationMutationErrorMessage(reason),true);
-      const fresh=await window.cloudSync?.joinRoom?.(code);
+      const fresh=await window.cloudSync?.joinRoom?.(code,{serverOnly:true});
       if(state.id===roomId&&currentAuthUid()===actorUid&&fresh?.ok&&fresh.data)applyRemoteState(fresh.data,true);
       return false;
     }
