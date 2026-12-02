@@ -689,3 +689,11 @@ test('standard new room auto opts in, without probing unsupported routes or trus
   h.window.BXH_LOBBY_REGISTRATION_ROSTER_STANDARD_ENABLED=false;
   assert.match(h.roster(h.summary(item)),/16 人/);
 });
+
+test('guest R2 detail must carry authoritative roster eligibility, without an extra client read',()=>{
+ const h=harness();h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;h.window.BXH_LOBBY_REGISTRATION_ROSTER_STANDARD_ENABLED=true;
+ const raw=row({code:'BXH-NEW002',registrationVisibility:undefined,__r2Summary:true,__r2DetailLoaded:true,confirmedCount:24,waitlistCount:8,lobbyRegistrationRosterEligible:true});
+ assert.match(h.roster(h.summary(raw)),/32 人 · 正取 24／備取 8/);
+ assert.doesNotMatch(h.roster(h.summary({...raw,lobbyRegistrationRosterEligible:false})),/正在確認報名名單/);
+ assert.match(h.roster(h.summary({...raw,__r2DetailLoaded:false})),/展開後讀取名單/);
+});

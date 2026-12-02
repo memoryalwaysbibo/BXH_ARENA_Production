@@ -5648,7 +5648,7 @@ function lobbyRosterReadEligible(t){
     (Array.isArray(window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES)&&window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES.includes(t?.code));
   return enabled&&raw?.tournamentPhase==="waiting"&&t.phase==="waiting"&&t.registrationEnabled===true&&raw.eventAuthority==="official"&&
     t.battleMode!=="team"&&!t.registrationSelection&&!t.eventCancelled&&t.roomAccessMode==="public"&&
-    t.visibility==="public"&&raw.registrationVisibility==="public"&&raw.onsiteWaitlistServerOwned!==true&&
+    t.visibility==="public"&&(raw.__r2Summary?raw.__r2DetailLoaded===true&&raw.lobbyRegistrationRosterEligible===true:raw.registrationVisibility==="public")&&raw.onsiteWaitlistServerOwned!==true&&
     raw.testMode!==true&&raw.systemClosed!==true&&!raw.startedAt&&(!t.systemClosure?.closedAt||!!t.systemClosure?.restoredAt)&&
     !raw.ticketRoomVersion&&!raw.partnerOrganizationCode&&!raw.partnerContractOrderCode&&raw.createdByRole!=="partner_organizer"&&
     !["BXH-BZ2JW6","BXH-XJ7WJ5","BXH-XXDNAH","BXH-TKFB6E3F94"].includes(t.code)&&
@@ -5695,7 +5695,7 @@ function reconcileLobbyRosterWatches(){
 function publicTournamentListSignature(items){
   return JSON.stringify((Array.isArray(items)?items:[]).filter(t=>t&&t.code).map(raw=>{
     const summary=lobbySummary(raw);const {raw:ignored,...view}=summary;
-    return {...view,players:lobbyPublicPlayers(summary),registrationRoster:lobbyRegistrationRoster(summary)};
+    return {...view,players:lobbyPublicPlayers(summary),registrationRosterEligible:lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(summary),registrationRoster:lobbyRegistrationRoster(summary)};
   }).sort((a,b)=>String(a.code).localeCompare(String(b.code))));
 }
 // Official R2 is deliberately limited to the guest lobby for the initial staged rollout.
