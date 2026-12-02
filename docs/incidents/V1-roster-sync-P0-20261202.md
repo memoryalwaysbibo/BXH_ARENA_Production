@@ -54,3 +54,6 @@
 ## 等待正式來源期間：交錯交易補驗及本機入口
 新增 `tests/v1-roster-local-acceptance.sh`，本機/合成 Chromium 可重跑。後端 #496 補驗線上 pending projection 阻擋現場新增、取消後釋位、QR/現場併發及歷史 identity 歧義保護；不修改正式 UI 路由、抽籤控制器或計分。
 本輪重跑：前端 226/226、Chromium 12/12、後端 Node 27/27、Python 3/3、Firestore Emulator 25/25，共 293/293。保留正式來源阻擋與 black-dad 發布閘門。
+
+## #942/#494 介面相容
+INC-03 不納入 V1、不等待其歷史日誌。#942 head d428b6a 的 3-file patch 僅於 scratch 工作樹與 #943 39a4e52 合併測試，無衝突；lobby standard 38/38、P0 Node 226/226、Chromium 12/12。#494 B 為公開報名名單展示，不能作 A 抽籤權威；名額只計 online registration，A runtime 包含現場選手/QR。未修改 #942/#494、未合併草稿、無正式 CI/部署。最終發布需保留兩案 core.js 修改且核對 fresh cache URL。
