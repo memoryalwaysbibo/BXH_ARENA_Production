@@ -29,7 +29,7 @@ function courtFixture(){
  state.matches=[{id:'old-match',isBye:false,scoreA:0,scoreB:0,status:'ready'}];
  state.courtAssignments={court1:{currentMatchId:'old-match',status:'ready',lockedAt:null}};
  const after=JSON.parse(JSON.stringify(state));
- after.matches=plan.matches.map((m,i)=>({...m,id:'new-'+i}));
+ after.matches=plan.matches.map((m,i)=>({...m,id:'new-'+i,station:i%6+1}));
  for(const m of after.matches)if(m.round>0){
   const refs=[0,1].map(side=>after.matches.find(x=>x.round===m.round-1&&x.indexInRound===m.indexInRound*2+side)?.winnerId||null);
   [m.a,m.b]=refs.map(id=>id?{type:'player',playerId:id}:null);
@@ -59,4 +59,20 @@ test('placement changes only the unplayed native draw and clears its forecasts',
  a.deepEqual(state.matches.filter(m=>m.round===0).flatMap(m=>[m.a?.playerId||null,m.b?.playerId||null]),position.leaves);
  a.equal(state.matches.filter(m=>m.isBye&&m.completed).length,101);
  a.equal(state.matches.filter(m=>!m.isBye&&m.completed).length,0);
+});
+
+for(const count of [155,160,192]){
+ test(count+' entrants: exact unique placement and no imported real results',()=>{
+  const {plan,state}=fixture(count);const placement=validatePlan(plan,state);
+  a.equal(placement.participants,count);a.equal(placement.size,256);
+  a.equal(placement.leaves.filter(x=>x===null).length,256-count);
+  a.equal(new Set(placement.leaves.filter(Boolean)).size,count);
+  state.players[0].checkedIn=false;state.players[count].checkedIn=true;
+  a.throws(()=>validatePlan(plan,state),{code:'external-import-roster'});
+ });
+}
+test('external-import role gate is fail-closed even without a court retirement plan',()=>{
+ const {requireAdministrator}=require('../modules/main-app/external-bracket-import.js');
+ a.doesNotThrow(()=>requireAdministrator({role:'super_admin',active:true}));
+ for(const profile of [null,{role:'admin',active:true},{role:'super_admin',active:false},{role:'super_admin',active:true,isTestAccount:true},{role:'super_admin',active:true,accountStatus:'frozen'}])a.throws(()=>requireAdministrator(profile),{code:'external-import-admin-required'});
 });

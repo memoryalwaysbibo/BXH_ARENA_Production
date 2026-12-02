@@ -106,3 +106,8 @@ test('draw UI separates unsent queue/preflight timeouts from unknown commit resu
   assert(html.includes('disabled'));assert(!html.includes('admin-force-reconfirm'));
  }
 });
+test('definitive court conflict presents read-only recovery, not force-submit',()=>{
+ const h=uiFixture();h.status={pending:true,busy:false,result:'failed',error:'court-dispatch-stale',dispatchConflict:'court-dispatch-stale'};
+ const html=h.s.bracketCommitStatusHtml();assert.match(html,/載入雲端資料/);assert.match(html,/原配對不得再次送出/);
+ assert.doesNotMatch(html,/重試上傳|admin-force-reconfirm/);h.s.reconfirmPendingAdminOverride();assert.equal(h.forceCalls,0);
+});

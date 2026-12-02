@@ -97,7 +97,7 @@ function createBindings({db,FieldValue,createFamilyRegistration,rosterFactory,pr
   allowRetired:()=>true,
   preconditions:['bracket-room-changed','bracket-started','draw-mode-not-supported','start-mode-not-supported','early-start-confirmation-required',
    'ticket-lifecycle-disabled','ticket-binding-invalid','ticket-expired','ticket-capacity-invalid',
-   'registration-roster-stale','bracket-version-conflict','qr-checkin-state-stale','registration-queue-pending','bracket-roster-changed'],
+   'registration-roster-stale','bracket-version-conflict','qr-checkin-state-stale','registration-queue-pending','bracket-roster-changed','cancel-mode-not-supported','court-dispatch-stale','bracket-reset-real-play','bracket-not-drawn'],
  };
  const registrationStartV2=bind(createStartHandler({db,enabled:startEnabled}),lifecycleOptions);
  const registrationDrawV2=bind(createDrawHandler({db,enabled:drawEnabled}),lifecycleOptions);

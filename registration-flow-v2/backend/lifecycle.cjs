@@ -1,7 +1,7 @@
 'use strict';
 
 const {createHash,randomBytes}=require('node:crypto');
-const {signature}=require('../../modules/main-app/bracket-commit.js');
+const {signature,cancelSnapshot,courtForecastSignature}=require('../../modules/main-app/bracket-commit.js');
 const {createEngine}=require('../../referee-seats/functions/engine/index.cjs');
 const Fault=require('../../referee-seats/functions/engine/fault.cjs');
 const {applyStandardControl}=require('../../referee-seats/functions/scoring-core.cjs');
@@ -16,18 +16,18 @@ const {checkTicketContract,isPartnerRoomCode,validRegistrationRoomCode,ticketLif
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const commonFields=['code','roomId','rosterRevision','operationId'];
-const drawFields=new Set([...commonFields,'baseDrawId']);
+const drawFields=new Set([...commonFields,'baseDrawId','cancel','baseCourtSignature']);
 const startFields=new Set([...commonFields,'drawId','confirmEarlyStart']);
 const validId=id=>typeof id==='string'&&id.length>0&&id.length<=128;
 
-function currentEligiblePlayers(state,registrations,confirmedCount){
+function currentEligiblePlayers(state,registrations,confirmedCount,allowEmpty=false){
  const players=state.players;
  const online=players.filter(player=>player.source==='online').map(player=>player.registrationId);
  const confirmed=new Set(registrations.docs.map(doc=>doc.id));
  if(confirmed.size!==confirmedCount||online.length!==confirmed.size||new Set(online).size!==online.length||
     online.some(id=>!confirmed.has(id)))throw Error('registration-roster-stale');
  const eligible=players.filter(player=>!state.meta.checkinRequired||player.checkedIn===true).map(player=>player.id);
- if(eligible.length<2||eligible.length>320||new Set(eligible).size!==eligible.length||
+ if((!allowEmpty&&eligible.length<2)||eligible.length>320||new Set(eligible).size!==eligible.length||
     eligible.some(id=>typeof id!=='string'||!id))throw Error('bracket-roster-changed');
  return eligible;
 }
@@ -65,22 +65,22 @@ async function readReservedTicket({db,tx,room,pub,state,roomId,code,uid,grant,no
  return ref;
 }
 
-function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now}){
+function createLifecycleHandler(action,{db,enabled=async()=>false,cancelEnabled=async()=>false,clock=Date.now}){
  const draw=action==='draw';
  const allowedFields=draw?drawFields:startFields;
  return async request=>{
   const uid=request.auth?.uid,input=request.data||{};
   if(!uid)throw Error('auth-required');
   const {code,roomId,baseDrawId,drawId,rosterRevision,operationId,confirmEarlyStart=false}=input;
-  const expectedDrawId=draw?baseDrawId:drawId;
-  if(Object.keys(input).some(key=>!allowedFields.has(key))||!validRegistrationRoomCode(code)||
+  const expectedDrawId=draw?baseDrawId:drawId,cancel=draw&&input.cancel===true;
+  if((input.cancel!==undefined&&input.cancel!==true)||(!cancel&&input.baseCourtSignature!==undefined)||(cancel&&(!validId(baseDrawId)||typeof input.baseCourtSignature!=='string'||input.baseCourtSignature.length>900000))||Object.keys(input).some(key=>!allowedFields.has(key))||!validRegistrationRoomCode(code)||
      !validId(roomId)||!(draw&&expectedDrawId===null||validId(expectedDrawId))||
      !Number.isSafeInteger(rosterRevision)||rosterRevision<0||typeof operationId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/.test(operationId)||
      typeof confirmEarlyStart!=='boolean')throw Error('invalid-operation');
   const roomRef=db.doc('tournaments/'+code),publicRef=db.doc('publicTournaments/'+code);
   const operationKey=digest(JSON.stringify([uid,operationId]));
   const operation=roomRef.collection('operationLog').doc('registration-v2-'+action+'-'+operationKey);
-  const requestHash=digest(JSON.stringify([roomId,expectedDrawId,rosterRevision,confirmEarlyStart]));
+  const requestHash=digest(JSON.stringify([roomId,expectedDrawId,rosterRevision,confirmEarlyStart,...(cancel?['cancel',input.baseCourtSignature]:[])]));
   const now=clock(),drawSeed=draw?randomBytes(32).toString('hex'):null;
   return db.runTransaction(async tx=>{
    const [userSnap,roomSnap,publicSnap,prior,gateSnap]=await tx.getAll(db.doc('users/'+uid),roomRef,publicRef,operation,db.doc(ticketLifecyclePath(code)));
@@ -104,6 +104,7 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
        (ticketRoom&&prior.data().ticketId!==room.ticketAccessV1?.ticketId))throw Error('operation-conflict');
     return {...prior.data().result,replayed:true};
    }
+   if(cancel&&(ticketRoom||!await cancelEnabled(code,tx)))throw Error('cancel-mode-not-supported');
    if(!registrationQueueOwnsRoom(room)||!await enabled(code,tx))throw Error('registration-queue-disabled');
    if(room.tournamentPhase!=='waiting'||pub.tournamentPhase!=='waiting'||room.startedAt||state.startedAt||mirror.startedAt)throw Error('bracket-started');
    if([room,pub,state].some(doc=>doc.systemClosed||doc.eventCancelled||doc.testMode||doc.deletionStatus||
@@ -122,7 +123,7 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
    }
    if((state.registrationRosterRevision??0)!==rosterRevision)throw Error('registration-roster-stale');
    if((state.bracketDraw?.id??null)!==expectedDrawId||!Array.isArray(state.matches)||!Array.isArray(mirror.matches)||
-      !draw&&(!state.bracketSize||!state.matches.length)||
+      (!draw||cancel)&&(!state.bracketSize||!state.matches.length)||
       new Set(state.matches.map(match=>match.id)).size!==state.matches.length||
       state.matches.some(match=>!match.id||match.log?.length||match.scoreA||match.scoreB||match.completed&&!match.isBye)||
       signature(state)!==signature(mirror))throw Error('bracket-version-conflict');
@@ -133,10 +134,10 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
    ]);
    if(!pending.empty)throw Error('registration-queue-pending');
    if(registrations.size>320||room.confirmedCount!==pub.confirmedCount)throw Error('registration-roster-stale');
-   const eligible=currentEligiblePlayers(state,registrations,room.confirmedCount);
+   const eligible=currentEligiblePlayers(state,registrations,room.confirmedCount,cancel);
    const ticketRef=ticketRoom?await readReservedTicket({db,tx,room,pub,state,roomId,code,uid:authority.ownerUid,grant,now}):null;
    const phaseFields=draw?{}:{tournamentPhase:'live',registrationStatus:'started'};
-   const result=draw
+   const result=cancel?commitCancellation({state,mirror,uid,now,id:'v2-'+digest(JSON.stringify([code,roomId,operationKey])),baseCourtSignature:input.baseCourtSignature}):draw
     ? commitDraw({state,mirror,uid,now,id:'v2-'+digest(JSON.stringify([code,roomId,operationKey])),drawSeed})
     : commitStart({state,mirror,uid,now,operationId,drawId,eligible});
    state.updatedAt=Math.max(now,Number(state.updatedAt||0)+1);
@@ -154,6 +155,17 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
 function publicCourts(state){
  return Object.fromEntries(Object.entries(state.courtAssignments||{}).map(([key,court])=>
   [key,{currentMatchId:court.currentMatchId||null,nextMatchId:court.nextMatchId||null,status:court.status||'idle'}]));
+}
+
+function commitCancellation({state,mirror,uid,now,id,baseCourtSignature}){
+ if(courtForecastSignature(state)!==baseCourtSignature)throw Error('court-dispatch-stale');
+ const revision=Number(state.bracketDraw?.revision||0)+1;
+ if(!Number.isSafeInteger(revision)||revision<1)throw Error('bracket-version-conflict');
+ Object.assign(state,cancelSnapshot(state));
+ state.bracketDraw={id,revision,at:now,actorUid:uid,cancelled:true};
+ state.bracketDrawHistory=[...(state.bracketDrawHistory||[]),state.bracketDraw].slice(-20);
+ Object.assign(mirror,{bracketSize:0,drawnAt:null,matches:[],courtAssignments:{},currentMatchId:null,championId:null,runnerUpId:null,thirdId:null,fourthId:null,gfMatchId:null,gfResetMatchId:null,bronzeMatchId:null,rrRounds:0,rosterLocked:false});
+ return {ok:true,drawId:id,revision,cancelled:true};
 }
 
 function commitDraw({state,mirror,uid,now,id,drawSeed}){
