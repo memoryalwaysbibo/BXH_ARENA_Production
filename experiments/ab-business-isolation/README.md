@@ -207,3 +207,23 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 執行方式：使用 Firestore Emulator 1.19.8、Firebase Admin SDK 13.10.0，loopback 127.0.0.1:8274，project demo-bxh-ab-start-readback；專用新空白 lab，設定 `GCLOUD_PROJECT` 與 `FIRESTORE_EMULATOR_HOST` 後跑本腳本。SDK metadata 警告不影響本機結果。
 
 本輪專項 53/53，再跑既有回歸 157/157、前端 51/51，另實際本機來源整合一次成功。無正式部署、CI、安全規則或權限變更。尚未建立正式交易遙測接線或 A/B 寫入分流。
+
+## 第八階段（第一輪）：實際分流投影儲存候選（僅本機）
+
+新增 `materialized-lab.cjs`，僅能對專用 loopback demo project 執行。使用上一階段的 projection／start adapter／scoring readback 輸出，寫入獨立的合成 lab collection，而非原正式房間。A 與 B 各自有 scoped cursor 及逐筆 participant/match rows；每次更新以單一 transaction 提交該 lane 的變更列及 cursor，無需讀或寫另一 lane。維持原始來源 (whole-room snapshot) 不變；此實驗是衍生投影儲存，不是切換正式權威資料。
+
+實際本機 Firestore Emulator 1.19.8：A 房 32 筆報到、B 房 4 次計分 + 確認結果 + 封存共 6 次更新，前 4 次與 A 同時交錯。結束後所有資料讀回一致。另測一次重播與一次缺號：重播無寫入、缺號交易拒絕且 cursor 保留，收到後續完整版本才能繼續。靜止後重新讀取 scoped 資料可以重建 A/B 顯示，不是完整線上斷線重連實測。證據 `evidence/materialized-lab.json`。
+
+| 指標 | 本機實測 |
+|---|---:|
+| A/B 正常更新 | 32/32、6/6 |
+| 工作階段 transaction cursor 讀取 | 40 |
+| 工作階段安排的文件寫入 | 75 |
+| 序列化讀取 bytes | 3058 |
+| 序列化寫入 bytes | 5924 |
+| 重播避免寫入 | 1 |
+| 缺號保留舊 cursor | 通過 |
+
+讀寫計數為 transaction callback 內的讀取／安排寫入，包含一次重播與一次缺號讀取，不含初始化與結束讀回；不是 Firestore 帳單或網路量。每 lane 的單一 cursor 仍可能是同房熱點；本輪無對照性能測量、無正式寫入者整合。相較前期模擬的新增價值是將實際投影輸出寫入本機交易並驗證持久化。正式整合必須補齊來源事件可信度、版本關聯、嚴格作用域、重播與內容一致性、監聽恢復、遷移與安全驗收；不可把 lab cursor 當正式收據。使用專用空白 Firestore Emulator localhost 8275，`GCLOUD_PROJECT=demo-bxh-ab-materialized` 與 `FIRESTORE_EMULATOR_HOST=127.0.0.1:8275` 執行。無正式寫入、規則修改、CI 或部署。
+
+本輪專項 53/53、既有功能回歸 209/209、前端 51/51，另本機持久化 lab 成功。
