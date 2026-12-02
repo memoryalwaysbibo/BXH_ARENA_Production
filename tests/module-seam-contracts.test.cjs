@@ -379,14 +379,14 @@ test('an old Admin room read cannot update state after switching rooms', async (
 test('terminal transient admin watch errors retry with bounded room-scoped delay', async () => {
   const start=core.indexOf('let adminRosterUnsub=null, adminRosterCode="", adminRosterGeneration=0;');
   const end=core.indexOf('let myRegistrationsError = null;',start);
-  const callbacks=[],timers=new Map();let serial=0;
+  const callbacks=[],timers=new Map();let serial=0,online;
   const context=moduleContext({
     state:{id:'room-a',cloudCode:'ROOM-A',meta:{registrationEnabled:true}},activeTab:'people',appPhase:'app',currentRole:'admin',
     firebaseUser:{uid:'admin'},userProfile:{role:'admin',active:true},currentAuthUid:()=> 'admin',isTester:()=>false,
     isCommunityRoomOwner:()=>false,isCommunityQuickRegistration:()=>false,peopleRosterBusy:false,resetAdminRegistrationsCache(){},
     hasAdminAccess:()=>true,cloudAvailable:()=>true,renderPreservingScroll(){},mapRegistrationError:e=>e.code,
     setTimeout(fn,ms){const id=++serial;timers.set(id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);},
-    window:{cloudSync:{async connect(){},subscribeRegistrationsForAdmin(code,next,error){callbacks.push({code,error});return ()=>{};}}}
+    window:{addEventListener(event,fn){if(event==='online')online=fn;},cloudSync:{async connect(){},subscribeRegistrationsForAdmin(code,next,error){callbacks.push({code,error});return ()=>{};}}}
   });
   vm.runInContext(core.slice(start,end)+'\nglobalThis.start=startAdminRosterWatch;globalThis.stop=stopAdminRosterWatch;',context);
   await context.start();
@@ -395,6 +395,16 @@ test('terminal transient admin watch errors retry with bounded room-scoped delay
   const [id,timer]=[...timers][0];assert.equal(timer.ms,1000);timers.delete(id);timer.fn();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(callbacks.length,2);
-  callbacks[1].error({code:'permission-denied'});assert.equal(timers.size,0);
+  for(const delay of [2000,4000,8000,16000]){
+    callbacks.at(-1).error({code:'unavailable'});
+    const [retryId,retry]=[...timers][0];
+    assert.equal(retry.ms,delay);timers.delete(retryId);retry.fn();
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  callbacks.at(-1).error({code:'unavailable'});assert.equal(timers.size,0);
+  const count=callbacks.length;
+  online();await new Promise(resolve=>setImmediate(resolve));assert.equal(callbacks.length,count+1);
+  callbacks.at(-1).error({code:'permission-denied'});assert.equal(timers.size,0);
+  online();await new Promise(resolve=>setImmediate(resolve));assert.equal(callbacks.length,count+1);
   context.stop();
 });

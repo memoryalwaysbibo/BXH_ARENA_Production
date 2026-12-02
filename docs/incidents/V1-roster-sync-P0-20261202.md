@@ -27,3 +27,14 @@
 
 ## PR
 - 前端 [#943](https://github.com/memoryalwaysbibo/BXH_ARENA_Production/pull/943)；後端 [#496](https://github.com/memoryalwaysbibo/BXH_ARENA_Functions_Production/pull/496)，皆草稿、獨立分支。提交使用 [skip ci]，不手動執行正式 CI；正式 CI、合併、部署須黑爸授權。
+## 第二批 — 交易與真 Firestore Emulator
+- 候選新增 registration event handler factory（僅在測試手動交付事件，不是新部署觸發器）。有效正/備取欄位變更才讀取；metadata-only 及非活躍報名事件零讀零寫；延遲事件永遠查當前 registrations，不採事件快照覆寫。無新增輪詢或排程。
+- 投影補強：舊 registrationId 缺 source 不再重複、備取順位/時間、升正取保留 ID 並去除備取欄位、拒絕無效/溢位版本、partial onsite ownership、QR 公私 fence 不一致、已鎖定及資料大小（400 筆讀取上限，850 KiB 文件預算）；不觸碰其他版本及社群/團體等所有權。
+- 交易唯讀驗證器 createVerifier / verifyInTransaction：同一交易核對實際私有正備取、公鏡像、統計與版本，未投影/同版異內容時拒絕，零寫入。供既有已授權抽籤提交交易整合，非新 callable、非權限憑證、未連接前端正式抽籤。
+- 前端 #943：原五次 retry 用完後，僅真實 browser online event 在同房/帳號時重新啟動，權限拒絕不會被 online 重試。無定時輪詢。
+- 測試：Node 純投影 8/8、模擬交易 3/3、事件契約 2/2；真 Firestore Emulator v1.19.8 / firebase-admin 13.10.0 / demo-v1-roster-p0、localhost:8098，7/7（32 筆同時報名、延遲/重送、正備取升降及取消、同名不同人、V2/V3 與鎖定隔離、較新公版不寫、同版異內容拒絕、雙房 QR 稽核及讀回、同交易抽籤示意 marker）。測試使用 Admin SDK 及專屬全拒絕的 emulator Rules；不代表正式 client Rules/Auth/部署觸發器交付已通過。首輪併發案例約 4.74 秒含 fixture、交易與檢查，非正式端到端速度；Emulator SDK 發出 metadata lookup 403 warning 但套件 exit 0，未作任何正式房間存取。
+- 前端五組 175/175 再驗；新案例覆蓋 5 次退避耗盡、online 重啟及 permission-denied 不自動恢復。
+- 成本：單筆相關事件 3 + N 讀、0 或 2 寫，未相關事件 0/0；32 筆 fixture 三個並發事件只一個雙文件更新，另兩個 no-op。交易重試會增加讀量，尚未量測帳單；一次抽籤原子 preflight 3+N 額外讀，可和既有 transaction 讀取合併。400 上限是保守測試限制，超出停止而非部分投影，容量須獨立驗收。
+- 現場新增盤查：V2 addLocal 已有 session operation ID / queue receipt 與後端 authorizer；V1 peopleQuickAddPlayers 在 queue 不適用時使用本機 guest ID + saveState，失敗若結果不明有重送重複風險。既有名稱比對不能作唯一身分或防重憑證；需使用同一 operationId、actor+room+request hash、同交易寫公私及 receipt；不應切 V1 到 V2 queue 或擴大既有角色。原有現場新增入口未變更。
+- 正式阻擋：目前 repo overlay 不等同 live source；既有 syncRegistrationRoster 與候選不得雙重部署。需確認新 V1 房間的 server-owned rollout/新建流程與舊房安全切換（正式房間不修改）、常態後端 trigger 與現場 writer 同交易責任、既有 #937 抽籤路徑整合。現行 admin override 路徑可能提供跳過一般同步的選項，P0 候選不新增任何 override，整合時一致性不符須 fail closed。公開備取姓名由 #942/#494 處理，本案不擴大公開欄位。尚缺真手機、普通合法管理員及 staff Rules、S1/S2 真正交鏈及成本負載驗收。
+- 跨倉草稿 #943/#496 保持；未正式 CI、未合併部署、未變更任何正式房間。

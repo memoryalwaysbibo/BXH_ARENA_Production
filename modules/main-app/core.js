@@ -17320,7 +17320,7 @@ let staffRosterCache=null;
 function resetAdminRegistrationsCache(){ adminRegistrationsCache = null; adminRegistrationsError = null; staffRosterCache=null; }
 let adminRosterUnsub=null, adminRosterCode="", adminRosterGeneration=0;
 let adminRosterSyncChain=Promise.resolve();
-let adminRosterRetryTimer=null, adminRosterRetryAttempt=0;
+let adminRosterRetryTimer=null, adminRosterRetryAttempt=0, adminRosterOfflineContext=null;
 let adminRosterContextKey="";
 let adminRosterManualContext=null;
 function staffRosterReadOnly(){
@@ -17525,7 +17525,7 @@ function registrationRosterPeopleView(){
 }
 function stopAdminRosterWatch(){
   if(adminRosterRetryTimer!==null){clearTimeout(adminRosterRetryTimer);adminRosterRetryTimer=null;}
-  adminRosterRetryAttempt=0;
+  adminRosterRetryAttempt=0;adminRosterOfflineContext=null;
   ++adminRosterGeneration;
   if(adminRosterUnsub){ try{ adminRosterUnsub(); }catch(e){} }
   adminRosterUnsub=null; adminRosterCode="";
@@ -17608,16 +17608,29 @@ function recoverAdminRosterWatch(context,error){
   const code=String(error?.code||'').replace(/^firestore\//,'');
   stopAdminRosterWatch();
   adminRegistrationsError=mapRegistrationError(error);
-  if(['unavailable','deadline-exceeded','aborted','internal','resource-exhausted','network'].includes(code||error?.message)&&attempt<5){
-    adminRosterRetryAttempt=attempt+1;
+  if(['unavailable','deadline-exceeded','aborted','internal','resource-exhausted','network'].includes(code||error?.message)){
     const retryContext=captureRegistrationRosterContext();
+    adminRosterOfflineContext=retryContext;
+    if(attempt<5){
+    adminRosterRetryAttempt=attempt+1;
     adminRosterRetryTimer=setTimeout(()=>{
       adminRosterRetryTimer=null;
       if(registrationRosterContextIsCurrent(retryContext)&&registrationRosterPeopleView())void startAdminRosterWatch();
     },Math.min(30000,1000*2**attempt));
+    }
   }
   renderPreservingScroll();
 }
+// After the finite retry budget, a real browser connectivity transition can
+// restart the listener once. No polling, and never retry permission failures.
+function resumeAdminRosterWatchOnOnline(){
+  const context=adminRosterOfflineContext;
+  if(!context||!registrationRosterContextIsCurrent(context)||!registrationRosterPeopleView()||adminRosterCode)return;
+  if(adminRosterRetryTimer!==null){clearTimeout(adminRosterRetryTimer);adminRosterRetryTimer=null;}
+  adminRosterRetryAttempt=0;adminRosterOfflineContext=null;
+  void startAdminRosterWatch();
+}
+window.addEventListener?.('online',resumeAdminRosterWatchOnOnline);
 async function startAdminRosterWatch(){
   if(staffRosterReadOnly()){stopAdminRosterWatch();return;}
   reconcileRegistrationRosterContext();
@@ -17635,7 +17648,7 @@ async function startAdminRosterWatch(){
     adminRosterUnsub=window.cloudSync.subscribeRegistrationsForAdmin(code, rows=>{
       if(!registrationRosterContextIsCurrent(context)) return;
       adminRegistrationsCache=rows;
-      adminRosterRetryAttempt=0;
+      adminRosterRetryAttempt=0;adminRosterOfflineContext=null;
       adminRegistrationsError=null;
       adminRosterSyncChain=adminRosterSyncChain.catch(()=>{}).then(async()=>{
         if(!registrationRosterContextIsCurrent(context) || rows!==adminRegistrationsCache || peopleRosterBusy) return;
