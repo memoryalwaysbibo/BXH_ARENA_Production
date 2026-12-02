@@ -1472,6 +1472,14 @@
       },fail);
     },
 
+    // Separate display-only roster; no registration or tournament writes.
+    watchLobbyRegistrationRoster(code,next,fail){
+      if(!cloudEnabled||typeof next!=="function"||!/^BXH-[A-Z0-9]{4,16}$/.test(String(code||"")))throw Error("lobby-roster-unavailable");
+      return fx.onSnapshot(fx.doc(dbHandle,"lobbyRegistrationRosters",code),{includeMetadataChanges:true},snap=>{
+        next(snap.exists()&&!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites?snap.data():null);
+      },fail);
+    },
+
     async queryPublicTournaments(){
       // Structured result — never silently collapses a real failure into an
       // empty array. {ok:true, items, rawCount} on success (even if items is
