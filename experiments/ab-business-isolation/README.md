@@ -337,3 +337,11 @@ P0-A：V2 server draw/start 確認最多三次 readPair；UI 逾時不會取消�
 P0-B：現行裁判命令失敗回讀改用既有 joinRoom serverOnly 選項，不用可能回到本機 cache 的一般讀回；分桶路徑利用既有 server-only root read，不需先取得普通 root 再讀一次確認。沒有新增重送比分，也沒有修改成功回覆、操作 ID、權限或後端交易。測試確認逾時仍為未確認且只送一次命令。未證明正式 HTTP 504 根因解決，正式 S1 服務延遲仍需核對。
 
 專項 75/75，既有 community quick registration/bracket/referee upload/recovery/completion 回歸 281/281，前端 51/51。未部署、未新增 CI、未改正式資料或安全檢查。
+
+### BXH-648T5M 基準後第四輪：實際後端讀取盤點與批次讀取候選
+
+P0-A：以 30 位合成線上已報到選手執行原 V2 draw/start handler 本機 Firestore Emulator（原 2 人 lab 擴充），計量每次交易的 document snapshots 和 query calls。抽籤及開賽各 1 次 transaction callback、35 個文件結果、2 次 query calls，皆成功；35 為 5 個既有根／控制／收據等 snapshot 結果加 30 個確認報名結果，空 query 計作 query call 而非文件結果，非計費數。兩次現行交易均有完整核對，不為效能移除必要讀取。證據 evidence/start-readback-30-emulator.json。與 BXH-648T5M 同參賽人數，但不是正式賽事重播、未驗證該房實際 V2 選路或權限。無結論關於正式交易延遲。
+
+P0-B：legacy S1 scoring-service.cjs 的 5 個必要 snapshot 讀取改在 SDK 支援時使用同一 getAll 批次（不支援維持原讀取行為）；原本授權、mirror、receipt、狀態及寫入都不變。既有 diagnostics fixture 比對兩種讀取方式的結果及 staged writes 相同，5 次單獨 SDK get→1 次 getAll、文件數仍為 5；重播不重複寫。完整 referee-seats/firestore.test.cjs 在專用 demo Emulator 8278 通過 6/6。未做受控端到端延遲比較，不宣稱計費或 HTTP 504 已改善。此路徑仍更新完整 root/mirror，需正式計分儲存模式與服務日誌再評估分桶適用性。
+
+本輪專項 75/75、既有前端及 scoring/diagnostics/partner 回歸 349/349、前端 51/51、S1 Emulator 6/6、30 人 V2 抽籤及開始各成功一次。無正式資料、Rules、CI 或部署變更。
