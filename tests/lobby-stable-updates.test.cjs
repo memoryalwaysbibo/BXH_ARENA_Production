@@ -686,6 +686,9 @@ test('standard new room auto opts in, without probing unsupported routes or trus
   h.window.engagementService={knownRegistrationV2DisplayRoute:()=>false};
   const empty={...item,confirmedCount:0,waitlistCount:0};
   assert.match(h.roster(h.summary(empty)),/0 人 · 正取 0／備取 0/);
+  // The legacy max(confirmed, runtime) remains 16 in both snapshots; a
+  // real 0 -> 1 change must still rerender before the B listener catches up.
+  assert.notEqual(h.signature([empty]),h.signature([{...empty,confirmedCount:1}]));
   h.window.BXH_LOBBY_REGISTRATION_ROSTER_STANDARD_ENABLED=false;
   assert.match(h.roster(h.summary(item)),/16 人/);
 });

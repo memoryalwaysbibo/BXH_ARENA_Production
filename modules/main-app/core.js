@@ -5695,7 +5695,9 @@ function reconcileLobbyRosterWatches(){
 function publicTournamentListSignature(items){
   return JSON.stringify((Array.isArray(items)?items:[]).filter(t=>t&&t.code).map(raw=>{
     const summary=lobbySummary(raw);const {raw:ignored,...view}=summary;
-    return {...view,players:lobbyPublicPlayers(summary),registrationRosterEligible:lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(summary),registrationRoster:lobbyRegistrationRoster(summary)};
+    const registrationRosterEligible=lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(summary);
+    const registrationRosterCounts=registrationRosterEligible?[raw.confirmedCount,raw.waitlistCount??0]:null;
+    return {...view,players:lobbyPublicPlayers(summary),registrationRosterEligible,registrationRosterCounts,registrationRoster:lobbyRegistrationRoster(summary)};
   }).sort((a,b)=>String(a.code).localeCompare(String(b.code))));
 }
 // Official R2 is deliberately limited to the guest lobby for the initial staged rollout.
