@@ -322,3 +322,10 @@ Emulator 1.19.8、firebase-admin 13.10.0，固定 demo 專案與 loopback；不�
 本輪候選修改 core.js：單一 timer 同時只執行一個 retry；綁定既有 room/登入 context，延遲排程不再執行其他 context 的工作；一般同步明確授權拒絕時停止自動 timer、保留 pending 與人工恢復，原本暫時性錯誤與封存待同步路徑仍保留。沒有修改任何授權條件、Rules、後端 API 或資料。不能把此候選視為 #937 修復。封存路徑本身的錯誤分類、實際 S1 送分 504、抽籤交易競爭及正式 15 秒來源仍需分開核實。
 
 新 cloud-retry.test.cjs 使用實際函式切片測試重疊、拒絕停止、暫時性及封存恢復、context 變化；專項 75/75，既有 community quick registration、bracket commit、completion flow 257/257，前端規格 51/51。無正式發布、CI、資產 cache key 或正式資料變更。
+
+### BXH-648T5M 基準後第二輪：P0 抽籤與裁判送分、P1 整合回歸
+
+P0-A：現行 bracket retry 已有提交單次、in-flight write 等待、交易成功回覆及未知結果 readback 的機制。本輪只消除同一輪 stale/conflict 診斷的重複讀：已成功取得的當輪 readback 可用於差異顯示；發起後續 write 前清除該診斷快照，沒有可用讀回時仍沿用原 fresh read。交易安全檢查、寫入判定、重試規則及名單差異不變；既有 QR 名單衝突測試確認只做原 3 次成對回讀，不再增加第 4 次診斷回讀（少 2 次文件讀取）。未修改正式抽籤交易本身。
+
+P0-B：既有 S1 UI 每 match 有 in-flight guard 和 station permission/upload UI，本輪於 command busy set 加上同房同帳號同裁判台 guard，避免不同 match 的命令重疊；其他台仍可並行。現有 operationId、提交回覆、timeout 未確認狀態、joinRoom 回讀均不變，不將逾時視為未提交、不自動再送分。此改善未證實可消除正式 504，仍需實際服務時間與 receipt correlation。
+P1：前一版背景重試改動與本次前端一起回歸，未新增正式寫入或權限。專項 75/75、community quick registration/bracket/referee upload/recovery/completion 回歸 279/279、前端 51/51。未部署、未新增 CI；未核實正式 504 或週期性拒絕來源。

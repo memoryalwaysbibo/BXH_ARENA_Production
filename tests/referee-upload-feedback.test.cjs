@@ -74,3 +74,14 @@ test('winning-score confirmation remains disabled until the score transaction ac
  c.finishRefereeUpload(token,{ok:true});assert(!/id="modal-confirm-btn"[^>]*disabled/.test(c.renderModal()));
  assert.match(c.renderModal(),/分數已儲存/);
 });
+test('same-court commands for different matches cannot overlap while another court remains independent',async()=>{
+ const h=harness(),{c}=h;
+ c.state.matches.push({...c.state.matches[0],id:'m-next'});
+ const first=c.executeRefereeSeatCommand('m1',{action:'score'});
+ assert.equal(await c.executeRefereeSeatCommand('m-next',{action:'score'}),false);
+ const other=c.executeRefereeSeatCommand('m2',{action:'score'});
+ assert.equal(h.writes.length,2);
+ h.pending.shift().resolve({ok:false,reason:'deadline-exceeded'});
+ h.pending.shift().resolve({ok:false,reason:'score-stale'});
+ await Promise.all([first,other]);assert.equal(h.writes.length,2);
+});

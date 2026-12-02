@@ -6511,8 +6511,9 @@ async function executeRefereeSeatCommand(matchId,command){
   if(!code||!m||!canUseRefereeSeatCommands()||!requireStationPermission(m))return false;
   if(command.action==="skip"&&window.BXHPassReturn?.supported(state)&&!window.BXHPassReturn.predecessors(state,m).length){showToast("本輪沒有其他可延後場次，請使用暫停比賽。",true);return false;}
   if(typeof navigator!=="undefined"&&navigator.onLine===false){showToast("三席裁判計分需要連線確認；本次操作尚未送出，請連線後重試。",true);return false;}
-  const key=code+":"+actorUid+":"+matchId;if(refereeSeatCommandBusy.has(key))return false;
-  refereeSeatCommandBusy.add(key);
+  const key=code+":"+actorUid+":"+matchId,stationKey=JSON.stringify([code,actorUid,"station",Number(m.station)]);
+  if(refereeSeatCommandBusy.has(key)||refereeSeatCommandBusy.has(stationKey))return false;
+  refereeSeatCommandBusy.add(key);refereeSeatCommandBusy.add(stationKey);
   const upload=beginRefereeUpload(m);let uploadResult;
   try{
     const request={...command,code,matchId,operationId:crypto.randomUUID(),station:Number(m.station),
@@ -6538,7 +6539,7 @@ async function executeRefereeSeatCommand(matchId,command){
     if(["confirm","quick"].includes(command.action)) await finishTournament();
     return true;
   }catch(error){if(state.id===roomId&&currentAuthUid()===actorUid)showToast("本次操作尚未確認，請重連後核對雲端比分。",true);return false;}
-  finally{refereeSeatCommandBusy.delete(key);finishRefereeUpload(upload,uploadResult);}
+  finally{refereeSeatCommandBusy.delete(key);refereeSeatCommandBusy.delete(stationKey);finishRefereeUpload(upload,uploadResult);}
 }
 
 
