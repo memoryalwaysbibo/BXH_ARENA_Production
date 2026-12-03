@@ -1,7 +1,7 @@
 name: Validate PTN assignment UI candidate
 on:
   pull_request:
-    paths: ['modules/main-app/core.js', 'tests/ptn-account-assignment.test.cjs', '.github/workflows/validate-ptn-assignment-ui-candidate.yml']
+    paths: ['index.html', 'modules/main-app/core.js', 'tests/ptn-account-assignment-browser.cjs', 'tests/ptn-account-assignment.test.cjs', '.github/workflows/validate-ptn-assignment-ui-candidate.yml']
   push:
     branches: ['main']
     paths: ['tests/ptn-account-assignment.test.cjs', '.github/workflows/validate-ptn-assignment-ui-candidate.yml']
@@ -19,3 +19,16 @@ jobs:
           node-version: 22
       - run: node --check modules/main-app/core.js
       - run: node --test tests/ptn-account-assignment.test.cjs
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/ptn-account-assignment-browser.cjs
