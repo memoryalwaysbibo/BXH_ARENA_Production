@@ -5641,16 +5641,43 @@ window.addEventListener("offline",markLobbySourceUnknown);
 // Staged independently of the registration writer. No polling, no listener
 // until a roster is opened, and no listeners survive leaving the lobby.
 const lobbyRosterWatches=new Map();
-function lobbyRosterFeatureEnabled(){return window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED===true||window.BXH_PTN_LOBBY_ROSTER_PILOT===true;}
-function lobbyPtnRosterReadEligible(t){
+const lobbyPtnEligibilityProofs=new Map();
+function lobbyRosterFeatureEnabled(){return window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED===true||window.BXH_PTN_LOBBY_ROSTER_PILOT===true||window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED===true;}
+function lobbyPtnRosterRoute(code){
+  return code==="PTN-302FA7"?window.BXH_PTN_LOBBY_ROSTER_PILOT===true:window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED===true&&/^PTN-[A-Z0-9]{6}$/.test(code||"");
+}
+function lobbyPtnRosterCandidate(t){
   const raw=t?.raw;
-  return window.BXH_PTN_LOBBY_ROSTER_PILOT===true&&t?.code==="PTN-302FA7"&&raw?.eventAuthority==="ticket"&&
+  return lobbyPtnRosterRoute(t?.code)&&raw?.eventAuthority==="ticket"&&
     raw.registrationQueueVersion===2&&raw.ticketRoomVersion===1&&[null,undefined,1,2].includes(raw.registrationFlowVersion)&&
     t.phase==="waiting"&&raw.tournamentPhase==="waiting"&&t.registrationEnabled===true&&t.battleMode==="individual"&&
     t.visibility==="public"&&t.roomAccessMode==="public"&&!t.eventCancelled&&!t.registrationSelection&&!raw.testMode&&!raw.systemClosed&&!raw.startedAt&&(!t.systemClosure?.closedAt||!!t.systemClosure?.restoredAt)&&!raw.onsiteWaitlistServerOwned&&
-    (raw.__r2Summary?raw.__r2DetailLoaded===true&&raw.lobbyPtnRosterEligible===true:raw.registrationVisibility==="public"&&raw.createdByRole==="partner_organizer")&&
+    (raw.__r2Summary?raw.__r2DetailLoaded===true:raw.registrationVisibility==="public"&&raw.createdByRole==="partner_organizer")&&
     Number.isSafeInteger(t.publishedAt)&&t.publishedAt>0&&Number.isSafeInteger(raw.capacity)&&raw.capacity>=32&&raw.capacity<=192&&
     Number.isSafeInteger(raw.confirmedCount)&&raw.confirmedCount>=0&&raw.confirmedCount<=raw.capacity&&raw.waitlistEnabled===false&&raw.waitlistCapacity===0&&raw.waitlistCount===0;
+}
+function lobbyPtnProofKey(t){return JSON.stringify([t?.publishedAt,t?.raw?.capacity]);}
+function lobbyPtnRosterReadEligible(t){
+  if(!lobbyPtnRosterCandidate(t))return false;
+  if(t.raw.__r2Summary)return t.raw.lobbyPtnRosterEligible===true;
+  if(t.code==="PTN-302FA7")return true;
+  const proof=lobbyPtnEligibilityProofs.get(t.code);
+  return publicTournamentsFreshness==="server"&&proof?.key===lobbyPtnProofKey(t)&&proof.eligible===true;
+}
+function lobbyPtnNeedsProof(t){return lobbyPtnRosterCandidate(t)&&!t.raw.__r2Summary&&t.code!=="PTN-302FA7";}
+function resolvePtnLobbyProof(t,api){
+  if(!lobbyPtnNeedsProof(t)||typeof api?.readArenaHomeR2!=="function")return;
+  const code=t.code,key=lobbyPtnProofKey(t);
+  if(lobbyPtnEligibilityProofs.get(code)?.key===key)return;
+  const proof={key,eligible:false},context=captureLobbyContext();
+  lobbyPtnEligibilityProofs.set(code,proof);
+  const current=()=>lobbyContextIsCurrent(context)&&publicTournamentsFreshness==="server"&&lobbyPtnEligibilityProofs.get(code)===proof;
+  Promise.resolve().then(()=>api.readArenaHomeR2({mode:"detail",code})).then(result=>{
+    if(!current())return;
+    const card=result?.card;
+    proof.eligible=result?.kind==="detail"&&card?.id===code&&card.publishedAt===t.publishedAt&&card.capacity===t.raw.capacity&&card.lobbyPtnRosterEligible===true;
+    if(proof.eligible)requestLobbyRender();
+  }).catch(()=>{if(current())proof.failed=true;});
 }
 function lobbyRosterReadEligible(t){
   if(lobbyPtnRosterReadEligible(t))return true;
@@ -5671,21 +5698,28 @@ function lobbyRosterReadEligible(t){
 }
 function stopLobbyRosterWatches(){
   for(const watch of lobbyRosterWatches.values())try{watch.stop?.();}catch{}
-  lobbyRosterWatches.clear();
+  lobbyRosterWatches.clear();lobbyPtnEligibilityProofs.clear();
 }
 function reconcileLobbyRosterWatches(){
   if(!lobbyRosterFeatureEnabled()||!isTournamentLobbyVisible()){stopLobbyRosterWatches();return;}
   const api=window.cloudSync;
   if(typeof api?.watchLobbyRegistrationRoster!=="function"&&typeof api?.watchPtnLobbyRoster!=="function")return;
-  const desired=new Map();
+  const desired=new Map(),openProbes=new Set();
   if(publicTournamentsFreshness==="server"){
     const rooms=new Map((publicTournamentsCache||[]).map(raw=>[raw.code,lobbySummary(raw)]));
+    for(const [code,proof] of lobbyPtnEligibilityProofs){
+      const t=rooms.get(code);
+      if(!lobbyPtnNeedsProof(t)||proof.key!==lobbyPtnProofKey(t))lobbyPtnEligibilityProofs.delete(code);
+    }
     for(const el of document.querySelectorAll("details[data-lobby-registration-roster][open]")){
       const card=el.closest("details[data-lobby-code]");
       const code=card?.getAttribute("data-lobby-code"),t=rooms.get(code);
-      if(card?.open&&lobbyRosterReadEligible(t))desired.set(code,t.publishedAt);
+      if(!card?.open)continue;
+      if(lobbyPtnNeedsProof(t)){openProbes.add(code);resolvePtnLobbyProof(t,api);}
+      if(lobbyRosterReadEligible(t))desired.set(code,t.publishedAt);
     }
-  }
+    for(const [code,proof] of lobbyPtnEligibilityProofs)if(proof.failed&&!openProbes.has(code))lobbyPtnEligibilityProofs.delete(code);
+  }else lobbyPtnEligibilityProofs.clear();
   for(const [code,watch] of lobbyRosterWatches){
     if(desired.get(code)!==watch.publishedAt){lobbyRosterWatches.delete(code);try{watch.stop?.();}catch{}}
   }
@@ -5701,7 +5735,7 @@ function reconcileLobbyRosterWatches(){
       watch.error=false;watch.data=next;requestLobbyRender();
     };
     const fail=()=>{if(current()){watch.data=null;watch.error=true;requestLobbyRender();}};
-    try{watch.stop=code==="PTN-302FA7"?api.watchPtnLobbyRoster(code,receive,fail):api.watchLobbyRegistrationRoster(code,receive,fail);}catch{fail();}
+    try{watch.stop=code.startsWith("PTN-")?api.watchPtnLobbyRoster(code,receive,fail):api.watchLobbyRegistrationRoster(code,receive,fail);}catch{fail();}
   }
 }
 function publicTournamentListSignature(items){
@@ -16949,7 +16983,7 @@ function lobbyPlayerRosterHtml(t){
     ? `<div class="lobby-roster-list">${players.map((p,i)=>`<div class="lobby-roster-player"><span class="lobby-roster-index">${String(i+1).padStart(2,"0")}</span><button type="button" class="lobby-roster-name lobby-roster-card-link" data-action="card-event-open" data-code="${esc(t.code)}" data-player-id="${esc(p.id)}" aria-label="查看 ${esc(p.name)} 的公開玩家名片">${esc(p.name)}</button>${p.checkedIn?'<span class="badge badge-ok">已報到</span>':""}</div>`).join("")}</div>
        <div class="lobby-roster-note">僅顯示公開名稱與報到狀態；點名稱可查看公開名片。電話、Email 與帳號識別資料不會顯示。</div>`
     : `<div class="lobby-roster-empty">${confirmed>0?"已有正取玩家，但正式公開名單尚未同步。":"目前尚無公開參賽名單。"}</div>`;
-  return `<details class="lobby-roster-block">
+  return `<details class="lobby-roster-block" ${lobbyPtnNeedsProof(t)?'data-lobby-registration-roster=""':""}>
     <summary class="lobby-roster-head"><span>👥 參賽玩家</span><span class="lobby-roster-count">${countText}</span></summary>
     ${body}
   </details>`;
