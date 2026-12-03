@@ -1480,9 +1480,10 @@
       },fail);
     },
 
-    // Separate exact-room PTN pilot; never access the V1 collection.
+    // Separate PTN projection; server Rules remain the authority. Never access V1.
     watchPtnLobbyRoster(code,next,fail){
-      if(!cloudEnabled||window.BXH_PTN_LOBBY_ROSTER_PILOT!==true||code!=="PTN-302FA7"||typeof next!=="function")throw Error("ptn-roster-unavailable");
+      const enabled=code==="PTN-302FA7"?window.BXH_PTN_LOBBY_ROSTER_PILOT===true:window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED===true&&/^PTN-[A-Z0-9]{6}$/.test(code||"");
+      if(!cloudEnabled||!enabled||typeof next!=="function")throw Error("ptn-roster-unavailable");
       return fx.onSnapshot(fx.doc(dbHandle,"ptnLobbyRosters",code),{includeMetadataChanges:true},snap=>{
         next(snap.exists()&&!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites?snap.data():null);
       },fail);
