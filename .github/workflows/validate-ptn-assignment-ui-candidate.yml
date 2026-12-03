@@ -29,6 +29,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
+      - run: npm install --no-save --ignore-scripts @playwright/test@1.55.0
       - run: npx playwright install --with-deps chromium
       - run: node tests/ptn-account-assignment-browser.cjs
