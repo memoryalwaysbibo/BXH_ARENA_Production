@@ -5696,8 +5696,13 @@ function lobbyRosterReadEligible(t){
     /^BXH-[A-Z0-9]{4,16}$/.test(t.code||"")&&
     [null,undefined,1].includes(raw.registrationFlowVersion)&&[null,undefined,1].includes(raw.registrationQueueVersion);
 }
+function disposeLobbyRosterWatch(watch){
+  if(watch.retryTimer!=null){clearTimeout(watch.retryTimer);watch.retryTimer=null;}
+  watch.seq=(watch.seq||0)+1;
+  try{watch.stop?.();}catch{}watch.stop=null;
+}
 function stopLobbyRosterWatches(){
-  for(const watch of lobbyRosterWatches.values())try{watch.stop?.();}catch{}
+  for(const watch of lobbyRosterWatches.values())disposeLobbyRosterWatch(watch);
   lobbyRosterWatches.clear();lobbyPtnEligibilityProofs.clear();
 }
 function reconcileLobbyRosterWatches(){
@@ -5721,21 +5726,45 @@ function reconcileLobbyRosterWatches(){
     for(const [code,proof] of lobbyPtnEligibilityProofs)if(proof.failed&&!openProbes.has(code))lobbyPtnEligibilityProofs.delete(code);
   }else lobbyPtnEligibilityProofs.clear();
   for(const [code,watch] of lobbyRosterWatches){
-    if(desired.get(code)!==watch.publishedAt){lobbyRosterWatches.delete(code);try{watch.stop?.();}catch{}}
+    if(desired.get(code)!==watch.publishedAt){lobbyRosterWatches.delete(code);disposeLobbyRosterWatch(watch);}
   }
   for(const [code,publishedAt] of desired){
     if(lobbyRosterWatches.has(code))continue;
-    const watch={publishedAt,data:null,error:false,stop:null},context=captureLobbyContext();
+    const watch={publishedAt,data:null,error:false,stop:null,retryTimer:null,retries:0,seq:0},context=captureLobbyContext();
     lobbyRosterWatches.set(code,watch);
     const current=()=>lobbyContextIsCurrent(context)&&lobbyRosterWatches.get(code)===watch;
-    const receive=data=>{
+    const standardPtn=code!=="PTN-302FA7"&&code.startsWith("PTN-")&&window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED===true;
+    const connect=()=>{
       if(!current())return;
-      const next=data?.ready===true&&data.publishedAt===publishedAt?data:null;
-      if(!watch.error&&JSON.stringify(next)===JSON.stringify(watch.data))return;
-      watch.error=false;watch.data=next;requestLobbyRender();
+      const seq=++watch.seq,live=()=>current()&&watch.seq===seq;
+      const receive=data=>{
+        if(!live())return;
+        const next=data?.ready===true&&data.publishedAt===publishedAt?data:null;
+        if(next)watch.retries=0;
+        if(!watch.error&&JSON.stringify(next)===JSON.stringify(watch.data))return;
+        watch.error=false;watch.data=next;requestLobbyRender();
+      };
+      const fail=()=>{
+        if(!live())return;
+        const failedSeq=++watch.seq;
+        watch.data=null;
+        if(standardPtn&&watch.retries<3){
+          // The server may temporarily withhold an obsolete proof. Retry only
+          // while this exact expanded roster and lobby context remain current.
+          watch.error=false;
+          if(watch.retryTimer===null){
+            const delay=[1000,2000,4000][watch.retries++];
+            watch.retryTimer=setTimeout(()=>{
+              watch.retryTimer=null;if(!current()||watch.seq!==failedSeq)return;
+              try{watch.stop?.();}catch{}watch.stop=null;connect();
+            },delay);
+          }
+        }else watch.error=true;
+        requestLobbyRender();
+      };
+      try{watch.stop=code.startsWith("PTN-")?api.watchPtnLobbyRoster(code,receive,fail):api.watchLobbyRegistrationRoster(code,receive,fail);}catch{fail();}
     };
-    const fail=()=>{if(current()){watch.data=null;watch.error=true;requestLobbyRender();}};
-    try{watch.stop=code.startsWith("PTN-")?api.watchPtnLobbyRoster(code,receive,fail):api.watchLobbyRegistrationRoster(code,receive,fail);}catch{fail();}
+    connect();
   }
 }
 function publicTournamentListSignature(items){
