@@ -22,7 +22,7 @@ function between(source, start, end) {
 function row(overrides = {}) {
   return {
     code: 'BXH-FIXTURE-A', name: 'Synthetic event', visibility: 'public', publishedAt: 1,
-    eventAuthority: 'official', hostName: 'Synthetic host', eventDate: '2099-06-01', startAt: '12:00',
+    registrationVisibility: 'public', eventAuthority: 'official', hostName: 'Synthetic host', eventDate: '2099-06-01', startAt: '12:00',
     tournamentPhase: 'waiting', registrationStatus: 'open', registrationEnabled: true,
     registrationOpenAt: 1700000000000, registrationCloseAt: 1900000000000,
     cancellationDeadline: 1900000000000, capacity: 32, confirmedCount: 2,
@@ -623,7 +623,7 @@ test('pilot registration summary does not affect unsupported team, community, se
   h.window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=['BXH-648T5M'];
   const item=row({code:'BXH-648T5M',confirmedCount:4,waitlistCount:2,parsedData:{players}});
   assert.match(h.roster(h.summary(item)),/6 人 · 正取 4／備取 2/);
-  assert.match(h.roster(h.summary({...item,waitlistEnabled:false})),/4 人 · 正取 4／備取 0/);
+  assert.match(h.roster(h.summary({...item,waitlistEnabled:false})),/6 人 · 正取 4／備取 2/);
   for(const overrides of [{battleMode:'team'},{eventAuthority:'community'},{registrationSelection:{}},{tournamentPhase:'live',parsedData:{players,startedAt:1}}]){
     const html=h.roster(h.summary({...item,...overrides}));
     assert.match(html,/lobby-roster-count">2 人</);
@@ -662,9 +662,41 @@ test('independent roster listener reads only expanded room and ignores late or m
   h.context.playerActiveTab='registered';h.reconcile();assert(watches[1].closed);
 });
 
-test('published pilot config lists exactly BXH-648T5M',()=>{
+test('standard config enables all eligible V1 rooms and retains the pilot rollback list',()=>{
   const source=read('index.html');
   const match=source.match(/window\.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=Object\.freeze\(\[([^\]]*)\]\)/);
   assert(match);assert.equal(match[1],"'BXH-648T5M'");
   assert.match(source,/window\.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true/);
+  assert.match(source,/window\.BXH_LOBBY_REGISTRATION_ROSTER_STANDARD_ENABLED=true/);
+});
+
+test('standard new room auto opts in, without probing unsupported routes or trusting legacy 16-player mirrors',()=>{
+  const h=harness();
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_STANDARD_ENABLED=true;
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=['BXH-648T5M'];
+  const players=Array.from({length:16},(_,i)=>({id:'p'+i,name:'Old '+i}));
+  const item=row({code:'BXH-NEW001',capacity:24,confirmedCount:24,waitlistCapacity:8,waitlistCount:8,parsedData:{players}});
+  assert.match(h.roster(h.summary(item)),/32 人 · 正取 24／備取 8/);
+  assert.doesNotMatch(h.roster(h.summary(item)),/16 人|Old 0/);
+  const exclusions=[{registrationVisibility:'private'},{registrationVisibility:undefined},{visibility:'private'},{registrationQueueVersion:2},{registrationFlowVersion:3},{eventAuthority:'community'},{eventAuthority:'test'},{battleMode:'team'},{ticketRoomVersion:1},{partnerOrganizationCode:'p'},{createdByRole:'partner_organizer'},{roomAccessMode:'password'},{testMode:true},{systemClosed:true},{onsiteWaitlistServerOwned:true},{code:'BXH-BZ2JW6'},{code:'PTN-NEW001'},{tournamentPhase:'live'}];
+  for(const patch of exclusions)assert.doesNotMatch(h.roster(h.summary({...item,...patch})),/正在確認報名名單/);
+  h.window.engagementService={knownRegistrationV2DisplayRoute:()=>true};
+  assert.doesNotMatch(h.roster(h.summary(item)),/正在確認報名名單/);
+  h.window.engagementService={knownRegistrationV2DisplayRoute:()=>false};
+  const empty={...item,confirmedCount:0,waitlistCount:0};
+  assert.match(h.roster(h.summary(empty)),/0 人 · 正取 0／備取 0/);
+  // The legacy max(confirmed, runtime) remains 16 in both snapshots; a
+  // real 0 -> 1 change must still rerender before the B listener catches up.
+  assert.notEqual(h.signature([empty]),h.signature([{...empty,confirmedCount:1}]));
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_STANDARD_ENABLED=false;
+  assert.match(h.roster(h.summary(item)),/16 人/);
+});
+
+test('guest R2 detail must carry authoritative roster eligibility, without an extra client read',()=>{
+ const h=harness();h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;h.window.BXH_LOBBY_REGISTRATION_ROSTER_STANDARD_ENABLED=true;
+ const raw=row({code:'BXH-NEW002',registrationVisibility:undefined,__r2Summary:true,__r2DetailLoaded:true,confirmedCount:24,waitlistCount:8,lobbyRegistrationRosterEligible:true});
+ assert.match(h.roster(h.summary(raw)),/32 人 · 正取 24／備取 8/);
+ assert.doesNotMatch(h.roster(h.summary({...raw,lobbyRegistrationRosterEligible:false})),/正在確認報名名單/);
+ assert.match(h.roster(h.summary({...raw,__r2DetailLoaded:false})),/展開後讀取名單/);
 });
