@@ -1,0 +1,21 @@
+name: Validate PTN assignment UI candidate
+on:
+  pull_request:
+    paths: ['modules/main-app/core.js', 'tests/ptn-account-assignment.test.cjs', '.github/workflows/validate-ptn-assignment-ui-candidate.yml']
+  push:
+    branches: ['main']
+    paths: ['tests/ptn-account-assignment.test.cjs', '.github/workflows/validate-ptn-assignment-ui-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check modules/main-app/core.js
+      - run: node --test tests/ptn-account-assignment.test.cjs

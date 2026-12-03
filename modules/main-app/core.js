@@ -15512,7 +15512,7 @@ function renderAccountBatchPanel(){
  <div class="btn-row"><button class="btn btn-primary" data-action="account-batch-apply" ${b.busy||pending||!b.selected.size?'disabled':''}>確認批次變更</button>${pending?`<button class="btn btn-primary" data-action="account-batch-retry" ${b.busy?'disabled':''}>確認上次操作結果</button>`:''}</div>
  ${b.error?`<p class="auth-error">${esc(b.error)}</p>`:''}${b.result?`<div class="hint">${b.result.map(r=>`${esc((accountMgmtUsers||[]).find(u=>u.uid===r.uid)?.displayName||r.uid)}：${esc(({updated:'已更新',unchanged:'無須變更',failed:'未完成'})[r.status]||r.status)}${r.reason?'（'+esc(accountChangeError(r.reason))+'）':''}`).join('<br>')}</div>`:''}</div>`;
 }
-function accountChangeError(message){const map={'tester-role-requires-test-identity':'封測角色必須保留測試身分，請同時改為其他角色','last-super-admin-protected':'必須保留至少一位啟用的最高管理員','super-admin-required':'只有啟用的最高管理員可管理帳號','test-account-cannot-be-super-admin':'測試身分不能成為最高管理員','account-not-found':'找不到帳號','operation-conflict':'操作識別不一致','select-1-to-50-accounts':'請選擇1至50個帳號'};for(const [key,value]of Object.entries(map))if(String(message).includes(key))return value;return '操作結果尚未確認，請確認上次操作結果。';}
+function accountChangeError(message){const map={'tester-role-requires-test-identity':'封測角色必須保留測試身分，請同時改為其他角色','last-super-admin-protected':'必須保留至少一位啟用的最高管理員','super-admin-required':'只有啟用的最高管理員可管理帳號','test-account-cannot-be-super-admin':'測試身分不能成為最高管理員','account-not-found':'找不到帳號','ptn-assignment-changed':'PTN 資格已變更，請重新載入','contract-assignment-requires-review':'舊合約授權須先核對，不能直接覆寫','legacy-assignment-requires-review':'舊版授權須先核對，不能直接覆寫','ptn-assignment-use-new-operation':'請使用新版 PTN 資格管理','invalid-partner-expiry':'授權有效期限須在未來','partner-grant-requires-active-player':'僅可指派已啟用的正式玩家','operation-conflict':'操作識別不一致','select-1-to-50-accounts':'請選擇1至50個帳號'};for(const [key,value]of Object.entries(map))if(String(message).includes(key))return value;return '操作結果尚未確認，請確認上次操作結果。';}
 async function handleAccountBatch(action,target){
  if(!isSuperAdmin())return;const b=accountBatchContext();if(b.busy)return;
  if(action==='account-batch-select'){b.selected=new Set(getVisibleAccountUsers(accountMgmtUsers||[]).slice(accountDirectoryContext().page*ACCOUNT_PAGE_SIZE,(accountDirectoryContext().page+1)*ACCOUNT_PAGE_SIZE).map(u=>u.uid));render();return;}
@@ -15795,6 +15795,54 @@ function legacyPartnerRevocationPatch(user){
     ||![undefined,null,'manual'].includes(grant.scope)||grant.orderCode||grant.contractOrderCode||user.partnerContractOrderCode)return null;
   return {partnerOrganizer:{status:'revoked',organizationId:grant.organizationId,organizationName:grant.organizationName,plan:grant.plan,expiresAt:grant.expiresAt??null}};
 }
+// PTN_DIRECT_ASSIGNMENT_BEGIN
+// Keep the replacement account UI disabled until the matching account service
+// and all existing PTN authorization readers have been verified in production.
+function ptnAccountEligible(user){
+ return user?.role==='player'&&user.active===true&&user.isTestAccount!==true&&user.deleted!==true&&!['deleted','disabled','frozen'].includes(user.accountStatus);
+}
+function ptnManagedAssignment(user){
+ const g=user?.partnerOrganizer;
+ return g?.scope==='manual'&&g.plan==='PTN'&&g.assignmentVersion===1&&Number.isSafeInteger(g.assignmentRevision)&&
+  g.assignmentRevision>=1&&['active','revoked'].includes(g.status)&&typeof g.organizationId==='string'&&/^PTN-[A-F0-9]{32}$/.test(g.organizationId)
+  &&!g.orderCode&&!g.contractOrderCode&&!user.partnerContractOrderCode?g:null;
+}
+function ptnAssignmentPatch(user,action,name,date){
+ if(!ptnAccountEligible(user))return null;
+ const g=ptnManagedAssignment(user);
+ if(user.partnerContractOrderCode||user.partnerOrganizer!=null&&!g)return null;
+ if(action==='revoke')return g?.status==='active'?{ptnAssignment:{action:'revoke',expectedRevision:g.assignmentRevision}}:null;
+ if(action!=='assign'||typeof name!=='string'||!name.trim()||name.trim().length>80||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
+ const expiresAt=Date.parse(date+'T23:59:59.999+08:00');
+ if(!Number.isSafeInteger(expiresAt)||expiresAt<=Date.now())return null;
+ return {ptnAssignment:{action:'assign',expectedRevision:g?.assignmentRevision??0,organizationName:name.trim(),expiresAt}};
+}
+function ptnAssignmentDate(g){
+ const stamp=g?.expiresAtMs??g?.expiresAt;
+ if(!Number.isSafeInteger(stamp))return '';
+ const d=new Date(stamp+28800000);
+ if(!Number.isFinite(d.getTime()))return '';
+ const iso=d.toISOString().slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(iso)?iso:'';
+}
+function renderPtnAssignmentCard(user){
+ const uid=esc(user.uid),g=ptnManagedAssignment(user);
+ const effective=window.BXHPartnerOrganizer?.hasGrant(user)===true;
+ const title='<div class="panel-title">PTN 合作主辦｜身分指派</div>';
+ const note='<p class="hint">PTN 維持原玩家帳號；開通後進入合作主辦環境，賽事建房仍須使用啟動券。</p>';
+ if(!ptnAccountEligible(user))return '<div class="account-partner-grant">'+title+'<p class="hint">僅可指派已啟用的正式玩家。</p></div>';
+ if(user.partnerContractOrderCode||user.partnerOrganizer!=null&&!g){
+  return '<div class="account-partner-grant">'+title+'<span class="badge badge-gold">'+(effective?'既有 PTN 資格已開通':'既有授權待核對')+'</span><p class="hint">保留原有合約或舊版授權；需完成歷史資料核對才能轉為新指派，不需再建立舊版方案。</p></div>';
+ }
+ const status=effective?'已開通':g?.status==='active'?'已到期':'未開通';
+ const name=esc(g?.organizationName||accountPrimaryName(user)||'');
+ return '<div class="account-partner-grant">'+title+'<span class="badge badge-gold">'+status+'</span>'+note+
+  '<div class="grid grid-2"><div class="field"><label>合作方名稱</label><input class="ptn-assign-name" data-uid="'+uid+'" maxlength="80" value="'+name+'"></div>'+
+  '<div class="field"><label>授權有效期限（台灣時間）</label><input type="date" class="ptn-assign-expiry" data-uid="'+uid+'" value="'+esc(ptnAssignmentDate(g))+'"></div></div>'+
+  '<button type="button" class="btn btn-primary btn-sm" data-action="ptn-assign-account" data-uid="'+uid+'">'+(g?.status==='active'?'更新 PTN 資格':'指派 PTN 身分')+'</button>'+
+  (g?.status==='active'?'<button type="button" class="btn btn-ghost btn-sm" data-action="ptn-revoke-account" data-uid="'+uid+'">撤銷 PTN 資格</button>':'')+'</div>';
+}
+// PTN_DIRECT_ASSIGNMENT_END
+
 function renderPartnerContractCard(user){
   const activePlans=(partnerPlansState.plans||[]).filter(plan=>plan.active&&plan.rankedMode);
   const draft=partnerOrderFor(user.uid);
@@ -15888,10 +15936,10 @@ function renderAccountManagementScreen(){
                 <label class="account-active-control"><input type="checkbox" class="mgmt-test-box" data-uid="${esc(user.uid)}" ${draft.isTestAccount?'checked':''} style="width:20px;height:20px;">測試身分</label>
                 <label class="account-active-control"><input type="checkbox" class="mgmt-active-box" data-uid="${esc(user.uid)}" ${draft.active?'checked':''} style="width:20px;height:20px;">帳號啟用</label>
                 <div class="account-user-save-row">${user.role==="player"||user.realName?(user.realNameVerified===true?'<span class="badge badge-neon">本名已確認</span>':`<button class="btn btn-ghost btn-sm" data-action="verify-player-realname" data-uid="${esc(user.uid)}">確認玩家本名</button>`):"<span></span>"}<button class="btn btn-primary account-user-save-button" data-action="save-managed-account" data-uid="${esc(user.uid)}" ${dirty?'':'disabled'}>儲存變更</button></div>
-                ${user.role==="player"?`<div class="account-partner-grant"><div class="field"><label>合作主辦權限</label><select class="partner-status" data-uid="${esc(user.uid)}"><option value="revoked" ${user.partnerOrganizer?.status!=="active"?"selected":""}>未授權／撤銷</option><option value="active" ${user.partnerOrganizer?.status==="active"?"selected":""}>選擇合作主辦方案（待簽約）</option></select></div>
+                ${user.role==="player"?(window.BXH_PTN_DIRECT_ASSIGNMENT_V1===true?renderPtnAssignmentCard(user):`<div class="account-partner-grant"><div class="field"><label>合作主辦權限</label><select class="partner-status" data-uid="${esc(user.uid)}"><option value="revoked" ${user.partnerOrganizer?.status!=="active"?"selected":""}>未授權／撤銷</option><option value="active" ${user.partnerOrganizer?.status==="active"?"selected":""}>選擇合作主辦方案（待簽約）</option></select></div>
                   <div class="partner-config" ${user.partnerOrganizer?.status==="active"?"":"hidden"}>${renderPartnerContractCard(user)}</div>
                   ${legacyPartnerRevocationPatch(user)?`<button type="button" class="btn btn-ghost btn-sm" data-action="save-partner-grant" data-uid="${esc(user.uid)}" disabled>確認撤銷舊授權</button>`:""}
-                </div>`:""}
+                </div>`):""}
               </div>
             </div>`:''}
           </details>`;}).join("")}
@@ -25268,6 +25316,30 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     openModal({ type:"generic", title:"執行公開賽事資料清理", message:"即將檢查並重建 publicTournaments 集合中每份文件的公開安全欄位，移除舊版可能殘留的私人資料。不會刪除任何賽事，不會變更文件 ID 或賽事代碼。是否繼續？", confirmLabel:"確定執行", onConfirm:doCleanup });
     return;
   }
+  if(action==="ptn-assign-account"||action==="ptn-revoke-account"){
+    if(window.BXH_PTN_DIRECT_ASSIGNMENT_V1!==true||!isSuperAdmin())return;
+    const uid=target.getAttribute("data-uid")||"",actor=currentAuthUid();
+    const user=(accountMgmtUsers||[]).find(item=>item.uid===uid);
+    const kind=action==='ptn-assign-account'?'assign':'revoke';
+    const name=managedAccountControl(".ptn-assign-name",uid)?.value||'';
+    const date=managedAccountControl(".ptn-assign-expiry",uid)?.value||'';
+    const patch=ptnAssignmentPatch(user,kind,name,date);
+    if(!patch){showToast('請核對正式玩家資格、既有授權及有效期限，再重新操作。',true);return;}
+    const snapshot=JSON.stringify(user.partnerOrganizer??null);
+    const title=kind==='assign'?'確認指派 PTN 身分':'確認撤銷 PTN 身分';
+    openModal({type:"generic",title,message:"帳號："+accountPrimaryName(user)+(kind==='assign'?"\\n合作方："+name.trim()+"\\n有效期限："+date+"\\n指派後可進入 PTN 專屬環境，開房仍須使用啟動券。":"\\n撤銷後將停止 PTN 資格，保留玩家及歷史紀錄。"),confirmLabel:"確認",onConfirm:async()=>{
+      if(window.BXH_PTN_DIRECT_ASSIGNMENT_V1!==true||!isSuperAdmin()||actor!==currentAuthUid())return;
+      const current=(accountMgmtUsers||[]).find(item=>item.uid===uid);
+      if(!ptnAccountEligible(current)||JSON.stringify(current.partnerOrganizer??null)!==snapshot||
+         JSON.stringify(ptnAssignmentPatch(current,kind,name,date))!==JSON.stringify(patch)){showToast("授權資料已變更，請重新載入後確認",true);return;}
+      try{
+        const pending=JSON.parse(sessionStorage.getItem('bxh-account-single:'+actor+':'+uid)||'null');
+        if(pending&&(JSON.stringify(pending.uids)!==JSON.stringify([uid])||JSON.stringify(pending.patch)!==JSON.stringify(patch))){showToast("尚有其他帳號變更未確認，請先確認上一筆結果",true);return;}
+      }catch(error){showToast("無法確認上一筆帳號變更，請重新載入後核對",true);return;}
+      await changeSingleManagedAccount(uid,patch,null);
+    }});
+    return;
+  }
   if(action==="save-partner-grant"||action==="partner-revoke-legacy"){
     if(!isSuperAdmin()){showToast("只有最高管理員可設定合作主辦",true);return;}
     const uid=target.getAttribute("data-uid")||"";
@@ -25295,6 +25367,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==='partner-create-contract'){
+    if(window.BXH_PTN_DIRECT_ASSIGNMENT_V1===true){showToast('舊版合作方案已停止新申辦。',true);return;}
     if(!isSuperAdmin())return;
     const uid=target.getAttribute('data-uid'),user=(accountMgmtUsers||[]).find(item=>item.uid===uid);
     if(!user||user.role!=='player'){showToast('請選擇既有玩家',true);return;}
