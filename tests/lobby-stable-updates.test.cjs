@@ -720,5 +720,5 @@ test('PTN pilot is independent, exact room only, supports 192 without enabling w
  watch.next({...data,confirmed:data.confirmed.slice(0,16)});assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
  card.open=false;h.rosterWatches();assert(watch.closed);
  h.window.BXH_PTN_LOBBY_ROSTER_PILOT=false;assert.doesNotMatch(h.roster(h.summary(item)),/正在確認報名名單/);
- assert.match(read('index.html'),/window\.BXH_PTN_LOBBY_ROSTER_PILOT=false/);
+ assert.match(read('index.html'),/window\.BXH_PTN_LOBBY_ROSTER_PILOT=true/);
 });
