@@ -1,0 +1,17 @@
+{
+  "scope": "synthetic materialized projection; not production writes or Rules acceptance",
+  "aCheckins": 32,
+  "bUpdates": 6,
+  "aRows": 32,
+  "bRows": 1,
+  "sourceGapPreserved": true,
+  "duplicateWriteSuppressed": true,
+  "reconnectReadback": true,
+  "workload": {
+    "reads": 40,
+    "writes": 75,
+    "readBytes": 3058,
+    "writeBytes": 5924,
+    "duplicates": 1
+  }
+}

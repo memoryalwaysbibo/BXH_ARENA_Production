@@ -6644,8 +6644,9 @@ async function executeRefereeSeatCommand(matchId,command){
   if(!code||!m||!canUseRefereeSeatCommands()||!requireStationPermission(m))return false;
   if(command.action==="skip"&&window.BXHPassReturn?.supported(state)&&!window.BXHPassReturn.predecessors(state,m).length){showToast("本輪沒有其他可延後場次，請使用暫停比賽。",true);return false;}
   if(typeof navigator!=="undefined"&&navigator.onLine===false){showToast("三席裁判計分需要連線確認；本次操作尚未送出，請連線後重試。",true);return false;}
-  const key=code+":"+actorUid+":"+matchId;if(refereeSeatCommandBusy.has(key))return false;
-  refereeSeatCommandBusy.add(key);
+  const key=code+":"+actorUid+":"+matchId,stationKey=JSON.stringify([code,actorUid,"station",Number(m.station)]);
+  if(refereeSeatCommandBusy.has(key)||refereeSeatCommandBusy.has(stationKey))return false;
+  refereeSeatCommandBusy.add(key);refereeSeatCommandBusy.add(stationKey);
   const upload=beginRefereeUpload(m);let uploadResult;
   try{
     const request={...command,code,matchId,operationId:crypto.randomUUID(),station:Number(m.station),
@@ -6658,7 +6659,7 @@ async function executeRefereeSeatCommand(matchId,command){
     if(!result?.ok){
       const reason=result?.reason||"cloud-unavailable";
       showToast(({"seat-stale":"裁判席位已變更，請確認權限後再操作。","seat-command-required":"請使用最新版裁判台送分。","release-not-ready":"後端計分服務尚未開放。","not-started":"賽事尚未正式開始。","nothing-to-undo":"目前沒有可撤銷的紀錄。","no-pass-alternative":"本輪沒有其他可延後場次，請使用暫停比賽。"})[reason]||stationMutationErrorMessage(reason),true);
-      const fresh=await window.cloudSync?.joinRoom?.(code);
+      const fresh=await window.cloudSync?.joinRoom?.(code,{serverOnly:true});
       if(state.id===roomId&&currentAuthUid()===actorUid&&fresh?.ok&&fresh.data)applyRemoteState(fresh.data,true);
       return false;
     }
@@ -6671,7 +6672,7 @@ async function executeRefereeSeatCommand(matchId,command){
     if(["confirm","quick"].includes(command.action)) await finishTournament();
     return true;
   }catch(error){if(state.id===roomId&&currentAuthUid()===actorUid)showToast("本次操作尚未確認，請重連後核對雲端比分。",true);return false;}
-  finally{refereeSeatCommandBusy.delete(key);finishRefereeUpload(upload,uploadResult);}
+  finally{refereeSeatCommandBusy.delete(key);refereeSeatCommandBusy.delete(stationKey);finishRefereeUpload(upload,uploadResult);}
 }
 
 
@@ -7029,34 +7030,59 @@ async function flushCloudStateWrites(){
 function queueCloudSyncRetry(tournamentId, code){
   cloudSyncPending = true;
   if(cloudSyncQueueTimer) return;
-  cloudSyncQueueTimer = setInterval(async ()=>{
+  let inFlight=false;
+  const actorUid=currentAuthUid();
+  const stop=()=>{
+    clearInterval(timer);
+    if(cloudSyncQueueTimer===timer)cloudSyncQueueTimer=null;
+  };
+  const current=()=>cloudSyncQueueTimer===timer&&state.id===tournamentId&&state.cloudCode===code&&currentAuthUid()===actorUid;
+  const timer=setInterval(async ()=>{
+    if(!current()||!cloudSyncPending||!cloudAvailable()){stop();return;}
+    if(inFlight)return;
     if(window.BXHRefereeSyncRecovery?.isBusy())return;
     if(window.BXHBracketCommit&&bracketCommitBlocked())return;
     if(communitySettingsWriteGate&&communitySettingsWriteGate.isCurrent()&&communitySettingsWriteGate.roomId===tournamentId&&communitySettingsWriteGate.roomCode===code)return;
-    if(!cloudSyncPending || state.id!==tournamentId || state.cloudCode!==code || !cloudAvailable()){
-      clearInterval(cloudSyncQueueTimer); cloudSyncQueueTimer=null; return;
-    }
+    inFlight=true;
     try{
       if(state.settlementPhase==="sync-pending" && isTournamentFullyDecided()){
         const ok=await finishTournament();
-        if(ok){clearInterval(cloudSyncQueueTimer);cloudSyncQueueTimer=null;}
+        if(ok)stop();
         return;
       }
       cloudStatus = "connecting";
-      const ok = await enqueueCloudStateWrite(code, cloneStateForSave(state));
+      const ok = await enqueueCloudStateWrite(code, cloneStateForSave(state), {isCurrent:current});
+      if(!current())return;
       if(ok){
         cloudSyncPending=false;
         cloudStatus = "connected";
         cloudLastSyncAt = Date.now();
-        clearInterval(cloudSyncQueueTimer); cloudSyncQueueTimer=null;
+        stop();
         showToast("已同步雲端");
         render();
       }else{
+        const error=window.__BXH_LAST_CLOUD_ERROR_CODE;
+        // A definite authorization rejection is not a transient outage.
+        // Keep the pending state for explicit recovery, but stop the timer.
+        if(['permission-denied','firestore/permission-denied','unauthenticated','auth/unauthenticated'].includes(error)){
+          stop();
+          cloudAccessLimited=true;
+          cloudAccessMessage="此帳號沒有執行這項雲端寫入的權限，請確認登入及授權後再重試。";
+        }
         cloudStatus = "error";
         render();
       }
-    }catch(e){ /* keep retrying on the interval */ }
+    }catch(e){
+      if(current()&&['permission-denied','firestore/permission-denied','unauthenticated','auth/unauthenticated'].includes(e?.code)){
+        stop();
+        cloudAccessLimited=true;
+        cloudAccessMessage="此帳號沒有執行這項雲端寫入的權限，請確認登入及授權後再重試。";
+        cloudStatus="error";
+        render();
+      }
+    }finally{inFlight=false;}
   }, 15000);
+  cloudSyncQueueTimer=timer;
 }
 
 // Builds a copy of the tournament state safe to expose to unauthenticated
