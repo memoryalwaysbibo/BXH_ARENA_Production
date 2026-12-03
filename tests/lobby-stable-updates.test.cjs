@@ -754,3 +754,23 @@ test('R2 standard uses server bit, with no extra R1 proof request',()=>{
  assert.doesNotMatch(h.roster(h.summary({...raw,lobbyPtnRosterEligible:false})),/正在確認報名名單/);
  assert.match(h.roster(h.summary({...raw,__r2DetailLoaded:false})),/展開後讀取名單/);
 });
+
+test('standard PTN transient proof denial clears old names and retries only while expanded',()=>{
+ const h=harness();h.window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=true;
+ const raw=row({code:'PTN-NEW123',eventAuthority:'ticket',ticketRoomVersion:1,registrationQueueVersion:2,battleMode:'individual',capacity:32,confirmedCount:1,waitlistEnabled:false,waitlistCapacity:0,waitlistCount:0,publishedAt:123,__r2Summary:true,__r2DetailLoaded:true,lobbyPtnRosterEligible:true});
+ h.apply([raw],{source:fresh([raw])});
+ const card={open:true,getAttribute:()=>raw.code};h.document.querySelectorAll=()=>card.open?[{closest:()=>card}]:[];
+ const watches=[];h.window.cloudSync.watchPtnLobbyRoster=(code,next,fail)=>{const w={code,next,fail,closed:false};watches.push(w);return()=>{w.closed=true;};};
+ h.rosterWatches();assert.equal(watches.length,1);
+ const roster=name=>({version:1,ready:true,publishedAt:123,confirmed:[{key:'opaque',name}],waitlist:[]});
+ watches[0].next(roster('Synthetic old'));assert.match(h.roster(h.summary(raw)),/Synthetic old/);
+ const prior=new Set(h.timers.keys());watches[0].fail();
+ assert.doesNotMatch(h.roster(h.summary(raw)),/Synthetic old/);assert.match(h.roster(h.summary(raw)),/正在確認報名名單/);
+ watches[0].next(roster('Synthetic old'));assert.doesNotMatch(h.roster(h.summary(raw)),/Synthetic old/);
+ const retry=[...h.timers.keys()].find(k=>!prior.has(k));assert(retry);
+ const run=h.timers.get(retry);h.timers.delete(retry);run();assert.equal(watches.length,2);assert.equal(watches[0].closed,true);
+ watches[0].next(roster('Synthetic old'));assert.doesNotMatch(h.roster(h.summary(raw)),/Synthetic old/);
+ watches[1].next(roster('Synthetic new'));assert.match(h.roster(h.summary(raw)),/Synthetic new/);
+ const beforeClose=new Set(h.timers.keys());watches[1].fail();
+ const pending=[...h.timers.keys()].find(k=>!beforeClose.has(k));assert(pending);card.open=false;h.rosterWatches();assert.equal(watches[1].closed,true);assert(!h.timers.has(pending));
+});
