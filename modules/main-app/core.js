@@ -7057,6 +7057,19 @@ async function saveState(options={}){
       try{return await saveRecord(snapshot)===true;}catch(e){return false;}
     }catch(e){return false;}
   }
+  // Explicit cloud-confirmed roster changes must never cache a rejected draft.
+  if(options.requireCloudAck&&snapshot.cloudCode){
+    if(!cloudAvailable()||currentRole==="guest"){window.__BXH_LAST_CLOUD_ERROR_CODE=cloudAvailable()?"permission-denied":"cloud-unavailable";return false;}
+    try{
+      const ok=await enqueueCloudStateWrite(snapshot.cloudCode,snapshot,{isCurrent:options.isCurrent});
+      if(ok!==true)return false;
+      options.confirmedSnapshot=snapshot;
+      cloudStatus="connected";cloudLastSyncAt=Date.now();
+      if(options.isCurrent&&!options.isCurrent())return true;
+      try{await saveRecord(snapshot);}catch(e){console.warn("[confirmed roster local cache]",e);}
+      return true;
+    }catch(e){window.__BXH_LAST_CLOUD_ERROR_CODE=String(e?.code||"save-unconfirmed").slice(0,80);return false;}
+  }
   const localSavePromise = saveRecord(snapshot);
 
   if(snapshot.cloudCode && cloudAvailable() && currentRole!=="guest"){
@@ -26210,32 +26223,35 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
 
     const selected=shuffledCopy(BXH_TEST_PLAYER_POOL).slice(0,requested);
 
-    // Test roster buttons are meant to create an exact test field, not append repeatedly.
-    // Replace the current participant list so 8/16/32/64 always means exactly that many players.
-    state.players=selected.map(name=>({
-      id:uid("p"),
-      name,
-      testPlayerKey:"T"+String(BXH_TEST_PLAYER_POOL.indexOf(name)+1).padStart(3,"0"),
-      checkedIn:true,
-      source:"test"
-    }));
-    state.testDataDismissed=true;
-    state.meta.checkinClosedEarly=false;
-    state.meta.checkinClosedAt=null;
-    const progress={roomId:state.id,roomCode:state.cloudCode,count:requested,players:state.players,status:'saving'};
+    // Build a detached roster until persistence is confirmed. Rejected writes
+    // must not replace the authoritative in-memory roster or its local cache.
+    const original=state,originalPlayers=state.players,actor=currentAuthUid();
+    const candidate={...state,meta:{...state.meta,checkinClosedEarly:false,checkinClosedAt:null},testDataDismissed:true,players:selected.map(name=>({
+      id:uid("p"),name,testPlayerKey:"T"+String(BXH_TEST_PLAYER_POOL.indexOf(name)+1).padStart(3,"0"),checkedIn:true,source:"test"
+    }))};
+    const progress={roomId:state.id,roomCode:state.cloudCode,count:requested,players:originalPlayers,status:'saving'};
     const expectsCloud=!!state.cloudCode;
     const cloudReady=!expectsCloud||(cloudAvailable()&&currentRole!=="guest");
     window.__BXH_TEST_ROSTER_SAVE_STATUS=progress;
-    const current=()=>window.__BXH_TEST_ROSTER_SAVE_STATUS===progress&&state.id===progress.roomId&&state.cloudCode===progress.roomCode;
-    // Start the existing save exactly once. A local cache acknowledgement is not
-    // a cloud acknowledgement when this room has a cloud code.
+    const current=()=>window.__BXH_TEST_ROSTER_SAVE_STATUS===progress&&state===original&&state.id===progress.roomId&&state.cloudCode===progress.roomCode&&currentAuthUid()===actor;
+    const applicable=()=>current()&&state.players===originalPlayers&&!state.startedAt&&!state.bracketSize;
     const finish=async()=>{
+      const options={snapshot:candidate,requireCloudAck:expectsCloud,isCurrent:applicable};
       try{
-        const ok=await saveState({requireCloudAck:expectsCloud});
+        const ok=await saveState(options);
         progress.status=ok===true&&cloudReady?'saved':'failed';
         if(progress.status==='failed')progress.error=!cloudReady?'cloud-unavailable':String(window.__BXH_LAST_CLOUD_ERROR_CODE||'save-unconfirmed').slice(0,80);
       }catch(e){progress.status='failed';progress.error=String(e?.code||'save-unconfirmed').slice(0,80);}
       if(!current())return;
+      if(progress.status==='saved'){
+        if(!applicable()){progress.status='failed';progress.error='roster-changed-refresh-required';}
+        else{
+          const confirmed=options.confirmedSnapshot||candidate;
+          state.players=confirmed.players;state.testDataDismissed=confirmed.testDataDismissed;
+          state.meta.checkinClosedEarly=confirmed.meta.checkinClosedEarly;state.meta.checkinClosedAt=confirmed.meta.checkinClosedAt;
+          progress.players=state.players;
+        }
+      }
       render();
       if(progress.status==='saved')showToast("已隨機建立 "+requested+" 位測試選手");
       else showToast("測試名單儲存未確認："+progress.error,true);
