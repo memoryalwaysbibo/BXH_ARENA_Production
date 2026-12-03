@@ -20,15 +20,13 @@ jobs:
       - run: node --check modules/main-app/core.js
       - run: node --test tests/ptn-account-assignment.test.cjs
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install --no-save --ignore-scripts @playwright/test@1.55.0
-      - run: npx playwright install --with-deps chromium
+      - run: npm install --no-package-lock --ignore-scripts
       - run: node tests/ptn-account-assignment-browser.cjs
