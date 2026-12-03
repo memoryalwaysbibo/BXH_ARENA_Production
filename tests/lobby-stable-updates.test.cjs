@@ -745,7 +745,7 @@ test('standard PTN R1 verifies source eligibility only on expansion, preserves o
  assert.match(h.roster(h.summary(base)),/正在確認報名名單/);
  cards[0].open=false;h.rosterWatches();assert.equal(watches[0].closed,true);
  h.window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=false;assert.doesNotMatch(h.roster(h.summary(base)),/正在確認報名名單/);
- assert.match(read('index.html'),/window\.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=false/);
+ assert.match(read('index.html'),/window\.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=true/);
 });
 test('R2 standard uses server bit, with no extra R1 proof request',()=>{
  const h=harness();h.window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=true;
