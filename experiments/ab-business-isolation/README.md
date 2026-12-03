@@ -345,3 +345,21 @@ P0-A：以 30 位合成線上已報到選手執行原 V2 draw/start handler 本�
 P0-B：legacy S1 scoring-service.cjs 的 5 個必要 snapshot 讀取改在 SDK 支援時使用同一 getAll 批次（不支援維持原讀取行為）；原本授權、mirror、receipt、狀態及寫入都不變。既有 diagnostics fixture 比對兩種讀取方式的結果及 staged writes 相同，5 次單獨 SDK get→1 次 getAll、文件數仍為 5；重播不重複寫。完整 referee-seats/firestore.test.cjs 在專用 demo Emulator 8278 通過 6/6。未做受控端到端延遲比較，不宣稱計費或 HTTP 504 已改善。此路徑仍更新完整 root/mirror，需正式計分儲存模式與服務日誌再評估分桶適用性。
 
 本輪專項 75/75、既有前端及 scoring/diagnostics/partner 回歸 349/349、前端 51/51、S1 Emulator 6/6、30 人 V2 抽籤及開始各成功一次。無正式資料、Rules、CI 或部署變更。
+
+### BXH-648T5M 基準後第五輪：既有 writer 的大型文件寫入量
+
+擴充 `real-writers-lab.cjs`，在同一專用 demo Emulator 比較正常 legacy 計分與既有分桶計分。兩輪各以兩個獨立合成房，A 8 筆人工報到（每波 4）、B 四台各加分/撤回一次（8 筆），使用現有 handler 與相同 fixture 規格。既有角色、安全檢查、收據、稽核、版本及公開結果驗證不變。透過 transaction wrapper 量測 staged root/other write 次數與 JSON bytes（含重試、不含 initialization、事後核對及 bucket 公開追趕）。證據 evidence/write-footprint-legacy.json、write-footprint-bucket.json。
+
+| 指標 | Legacy 輪 A | Bucket 輪 A | Legacy B | Bucket B |
+|---|---:|---:|---:|---:|
+| 成功操作 | 8 | 8 | 8 | 8 |
+| 額外 callback | 7 | 6 | 3 | 3 |
+| root staged writes | 30 | 28 | 22 | 0 |
+| root JSON bytes | 28570 | 26900 | 103093 | 0 |
+| other staged writes | 45 | 42 | 22 | 33 |
+| other JSON bytes | 10185 | 9506 | 3054 | 22563 |
+| P95 ms | 3524.32 | 3538.78 | 3360.99 | 3361.58 |
+
+B 既有分桶把逐筆送分的 root 寫入降為零；其他寫入包括桶及既有收據、稽核，合計 JSON 106147→22563 bytes（約 79% 減少），但不含後續公開追趕，不能當完整帳單或正式效能。兩輪 B 只有一桶，仍有共同桶競爭；此次 P95 幾乎相同，沒有證明延遲下降。A 原 QR writer 實際每筆成功仍有兩個 root 更新與三個收據/稽核/操作寫入，不能把先前獨立投影 lab 的寫入成本當已實作正式 writer。這些是原業務 handler 在合成資料上的量測，沒有改變正式 writer，沒有將已有 marker 的房間轉換為 legacy。
+
+專項 75/75，相關 QR、裁判、分桶、抽籤與結算回歸 215/215，前端規格 51/51。下一關是確認正式 BXH-648T5M 的計分模式與實際服務時間，避免重複建立既有 B 桶；A 需完整原子一致性與資料權威切換方案，不能直接刪除必要 root writes。未部署、未新增 CI、未修改正式環境。
