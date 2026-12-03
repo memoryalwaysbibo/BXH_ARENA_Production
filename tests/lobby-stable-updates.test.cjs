@@ -774,3 +774,22 @@ test('standard PTN transient proof denial clears old names and retries only whil
  const beforeClose=new Set(h.timers.keys());watches[1].fail();
  const pending=[...h.timers.keys()].find(k=>!beforeClose.has(k));assert(pending);card.open=false;h.rosterWatches();assert.equal(watches[1].closed,true);assert(!h.timers.has(pending));
 });
+
+test('standard PTN proof refresh has a finite retry budget and never retries the pilot',()=>{
+ for(const standard of [true,false]){
+  const h=harness();h.window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=standard;h.window.BXH_PTN_LOBBY_ROSTER_PILOT=!standard;
+  const raw=row({code:standard?'PTN-NEW123':'PTN-302FA7',eventAuthority:'ticket',ticketRoomVersion:1,registrationQueueVersion:2,battleMode:'individual',capacity:32,confirmedCount:1,waitlistEnabled:false,waitlistCapacity:0,waitlistCount:0,publishedAt:123,__r2Summary:true,__r2DetailLoaded:true,lobbyPtnRosterEligible:true});
+  h.apply([raw],{source:fresh([raw])});
+  const card={open:true,getAttribute:()=>raw.code};h.document.querySelectorAll=()=>[{closest:()=>card}];
+  const watches=[];h.window.cloudSync.watchPtnLobbyRoster=(code,next,fail)=>{watches.push({next,fail});return()=>{};};
+  h.rosterWatches();
+  for(let attempt=0;attempt<(standard?4:1);attempt++){
+   const before=new Set(h.timers.keys());watches.at(-1).fail();
+   const pending=[...h.timers.keys()].find(k=>!before.has(k));
+   if(standard&&attempt<3){assert(pending);const run=h.timers.get(pending);h.timers.delete(pending);run();}
+   else assert.equal(pending,undefined);
+  }
+  assert.equal(watches.length,standard?4:1);
+  assert.match(h.roster(h.summary(raw)),/名單暫時無法確認/);
+ }
+});
