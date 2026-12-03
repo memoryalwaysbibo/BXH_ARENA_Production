@@ -1008,3 +1008,43 @@ body .celebration-overlay{z-index:3000!important;}
   }
   .community-settings-save>.btn{width:100%;min-height:44px}
 }
+
+/* Room settings compact presentation; scoped to the settings page. */
+.settings-compact-page .settings-toolbar{margin-bottom:8px;gap:8px;align-items:center}
+.settings-compact-page .settings-flow-panel{padding:12px;margin-bottom:10px}
+.settings-compact-page .settings-section-head{margin:12px 0 6px;gap:6px}
+.settings-compact-page .settings-section-desc{display:none}
+.settings-compact-page .settings-mini-title{margin-bottom:6px;padding-bottom:5px}
+.settings-compact-page .field{margin-bottom:8px;min-width:0}
+.settings-compact-page .field label{margin-bottom:3px}
+.settings-compact-page .settings-basic-stack{gap:6px;margin-top:8px}
+.settings-compact-page .settings-choice-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px}
+.settings-compact-page .scoring-mode-card{padding:9px 10px;min-height:44px}
+.settings-compact-page .smc-desc{font-size:11px;line-height:1.3;margin-top:3px}
+.settings-compact-page .btn:not(.settings-save-bar .btn){min-height:44px;padding:8px 12px}
+.settings-compact-page input:not([type=checkbox]):not([type=hidden]):not([type=file]),.settings-compact-page select{min-height:44px;max-width:100%;box-sizing:border-box;padding:8px}
+.settings-compact-page textarea{min-height:68px}
+.settings-compact-page .settings-compact-help{padding:5px 8px;margin:6px 0;color:var(--metal);font-size:12px}
+.settings-compact-page .settings-compact-help summary{cursor:pointer;padding:4px;min-height:32px}
+.settings-compact-page .settings-compact-help p{margin:3px 0}
+.settings-compact-page .settings-registration-compact{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.settings-compact-page .settings-station-highlight{border:1px solid var(--gold-dim);border-radius:8px;padding:8px;grid-column:1/-1}
+.settings-compact-page .settings-station-highlight label{color:var(--gold);font-weight:700}
+.settings-compact-page .settings-match-grid-single>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.settings-compact-page .settings-match-grid-single>div>.settings-mini-title,.settings-compact-page .settings-match-grid-single>div>.settings-check-row,.settings-compact-page .settings-match-grid-single>div>.settings-compact-help{grid-column:1/-1}
+.settings-compact-page .settings-time-flow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:none}
+.settings-compact-page .settings-time-row{display:block;padding:8px}
+.settings-compact-page .settings-time-index,.settings-compact-page .settings-time-connector{display:none}
+.settings-compact-page .settings-compact-datetime{display:flex;gap:4px;align-items:center;min-width:0;flex-wrap:wrap}
+.settings-compact-page .settings-compact-datetime input{min-width:0;flex:1 1 100%}
+.settings-compact-page .settings-compact-datetime button{margin-left:auto}
+.settings-compact-page .settings-save-bar{padding:9px;margin:10px 0;gap:6px}
+.settings-compact-page .settings-maintenance-tools{color:var(--metal-dim)}
+@media(max-width:720px){
+ .settings-compact-page .settings-toolbar .btn-row{gap:6px}
+ .settings-compact-page .settings-save-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));bottom:6px}
+ .settings-compact-page .settings-save-bar>div{grid-column:1/-1}
+ .settings-compact-page .settings-save-bar .btn{min-height:44px;padding:8px 5px;font-size:13px}
+ .settings-compact-page .settings-time-flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .settings-compact-page .settings-integrated-registration .grid{gap:6px}
+}
