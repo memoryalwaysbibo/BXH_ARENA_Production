@@ -14662,7 +14662,7 @@ function renderSettings(){
           <option value="standard" ${d.playMode!=="enchantment"?"selected":""}>標準規則</option>
           <option value="enchantment" ${d.playMode==="enchantment"?"selected":""} ${isSuperAdmin()&&d.battleMode!=="team"&&d.formatType==="single"&&d.bronzeMatch!==true&&ladderMode!=="ranked"?'':'disabled'}>附魔之戰（正式站限管理者測試）</option>
         </select></div>
-        <details class="settings-compact-help"><summary>ⓘ 賽制說明</summary><p class="hint">對戰形式、賽事制度、戰鬥規則彼此獨立。團體戰可搭配單淘／雙敗／單循環；附魔目前仍限定符合原規則的個人戰。</p></details>
+        <details class="settings-compact-help"><summary>ⓘ 賽制說明</summary><p class="hint">對戰形式、賽事制度、戰鬥規則彼此獨立。團體戰可搭配單淘／雙敗／單循環；資料結構已預留未來「團體附魔戰」。目前附魔試行仍限定個人戰，待團體附魔裁判流程完成後再開放組合。</p></details>
         <div class="field settings-station-highlight"><label>裁判台／戰鬥台數量（請確認）</label><input type="number" min="1" max="32" id="f-stations" data-settings-draft="stations" data-settings-type="int" value="${d.stations}"></div>
         <label class="settings-check-row">
           <input type="checkbox" id="f-bronze" data-settings-draft="bronzeMatch" data-settings-type="bool" ${d.bronzeMatch?'checked':''} ${(ladderMode==="ranked"&&d.formatType==="single")?'disabled':''}>
