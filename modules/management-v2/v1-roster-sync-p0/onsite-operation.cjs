@@ -46,4 +46,55 @@ function createOnsiteOperation({storage,newId,digest,send,verify,isCurrent}){
   }catch{return {status:'pending',operationId:record.operationId};}
  };
 }
-module.exports={createOnsiteOperation};
+// Independent read-only recovery contract for a known operation ID. The
+// caller supplies already authorized server transports. Deliberately no
+// send(), name payload, local mutation, or automatic new operation ID.
+function createOnsiteReceiptRecovery({lookup,verifyCurrent,isCurrent}){
+ if(![lookup,verifyCurrent,isCurrent].every(x=>typeof x==='function'))throw Error('onsite-recovery-transport-required');
+ return async ({uid,code,roomId,operationId})=>{
+  if(typeof uid!=='string'||!uid||!/^BXH-[A-Z0-9]{4,16}$/.test(code||'')||
+     typeof roomId!=='string'||!roomId||roomId.length>200||!/^[-A-Za-z0-9]{16,80}$/.test(operationId||''))throw Error('invalid-operation');
+  const context={uid,code,roomId,operationId};
+  if(!isCurrent(context))return {status:'context-changed'};
+  const historical=await Promise.resolve().then(()=>lookup({...context})).catch(()=>null);
+  if(!isCurrent(context))return {status:'context-changed'};
+  if(historical?.ok!==true||historical.committed!==true||historical.currentMembershipVerified!==false||
+     historical.roomId!==roomId||historical.operationId!==operationId||
+     !Number.isSafeInteger(historical.addedCount)||historical.addedCount<1||historical.addedCount>320||
+     !Number.isSafeInteger(historical.registrationRosterRevision)||historical.registrationRosterRevision<1)
+     return {status:'pending'};
+  const receipt={roomId,operationId,addedCount:historical.addedCount,registrationRosterRevision:historical.registrationRosterRevision};
+  const proof=await Promise.resolve().then(()=>verifyCurrent({...context})).catch(()=>null);
+  if(!isCurrent(context))return {status:'context-changed'};
+  const matches=proof?.roomId===roomId&&proof?.operationId===operationId&&
+    Number.isSafeInteger(proof.registrationRosterRevision)&&proof.registrationRosterRevision>=receipt.registrationRosterRevision;
+  if(matches&&proof?.ok===false&&proof.reason==='operation-superseded')
+    return {status:'superseded',receipt};
+  if(matches&&proof?.ok===true&&proof.verified===true&&proof.addedCount===receipt.addedCount&&
+     Array.isArray(proof.playerIds)&&proof.playerIds.length===receipt.addedCount&&
+     new Set(proof.playerIds).size===receipt.addedCount&&proof.playerIds.every(id=>typeof id==='string'&&id))
+    return {status:'confirmed-current',receipt,currentRevision:proof.registrationRosterRevision};
+  // A durable receipt alone only proves a historical commit, not membership
+  // or permission to mutate. Preserve this distinction on offline/rollback.
+  return {status:'historical-committed',receipt};
+ };
+}
+// Offline transport adapter: existing authenticated caller owns identity;
+// never serialize the local uid as a server request field. The transport is
+// injected, not loaded from any deployed endpoint.
+function createOnsiteTransportAdapter({transport,isCurrent}){
+ if(!transport||![transport.onsiteAdd,transport.onsiteHistory,transport.onsiteCurrent,isCurrent].every(x=>typeof x==='function'))
+  throw Error('onsite-transport-required');
+ const invoke=(name,context,fields)=>{
+  if(!isCurrent(context))throw Error('room-context-changed');
+  return transport[name](fields);
+ };
+ const exact=x=>({code:x.code,roomId:x.roomId,operationId:x.operationId});
+ return {
+  send:context=>invoke('onsiteAdd',context,{...exact(context),names:[...context.names]}),
+  verify:(context,result)=>invoke('onsiteCurrent',context,exact({...context,operationId:result.operationId})),
+  lookup:context=>invoke('onsiteHistory',context,exact(context)),
+  verifyCurrent:context=>invoke('onsiteCurrent',context,exact(context))
+ };
+}
+module.exports={createOnsiteOperation,createOnsiteReceiptRecovery,createOnsiteTransportAdapter};

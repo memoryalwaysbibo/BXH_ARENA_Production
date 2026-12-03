@@ -64,3 +64,51 @@ test('read-back must verify exact participant IDs; superseded operation is not r
  superseded=true;assert.equal((await run(input)).status,'superseded');
  assert.equal(records.size,1);assert.equal(new Set(sent.map(r=>r.operationId)).size,1);
 });
+
+const {createOnsiteReceiptRecovery}=require('../modules/management-v2/v1-roster-sync-p0/onsite-operation.cjs');
+function readOnlyFixture(){
+ const input={uid:'u',code:'BXH-DEMO',roomId:'id',operationId:'test-operation-1'};
+ const history={ok:true,committed:true,currentMembershipVerified:false,roomId:'id',operationId:input.operationId,addedCount:1,registrationRosterRevision:51};
+ const current={ok:true,verified:true,roomId:'id',operationId:input.operationId,addedCount:1,playerIds:['p'],registrationRosterRevision:52};
+ let active=true,reads=0,checks=0;
+ const recover=createOnsiteReceiptRecovery({lookup:async x=>{assert.deepEqual(x,input);reads++;return history;},verifyCurrent:async x=>{assert.deepEqual(x,input);checks++;return current;},isCurrent:()=>active});
+ return {input,history,current,recover,revoked:()=>{active=false;},counts:()=>[reads,checks]};
+}
+test('cross-device known operation recovers only a verified current receipt, without a mutation transport',async()=>{
+ const x=readOnlyFixture();assert.equal((await x.recover(x.input)).status,'confirmed-current');
+ assert.deepEqual(x.counts(),[1,1]);
+});
+test('historical receipt after rollback does not mean current membership',async()=>{
+ const x=readOnlyFixture();x.current.ok=false;x.current.reason='room-disabled';
+ const result=await x.recover(x.input);assert.equal(result.status,'historical-committed');assert.equal(result.receipt.registrationRosterRevision,51);
+ assert.equal(result.receipt.playerIds,undefined);
+});
+test('removed player gives superseded, not a new operation or current success',async()=>{
+ const x=readOnlyFixture();x.current.ok=false;x.current.reason='operation-superseded';
+ assert.equal((await x.recover(x.input)).status,'superseded');
+});
+test('invalid history or wrong operation never queries current proof',async()=>{
+ const x=readOnlyFixture();x.history.operationId='another-operation';
+ assert.equal((await x.recover(x.input)).status,'pending');assert.deepEqual(x.counts(),[1,0]);
+});
+test('stale current proof stays historical and never shows current membership',async()=>{
+ const x=readOnlyFixture();x.current.registrationRosterRevision=50;
+ assert.equal((await x.recover(x.input)).status,'historical-committed');
+});
+test('room or account change during lookup prevents stale result and extra reads',async()=>{
+ const x=readOnlyFixture();let resolve,entered;
+ const started=new Promise(r=>entered=r),wait=new Promise(r=>resolve=r);let active=true,checks=0;
+ const recover=createOnsiteReceiptRecovery({lookup:async()=>{entered();await wait;return x.history;},verifyCurrent:async()=>{checks++;return x.current;},isCurrent:()=>active});
+ const p=recover(x.input);await started;active=false;resolve();assert.equal((await p).status,'context-changed');assert.equal(checks,0);
+});
+
+test('single injected transport sends only operation fields, never local actor or role',async()=>{
+ const {createOnsiteTransportAdapter}=require('../modules/management-v2/v1-roster-sync-p0/onsite-operation.cjs');
+ const calls=[];let current=true;
+ const adapter=createOnsiteTransportAdapter({isCurrent:()=>current,transport:Object.fromEntries(['onsiteAdd','onsiteHistory','onsiteCurrent'].map(name=>[name,async payload=>{calls.push([name,payload]);return {ok:true};}]))});
+ const context={uid:'local-user',role:'local-role',code:'BXH-DEMO',roomId:'id',operationId:'test-operation-1',names:['Guest']};
+ await adapter.send(context);await adapter.lookup(context);await adapter.verifyCurrent(context);await adapter.verify(context,{operationId:context.operationId});
+ assert.deepEqual(calls,[['onsiteAdd',{code:'BXH-DEMO',roomId:'id',operationId:'test-operation-1',names:['Guest']}],
+  ...['onsiteHistory','onsiteCurrent','onsiteCurrent'].map(name=>[name,{code:'BXH-DEMO',roomId:'id',operationId:'test-operation-1'}])]);
+ current=false;assert.throws(()=>adapter.send(context),/room-context-changed/);assert.equal(calls.length,4);
+});

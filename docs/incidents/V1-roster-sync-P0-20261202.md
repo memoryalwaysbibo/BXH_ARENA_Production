@@ -68,3 +68,9 @@ INC-03 不納入 V1、不等待其歷史日誌。#942 head d428b6a 的 3-file pa
 ## 12/03 第四輪
 既有 V1 paired guard 再核對公鏡像 JSON 內的 roster owner/scope（含 V2/V3、team、score bucket、ticket 等排除），防相同 revision 但異 owner 的資料提交。原 V1 現場新增及抽籤權限不擴大；仍需正式可信入口，#496 RELEASE-GATE-20261203.md 明列待取得的窄範圍證據，保持草稿及發布阻擋。
 本輪 315/315 隔離驗證（前端 Node 237、Chromium 12、bracket 60、captured Rules 6）；不累計前輪。
+
+## 12/03 P5 收據恢復獨立開發
+新增 offline `createOnsiteReceiptRecovery`，已知 operationId 下只查精確歷史收據及目前 proof，完全沒有 send、姓名 payload、寫入或自動新增。狀態區分 confirmed-current、historical-committed、superseded、pending 與 context-changed；歷史成功不代表現有名單，角色／房間切換停止舊結果。本次仍未接正式 API 或改 UI；跨裝置 operationId 的可信交付與正式授權 transport 尚待 P5-1。六個新增前端案例及跨倉 demo 回歸通過，無正式部署。
+
+## 12/03 P5 授權後隔離接線候選
+新增原 onsite operation / readonly recovery 共用 transport adapter，僅送出原操作欄位、不序列化本機 uid/role；已登入的可信 transport 由外部注入，無正式 endpoint。與 #496 專用 demo-only bindings 實際串接同一 receipt，保留原 operationId、已確認操作不重複新增。未修改抽籤控制器、共用 core/cloud、計分、角色流程或正式權限；正式身份／原業務授權／部署清冊仍待審核。P5 新入口不在正式程式開啟。
