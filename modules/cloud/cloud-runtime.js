@@ -1480,6 +1480,14 @@
       },fail);
     },
 
+    // Separate exact-room PTN pilot; never access the V1 collection.
+    watchPtnLobbyRoster(code,next,fail){
+      if(!cloudEnabled||window.BXH_PTN_LOBBY_ROSTER_PILOT!==true||code!=="PTN-302FA7"||typeof next!=="function")throw Error("ptn-roster-unavailable");
+      return fx.onSnapshot(fx.doc(dbHandle,"ptnLobbyRosters",code),{includeMetadataChanges:true},snap=>{
+        next(snap.exists()&&!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites?snap.data():null);
+      },fail);
+    },
+
     async queryPublicTournaments(){
       // Structured result — never silently collapses a real failure into an
       // empty array. {ok:true, items, rawCount} on success (even if items is
