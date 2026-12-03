@@ -722,3 +722,35 @@ test('PTN pilot is independent, exact room only, supports 192 without enabling w
  h.window.BXH_PTN_LOBBY_ROSTER_PILOT=false;assert.doesNotMatch(h.roster(h.summary(item)),/正在確認報名名單/);
  assert.match(read('index.html'),/window\.BXH_PTN_LOBBY_ROSTER_PILOT=true/);
 });
+
+test('standard PTN R1 verifies source eligibility only on expansion, preserves old rooms and reuses PTN listener',async()=>{
+ const h=harness();h.window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=true;
+ const base=row({code:'PTN-NEW123',eventAuthority:'ticket',createdByRole:'partner_organizer',ticketRoomVersion:1,registrationQueueVersion:2,battleMode:'individual',capacity:64,confirmedCount:2,waitlistEnabled:false,waitlistCapacity:0,waitlistCount:0,publishedAt:123});
+ const old={...base,code:'PTN-OLD123',publishedAt:456};
+ const item=[base,old];h.apply(item,{source:fresh(item)});
+ let requests=[],watches=[];
+ h.window.cloudSync.readArenaHomeR2=async req=>{requests.push(req.code);const data=item.find(x=>x.code===req.code);return {kind:'detail',card:{id:req.code,publishedAt:data.publishedAt,capacity:data.capacity,lobbyPtnRosterEligible:req.code===base.code}};};
+ h.window.cloudSync.watchLobbyRegistrationRoster=()=>{throw Error('V1 collection must not be touched');};
+ h.window.cloudSync.watchPtnLobbyRoster=(code,next,fail)=>{const w={code,next,fail,closed:false};watches.push(w);return()=>{w.closed=true;};};
+ h.rosterWatches();await microtasks();assert.deepEqual(requests,[]);assert.deepEqual(watches,[]);
+ const cards=item.map(x=>({open:true,getAttribute:()=>x.code}));h.document.querySelectorAll=()=>cards.filter(x=>x.open).map(card=>({closest:()=>card}));
+ assert.match(h.roster(h.summary(base)),/data-lobby-registration-roster/);
+ assert.doesNotMatch(h.roster(h.summary(base)),/正在確認報名名單/);
+ h.rosterWatches();await microtasks();h.rosterWatches();assert.deepEqual(requests,[base.code,old.code]);
+ assert.equal(watches.length,1);assert.equal(watches[0].code,base.code);
+ assert.match(h.roster(h.summary(base)),/2 人 · 正取 2／備取 0/);assert.doesNotMatch(h.roster(h.summary(old)),/正在確認報名名單/);
+ watches[0].next({version:1,ready:true,publishedAt:123,confirmed:[{key:'a',name:'Synthetic A'},{key:'b',name:'Synthetic B'}],waitlist:[]});
+ assert.match(h.roster(h.summary(base)),/Synthetic A/);assert.match(h.roster(h.summary(base)),/備取玩家名單（未開放）/);
+ watches[0].next({version:1,ready:true,publishedAt:123,confirmed:[{key:'a',name:'Synthetic A'}],waitlist:[]});
+ assert.match(h.roster(h.summary(base)),/正在確認報名名單/);
+ cards[0].open=false;h.rosterWatches();assert.equal(watches[0].closed,true);
+ h.window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=false;assert.doesNotMatch(h.roster(h.summary(base)),/正在確認報名名單/);
+ assert.match(read('index.html'),/window\.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=false/);
+});
+test('R2 standard uses server bit, with no extra R1 proof request',()=>{
+ const h=harness();h.window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED=true;
+ const raw=row({code:'PTN-NEW123',eventAuthority:'ticket',ticketRoomVersion:1,registrationQueueVersion:2,battleMode:'individual',capacity:160,confirmedCount:0,waitlistEnabled:false,waitlistCapacity:0,waitlistCount:0,publishedAt:123,__r2Summary:true,__r2DetailLoaded:true,lobbyPtnRosterEligible:true});
+ assert.match(h.roster(h.summary(raw)),/0 人 · 正取 0／備取 0/);
+ assert.doesNotMatch(h.roster(h.summary({...raw,lobbyPtnRosterEligible:false})),/正在確認報名名單/);
+ assert.match(h.roster(h.summary({...raw,__r2DetailLoaded:false})),/展開後讀取名單/);
+});
