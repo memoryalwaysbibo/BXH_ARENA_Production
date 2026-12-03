@@ -43,17 +43,21 @@ async function main(){
   await page.locator('#f-date').fill('2099-01-01');
   await page.locator('#f-venue-name').fill('測試場地');
   await page.locator('[data-action="set-ladder-mode"][data-mode="ranked"]').click();
-  const open=page.locator('[data-datetime-target="reg-open-at"]'),close=page.locator('[data-datetime-target="reg-close-at"]');
-  await open.locator('input[type=date]').fill('2099-01-01');await open.locator('.half-hour-hour').selectOption('10');await open.locator('.half-hour-minute').selectOption('00');
-  await close.locator('input[type=date]').fill('2099-01-01');await close.locator('.half-hour-hour').selectOption('23');await close.locator('.half-hour-minute').selectOption('00');
+  const open=page.locator('#reg-open-at'),close=page.locator('#reg-close-at');
+  assert.equal(await open.getAttribute('type'),'datetime-local');
+  assert.equal(await close.getAttribute('type'),'datetime-local');
+  await open.fill('2099-01-01T10:00');await close.fill('2099-01-01T23:00');
+  assert.equal(await open.inputValue(),'2099-01-01T10:00');
+  assert.equal(await close.inputValue(),'2099-01-01T23:00');
   await page.locator('[data-action="set-registration-draft-visibility"][data-value="'+visibility+'"]').click();
   if(visibility==='public'){
-   await page.locator('[data-time-target="f-checkin"] .half-hour-hour').selectOption('13');
-   await page.locator('[data-time-target="f-start"] .half-hour-hour').selectOption('15');
+   await page.locator('#f-checkin').fill('13:00');
+   await page.locator('#f-start').fill('15:00');
   }
   await page.locator('#reg-fee').fill('100');
   // Leave the optional scheduled start blank, then exercise the real preview.
-  await page.locator('[data-action="open-registration-publish-preview"]').first().click();
+  assert.equal(await page.locator('[data-action="open-registration-publish-preview"]').count(),1);
+  await page.locator('[data-action="open-registration-publish-preview"]').click();
   await page.getByText('發布前預覽',{exact:true}).waitFor();
   await page.getByRole('button',{name:'確認發布',exact:true}).click();
   await page.getByRole('dialog',{name:'房間建立中…'}).waitFor();
@@ -77,7 +81,7 @@ async function main(){
   const p=calls.find(x=>x[0]==='create')[1];
   if(version===3){
   assert.equal(p.ladderMode,'ranked');assert.equal(p.bronzeMatch,true);assert.equal(p.registrationVisibility,visibility);
-  assert.equal(p.startAt,visibility==='public'?'15:00':'');assert.equal(p.registrationFee,100);assert(Number.isSafeInteger(p.registrationCloseAt));}
+  assert.equal(p.startAt,visibility==='public'?'15:00':'');assert.equal(p.registrationFee,100);assert(Number.isSafeInteger(p.registrationCloseAt));assert.equal(p.registrationCloseAt-p.registrationOpenAt,13*60*60*1000);}
   assert.equal(calls.filter(x=>x[0]==='cancel').length,outcome==='cancel'?1:0);
   assert.equal(calls.filter(x=>x[0]==='publish').length,version===3&&outcome==='success'?1:0);
   assert.equal(calls.filter(x=>x[0]==='create').length,1);

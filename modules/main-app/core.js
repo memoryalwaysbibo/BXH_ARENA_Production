@@ -13748,10 +13748,20 @@ function renderInlineRegistrationShare(){
 function renderHalfHourDatetimeDraft(id, field, epoch){
   const raw = epochToDatetimeLocal(epoch);
   const hint=!raw?aiCreateRegistrationClockHint(field):null;
+  // Clock-only poster evidence has no date: retain the exact suggested clock
+  // while the host chooses a date explicitly, never invent an opening epoch.
+  if(hint)return `<div class="half-hour-datetime" data-minute-precision="true" data-clock-hint="${esc(hint.time)}" data-datetime-target="${id}">
+    <input class="half-hour-date" type="date" aria-label="日期" value="">
+    <div class="half-hour-clock">
+      <select class="half-hour-hour" aria-label="小時"></select><span class="time-colon">:</span>
+      <select class="half-hour-minute" aria-label="分鐘"></select>
+    </div>
+    <input id="${id}" type="hidden" data-draft-field="${field}" data-draft-type="datetime" value="">
+  </div><p class="hint ai-clock-hint">海報時刻：${esc(hint.time)}${hint.channel?"｜"+esc(hint.channel):""}。請選擇並確認報名日期，才會套用此時間；不是報到時間。</p>`;
   return `<div class="settings-compact-datetime">
-    <input id="${id}" type="datetime-local" aria-label="${field==="registrationOpenAt"?"報名開放日期與時間":"報名截止日期與時間"}" data-draft-field="${field}" data-draft-type="datetime" value="${esc(raw)}">
+    <input id="${id}" type="datetime-local" step="60" aria-label="${field==="registrationOpenAt"?"報名開放日期與時間":"報名截止日期與時間"}" data-draft-field="${field}" data-draft-type="datetime" value="${esc(raw)}">
     <button type="button" class="btn btn-ghost btn-sm" data-action="settings-use-current-time" data-target="${id}">現在</button>
-  </div>${hint?`<p class="hint ai-clock-hint">海報時刻：${esc(hint.time)}${hint.channel?"｜"+esc(hint.channel):""}。請確認報名日期與時間；不是報到時間。</p>`:""}`;
+  </div>`;
 }
 
 function renderRegistrationSettingsPanel(showModeSelector=true){
@@ -14673,7 +14683,7 @@ function renderSettings(){
         <div class="field">
           <label>報到時間</label>
           <div class="settings-compact-datetime">
-            <input type="time" id="f-checkin" data-settings-draft="checkin" aria-label="報到時間" value="${esc(d.checkin)}">
+            <input type="time" step="60" id="f-checkin" data-settings-draft="checkin" aria-label="報到時間" value="${esc(d.checkin)}">
             <button type="button" class="btn btn-ghost btn-sm" data-action="settings-use-current-time" data-target="f-checkin">現在</button>
           </div>
         </div>
@@ -14684,7 +14694,7 @@ function renderSettings(){
         <div class="field">
           <label>開賽時間</label>
           <div class="settings-compact-datetime">
-            <input type="time" id="f-start" data-settings-draft="startTime" aria-label="開賽時間" value="${esc(d.startTime)}">
+            <input type="time" step="60" id="f-start" data-settings-draft="startTime" aria-label="開賽時間" value="${esc(d.startTime)}">
             <button type="button" class="btn btn-ghost btn-sm" data-action="settings-use-current-time" data-target="f-start">現在</button>
           </div>
         </div>
