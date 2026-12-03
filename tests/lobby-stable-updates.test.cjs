@@ -700,3 +700,25 @@ test('guest R2 detail must carry authoritative roster eligibility, without an ex
  assert.doesNotMatch(h.roster(h.summary({...raw,lobbyRegistrationRosterEligible:false})),/正在確認報名名單/);
  assert.match(h.roster(h.summary({...raw,__r2DetailLoaded:false})),/展開後讀取名單/);
 });
+
+test('PTN pilot is independent, exact room only, supports 192 without enabling waitlist',()=>{
+ const h=harness();h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;h.window.BXH_LOBBY_REGISTRATION_ROSTER_STANDARD_ENABLED=true;
+ const item=row({code:'PTN-302FA7',eventAuthority:'ticket',createdByRole:'partner_organizer',ticketRoomVersion:1,registrationQueueVersion:2,battleMode:'individual',capacity:192,confirmedCount:192,waitlistEnabled:false,waitlistCapacity:0,waitlistCount:0,publishedAt:123});
+ assert.doesNotMatch(h.roster(h.summary(item)),/正在確認報名名單/);
+ h.window.BXH_PTN_LOBBY_ROSTER_PILOT=true;
+ assert.match(h.roster(h.summary(item)),/192 人 · 正取 192／備取 0/);
+ for(const patch of [{code:'PTN-ABC123'},{registrationVisibility:'private'},{roomAccessMode:'password'},{registrationQueueVersion:1},{registrationFlowVersion:3},{ticketRoomVersion:0},{createdByRole:'admin'},{waitlistEnabled:true},{capacity:320},{tournamentPhase:'live'}])assert.doesNotMatch(h.roster(h.summary({...item,...patch})),/正在確認報名名單/);
+ assert.match(h.roster(h.summary({...item,registrationVisibility:undefined,createdByRole:undefined,__r2Summary:true,__r2DetailLoaded:true,lobbyPtnRosterEligible:true})),/192 人 · 正取 192／備取 0/);
+ assert.doesNotMatch(h.roster(h.summary({...item,__r2Summary:true,__r2DetailLoaded:true,lobbyPtnRosterEligible:false})),/正在確認報名名單/);
+ h.apply([item],{source:fresh([item])});
+ let watch;h.window.cloudSync.watchLobbyRegistrationRoster=()=>{throw Error('V1 collection must not be touched');};
+ h.window.cloudSync.watchPtnLobbyRoster=(code,next,fail)=>{assert.equal(code,item.code);watch={next,fail,closed:false};return()=>{watch.closed=true;};};
+ h.rosterWatches();assert.equal(watch,undefined);
+ const card={open:true,getAttribute:()=>item.code};h.document.querySelectorAll=()=>[{closest:()=>card}];h.rosterWatches();
+ const data={version:1,ready:true,publishedAt:123,confirmed:Array.from({length:192},(_,i)=>({key:'c'+i,name:'Ptn synthetic '+i})),waitlist:[]};
+ watch.next(data);assert.equal((h.roster(h.summary(item)).match(/class="lobby-roster-player"/g)||[]).length,192);assert.match(h.roster(h.summary(item)),/備取玩家名單（未開放）/);
+ watch.next({...data,confirmed:data.confirmed.slice(0,16)});assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
+ card.open=false;h.rosterWatches();assert(watch.closed);
+ h.window.BXH_PTN_LOBBY_ROSTER_PILOT=false;assert.doesNotMatch(h.roster(h.summary(item)),/正在確認報名名單/);
+ assert.match(read('index.html'),/window\.BXH_PTN_LOBBY_ROSTER_PILOT=true/);
+});
