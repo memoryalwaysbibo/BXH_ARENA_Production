@@ -1,0 +1,55 @@
+name: PTN expansion offline source review
+on:
+  pull_request:
+    paths:
+      - 'operator/PTN_expansion*.py'
+      - 'operator/PTN_expansion_cloudshell_review.sh'
+      - '.github/workflows/ptn-expansion-source-review.yml'
+permissions:
+  contents: read
+jobs:
+  offline-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile operator/PTN_expansion_source_audit.py operator/PTN_expansion_source_diff.py operator/PTN_expansion_threeway_review.py
+      - run: python3 operator/PTN_expansion_threeway_review.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_conflict_resolution.py
+      - run: python3 operator/PTN_expansion_conflict_resolution.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_overlay_plan.py
+      - run: python3 operator/PTN_expansion_overlay_plan.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_package_review.py
+      - run: python3 operator/PTN_expansion_package_review.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_package_static_review.py
+      - run: python3 operator/PTN_expansion_package_static_review.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_family_writer_review.py operator/PTN_expansion_family_writer_repair.py
+      - run: python3 operator/PTN_expansion_family_writer_review.py --self-test
+      - run: python3 operator/PTN_expansion_family_writer_repair.py --self-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 -m py_compile operator/PTN_expansion_package_syntax_review.py
+      - run: python3 operator/PTN_expansion_package_syntax_review.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_isolated_load.py
+      - run: python3 operator/PTN_expansion_isolated_load.py --self-test
+      - run: python3 -m py_compile operator/PTN_expansion_container_smoke.py
+      - run: python3 -m py_compile operator/PTN_expansion_dependency_inventory.py
+      - run: python3 operator/PTN_expansion_dependency_inventory.py --self-test
+      - run: bash -n operator/PTN_expansion_cloudshell_review.sh
+  container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare public synthetic-test image
+        run: |
+          set -euo pipefail
+          docker pull node:22-bookworm-slim
+          IMAGE_ID=$(docker image inspect node:22-bookworm-slim --format '{{.Id}}')
+          docker image inspect "$IMAGE_ID" --format '{{json .RepoDigests}}'
+          echo "PTN_SMOKE_IMAGE_ID=$IMAGE_ID" >> "$GITHUB_ENV"
+      - name: Exercise actual container isolation
+        run: python3 operator/PTN_expansion_container_smoke.py --image-id "$PTN_SMOKE_IMAGE_ID"

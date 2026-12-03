@@ -95,9 +95,9 @@ function harness() {
   vm.runInContext('captureLobbyContext(); myRegistrationsCache=[];', context);
   const api = vm.runInContext(`({
     apply: applyPublicTournamentItems, signature: publicTournamentListSignature, summary: lobbySummary,
-    actions: lobbyRegistrationButtons, capture: captureLobbyContext, current: lobbyContextIsCurrent,
+    actions: lobbyRegistrationButtons, roster: lobbyPlayerRosterHtml, capture: captureLobbyContext, current: lobbyContextIsCurrent,
     request: requestLobbyRender, reconcile: reconcileLobbyContext, refresh: reconcilePublicTournamentsNow,
-    subscribe: startPublicTournamentsRealtime, stop: stopPublicTournamentsRealtime,
+    subscribe: startPublicTournamentsRealtime, stop: stopPublicTournamentsRealtime, rosterWatches: reconcileLobbyRosterWatches,
     handle: handleAction, remember: rememberLobbyTemplate, patchChildren: patchLobbyChildren,
     invalidateRegistrations: invalidateMyRegistrationsCache,
     tick: tickRegistrationCountdowns, visible: isTournamentLobbyVisible,
@@ -603,4 +603,68 @@ test('shipped lobby hover fix only disables the card filter and has a fresh styl
   assert.match(css, /\[data-lobby-root\]\s+\.lobby-compact-card:hover\s*\{\s*filter\s*:\s*none\s*!important\s*;?\s*\}/);
   const index = read('index.html');
   assert.match(index, /href="modules\/main-css\/lobby-community\.css\?[^"\n]*lobby-hover=20261011-1[^"\n]*"/);
+});
+
+test('pilot disabled or unlisted rooms retain legacy roster and ignore embedded projections', () => {
+  const h=harness();
+  const players=Array.from({length:16},(_,i)=>({id:'p'+i,name:'Old '+i}));
+  const item=row({code:'BXH-648T5M',capacity:24,confirmedCount:24,waitlistCapacity:8,waitlistCount:8,parsedData:{players}});
+  assert.match(h.roster(h.summary(item)),/lobby-roster-count">16 人/);
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=['BXH-OTHER1'];
+  const unexpected={...item,lobbyRegistrationRoster:{version:1,confirmed:[{key:'x',name:'Unexpected'}],waitlist:[]}};
+  assert.match(h.roster(h.summary(unexpected)),/lobby-roster-count">16 人/);
+  assert.doesNotMatch(h.roster(h.summary(unexpected)),/Unexpected|名單確認中/);
+});
+
+test('pilot registration summary does not affect unsupported team, community, selection or live rooms', () => {
+  const h=harness(), players=[{id:'p1',name:'A'},{id:'p2',name:'B'}];
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;
+  h.window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=['BXH-648T5M'];
+  const item=row({code:'BXH-648T5M',confirmedCount:4,waitlistCount:2,parsedData:{players}});
+  assert.match(h.roster(h.summary(item)),/6 人 · 正取 4／備取 2/);
+  assert.match(h.roster(h.summary({...item,waitlistEnabled:false})),/4 人 · 正取 4／備取 0/);
+  for(const overrides of [{battleMode:'team'},{eventAuthority:'community'},{registrationSelection:{}},{tournamentPhase:'live',parsedData:{players,startedAt:1}}]){
+    const html=h.roster(h.summary({...item,...overrides}));
+    assert.match(html,/lobby-roster-count">2 人</);
+    assert.doesNotMatch(html,/正在確認報名名單/);
+  }
+});
+
+test('independent roster listener reads only expanded room and ignores late or mismatched data',()=>{
+  const h=harness();h.window.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true;h.window.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=["BXH-648T5M"];
+  const item=row({code:'BXH-648T5M',capacity:24,confirmedCount:24,waitlistCapacity:8,waitlistCount:8,publishedAt:123});
+  h.apply([item],{source:fresh([item])});
+  const watches=[];h.window.cloudSync.watchLobbyRegistrationRoster=(code,next,fail)=>{
+    const w={code,next,fail,closed:false};watches.push(w);return()=>{w.closed=true;};
+  };
+  h.rosterWatches();assert.equal(watches.length,0);
+  const card={open:true,getAttribute:()=>item.code};
+  h.document.querySelectorAll=()=>[{closest:()=>card}];
+  h.rosterWatches();h.rosterWatches();assert.equal(watches.length,1);
+  assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
+  const confirmed=Array.from({length:24},(_,i)=>({key:'c'+i,name:'Confirmed '+i}));
+  const waitlist=Array.from({length:8},(_,i)=>({key:'w'+i,name:'Wait '+i}));
+  const data={version:1,ready:true,publishedAt:123,confirmed,waitlist};
+  confirmed[1].name=confirmed[0].name;
+  watches[0].next(data);
+  assert.equal((h.roster(h.summary(item)).match(/class="lobby-roster-player"/g)||[]).length,32);
+  assert.equal((h.roster(h.summary(item)).match(/Confirmed 0</g)||[]).length,2);
+  const duplicate=clone(data);duplicate.waitlist[0].key=confirmed[0].key;
+  watches[0].next(duplicate);assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
+  const changed=clone(data);changed.waitlist[0].name='New wait name';
+  watches[0].next(changed);assert.match(h.roster(h.summary(item)),/New wait name/);
+  watches[0].next({...data,waitlist:waitlist.slice(0,7)});assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
+  watches[0].next({...data,publishedAt:122});assert.match(h.roster(h.summary(item)),/正在確認報名名單/);
+  card.open=false;h.rosterWatches();assert(watches[0].closed);
+  watches[0].next(data);assert.doesNotMatch(h.roster(h.summary(item)),/Confirmed 0/);
+  card.open=true;h.rosterWatches();assert.equal(watches.length,2);
+  h.context.playerActiveTab='registered';h.reconcile();assert(watches[1].closed);
+});
+
+test('published pilot config lists exactly BXH-648T5M',()=>{
+  const source=read('index.html');
+  const match=source.match(/window\.BXH_LOBBY_REGISTRATION_ROSTER_ROOM_CODES=Object\.freeze\(\[([^\]]*)\]\)/);
+  assert(match);assert.equal(match[1],"'BXH-648T5M'");
+  assert.match(source,/window\.BXH_LOBBY_REGISTRATION_ROSTER_ENABLED=true/);
 });
