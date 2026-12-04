@@ -45,13 +45,15 @@ test('conditional V3, team, archived and PTN template visibility remain intact',
   assert.doesNotMatch(c.renderSettings(),/data-settings-(?:section|jump)="template"/);
   assert.doesNotMatch(c.renderSettings(),/data-action="new-tournament-blank"/);
 });
-test('version cards preserve V1 default, V2 disabled and V3 highest-admin-only direct action',()=>{
+test('version cards preserve V1 default, V2 disabled and V3 authorized official creator direct action',()=>{
   const c=setup();
   const admin=c.renderNewTournamentRegistrationVersion();
   assert.match(admin,/aria-pressed="true"><strong>V1/);
   assert.match(admin,/disabled aria-pressed="false"><strong>V2/);
   assert.match(admin,/data-action="v3-create-open"\s+aria-pressed="false"><strong>V3/);
   c.isSuperAdmin=()=>false;
+  assert.doesNotMatch(c.renderNewTournamentRegistrationVersion(),/data-action="v3-create-open" disabled/);
+  c.canCreateOfficialTournament=()=>false;
   assert.match(c.renderNewTournamentRegistrationVersion(),/data-action="v3-create-open" disabled aria-pressed="false"><strong>V3/);
 });
 
