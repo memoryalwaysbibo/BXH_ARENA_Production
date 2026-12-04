@@ -14753,6 +14753,9 @@ function renderSettings(){
     </details>
   </div></details>
 
+  <details class="settings-compact-help settings-extra-tools">
+    <summary>其他工具</summary>
+    <div class="settings-accordion-body">
   <details class="settings-compact-help settings-share-tools">
     <summary>賽事分享中心（進階）</summary>
     <div class="settings-accordion-body">
@@ -14770,6 +14773,8 @@ function renderSettings(){
       </div>
       <input type="file" id="import-file-input" accept="application/json" style="display:none;">
     </div></div>
+  </details>
+    </div>
   </details>
   ${settingsCloudFeedbackHtml()}
   <div class="settings-save-bar">
