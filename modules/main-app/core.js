@@ -14495,7 +14495,14 @@ function renderPeopleManagement(){
     ["tools","新增／同步",null],
     ["bracket","賽事編排",null]
   ];
-  const subnav='<div class="people-subnav">'+navItems.map(x=>'<button class="btn '+(peopleRosterSection===x[0]?'btn-primary':'btn-ghost')+'" data-action="people-section" data-section="'+x[0]+'"><strong>'+x[1]+'</strong>'+(x[0]==="waitlist"&&rosterUnresolved?'<span>'+rosterPendingLabel+'</span>':x[2]!=null?'<span>'+x[2]+' 人</span>':'')+'</button>').join('')+'</div>';
+  // Hide only the redundant entry for initialized standard official rooms.
+  // Legacy/manual, partner, specialty and test rooms keep their original controls.
+  const hideStaffTools=state.meta?.eventAuthority==="official"&&state.meta?.refereeSeatsV1?.version===1&&
+    state.meta?.battleMode!=="team"&&state.meta?.playMode!=="enchantment"&&state.testMode!==true&&
+    state.createdByRole!=="partner_organizer"&&!state.partnerOrganizationCode&&!state.partnerContractOrderCode&&
+    !(typeof isPartnerOrganizerMode==="function"&&isPartnerOrganizerMode());
+  if(!hideStaffTools)navItems.push(["staff","工作人員與裁判設定",null]);
+  const subnav='<div class="people-subnav'+(!hideStaffTools?' has-staff-tools':'')+'">'+navItems.map((x,i)=>'<button class="btn '+(i<4?'people-nav-count ':'people-nav-tool ')+(peopleRosterSection===x[0]?'btn-primary':'btn-ghost')+'" data-action="people-section" data-section="'+x[0]+'"><strong>'+x[1]+'</strong>'+(x[0]==="waitlist"&&rosterUnresolved?'<span>'+rosterPendingLabel+'</span>':x[2]!=null?'<span>'+x[2]+' 人</span>':'')+'</button>').join('')+'</div>';
 
   const sourceBadge=p=>p.source==="online"
     ?'<span class="badge badge-neon">線上報名</span>'
@@ -14514,22 +14521,26 @@ function renderPeopleManagement(){
       <td class="people-col-actions">${confirmedMoreMenu(p)}</td>
     </tr>`;
 
+  const rosterTools=window.BXHRosterView?.controls({contextKey:(firebaseUser?.uid||"")+":"+(state.cloudCode||state.id||"local"),section:peopleRosterSection,enabled:peopleRosterSection!=="waitlist"||!peopleOnsiteWaitlistManaged()})||"";
   const confirmedPanel=`
-    <div class="panel">
-      <div class="people-section-summary"><div><div class="panel-title">正取選手（${confirmed.length}${capacity?" / "+capacity:""}）</div><p class="hint">點擊報到狀態即可切換；取消報到會再次詢問確認。移至備取後會保留既有報到狀態。</p></div></div>
+    <div class="panel people-roster-card">
+      <div class="people-section-summary"><div><div class="panel-title">正取選手（${confirmed.length}${capacity?" / "+capacity:""}）</div></div></div><details class="people-inline-help"><summary>名單操作說明</summary><p class="hint">點擊報到狀態即可切換；取消報到會再次詢問確認。移至備取後會保留既有報到狀態。</p></details>
       ${selectionManaged?'<div class="banner warn"><span>本場使用抽籤名額模式；正備取異動請由「參賽名額抽籤」處理，避免破壞抽籤結果。</span></div>':''}
+      ${rosterTools}
       ${confirmed.length===0?'<div class="empty-state">目前沒有正取選手</div>':`<div class="table-scroll people-roster-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>來源</th>${needsCheckin?'<th>報到</th>':''}<th>操作</th></tr></thead><tbody>${confirmed.map(confirmedRow).join('')}</tbody></table></div>`}
     </div>`;
 
   const pendingPanel=`
-    <div class="panel" style="border-color:rgba(255,180,0,.35);">
+    <div class="panel people-roster-card" style="border-color:rgba(255,180,0,.35);">
       <div class="panel-title">待報到（${pending.length}）</div>
-      <p class="hint">只列出正取但尚未完成現場報到的選手；點灰色「未報到」即可完成報到。</p>
+      <details class="people-inline-help"><summary>名單操作說明</summary><p class="hint">只列出正取但尚未完成現場報到的選手；點灰色「未報到」即可完成報到。</p></details>
+      ${rosterTools}
       ${!needsCheckin?'<div class="empty-state">本場設定為免報到</div>':pending.length===0?'<div class="empty-state">目前沒有待報到選手</div>':`<div class="table-scroll people-roster-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>來源</th><th>報到</th><th>操作</th></tr></thead><tbody>${pending.map((p,i)=>`<tr><td class="people-col-index">${String(i+1).padStart(2,"0")}</td><td class="rank-name people-col-name">${esc(participantDisplayName(p))}</td><td class="people-col-source">${sourceBadge(p)}</td><td class="people-col-checkin">${checkinToggle(p)}</td><td class="people-col-actions">${confirmedMoreMenu(p)}</td></tr>`).join('')}</tbody></table></div>`}
     </div>`;
 
-  const checkedPanel=peopleRosterSection==="checked"?`<div class="panel"><div class="people-section-summary"><div><div class="panel-title">${needsCheckin?'已報到':'有效參賽'}（${checked.length}）</div><p class="hint">${needsCheckin?'正取 '+confirmed.length+' 人＝已報到 '+checked.length+' 人＋待報到 '+pending.length+' 人':'本場免報到，沿用既有參賽資格規則。'}${state.bracketSize&&!state.startedAt?(bracketRosterIsCurrent()?'｜對戰表參賽名單吻合':'｜對戰表待更新，請重新核對'):' '}</p></div></div>
-    ${canManageRegistrationRoster()&&window.BXHRosterView?.downloadAttendance?'<div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="attendance-export" data-kind="csv">匯出 CSV</button><button class="btn btn-ghost btn-sm" data-action="attendance-export" data-kind="xlsx">匯出 Excel</button></div>':''}
+  const checkedPanel=peopleRosterSection==="checked"?`<div class="panel people-roster-card"><div class="people-section-summary"><div><div class="panel-title">${needsCheckin?'已報到':'有效參賽'}（${checked.length}）</div><p class="hint">${needsCheckin?'正取 '+confirmed.length+' 人＝已報到 '+checked.length+' 人＋待報到 '+pending.length+' 人':'本場免報到，沿用既有參賽資格規則。'}${state.bracketSize&&!state.startedAt?(bracketRosterIsCurrent()?'｜對戰表參賽名單吻合':'｜對戰表待更新，請重新核對'):' '}</p></div>
+    ${canManageRegistrationRoster()&&window.BXHRosterView?.downloadAttendance?'<div class="btn-row people-export-actions"><button class="btn btn-ghost btn-sm" data-action="attendance-export" data-kind="csv">匯出 CSV</button><button class="btn btn-ghost btn-sm" data-action="attendance-export" data-kind="xlsx">匯出 Excel</button></div>':''}</div>
+    ${rosterTools}
     ${!checked.length?'<div class="empty-state">目前沒有符合條件的選手</div>':`<div class="table-scroll people-roster-scroll"><table class="rank-table people-roster-table"><thead><tr><th>序</th><th>姓名</th><th>編號</th><th>遊戲ID</th><th>狀態</th><th>操作</th></tr></thead><tbody>${checked.map(p=>`<tr data-roster-name="${esc(participantDisplayName(p))}" data-roster-search="${esc([participantDisplayName(p),p.playerNo,p.gameId,p.id].filter(Boolean).join(' '))}"><td class="people-col-index">${confirmed.indexOf(p)+1}</td><td class="rank-name people-col-name"><span class="people-attendance-name">${esc(participantDisplayName(p))}</span>${p.playerNo||p.gameId?`<span class="people-attendance-mobile-meta">${esc([p.playerNo?"編號 "+p.playerNo:"",p.gameId?"ID "+p.gameId:""].filter(Boolean).join(" ｜ "))}</span>`:""}</td><td class="people-attendance-desktop-meta">${esc(p.playerNo||'未記錄')}</td><td class="people-attendance-desktop-meta">${esc(p.gameId||'未記錄')}</td><td class="people-col-checkin">${needsCheckin?checkinToggle(p):'免報到'}</td><td class="people-col-actions">${confirmedMoreMenu(p)}</td></tr>`).join('')}</tbody></table></div>`}</div>`:"";
 
   const waitOnlineRows=onlineWait.map((r,i)=>{
@@ -14547,13 +14558,14 @@ function renderPeopleManagement(){
   const onsiteWaitlistPanel=peopleOnsiteWaitlistAvailable()
     ?window.BXHOnsiteWaitlistIntegration?.placeholder({code:state.cloudCode,actorId:firebaseUser?.uid})||"":"";
   const waitlistPanel=(typeof adminOnsiteRecoveryPanelHtml==='function'?adminOnsiteRecoveryPanelHtml():'')+onsiteWaitlistPanel+(peopleOnsiteWaitlistManaged()?"":`
-    <div class="panel">
+    <div class="panel people-roster-card">
       <div class="people-capacity-banner"><div><div class="panel-title">備取區（${rosterUnresolved?rosterPendingLabel:waitCount}）</div><p class="hint">升正取時若正取已滿，系統會詢問是否固定加開 8 個名額；可不限次數加開。</p></div>${capacity?'<span class="badge badge-metal">正取上限 '+capacity+'</span>':''}</div>
       <div class="btn-row" style="margin:12px 0;">
         <button class="btn ${state.meta.registrationAutoFillEnabled===true?'btn-primary':'btn-ghost'}" role="switch" aria-checked="${state.meta.registrationAutoFillEnabled===true}" data-action="people-toggle-auto-fill" ${!state.cloudCode||locked||selectionManaged||state.meta.battleMode==='team'||peopleRosterBusy?'disabled':''}>自動補位：${state.meta.registrationAutoFillEnabled===true?'開啟':'關閉'}</button>
         <span class="hint">${selectionManaged||state.meta.battleMode==='team'?'此開關適用一般個人賽；本場依專用名額規則處理。':(state.meta.registrationAutoFillEnabled===true?'正取退出時，依備取順序自動遞補；不會增加名額。':'目前關閉：正取退出後不會自動遞補，建議開啟以保障備取順位。')}</span>
       </div>
       ${selectionManaged?'<div class="banner warn"><span>本場為抽籤名額模式，請由「參賽名額抽籤」異動正備取。</span></div>':''}
+      ${rosterTools}
       ${rosterUnresolved||adminRegistrationsLoading?'<div class="empty-state">線上備取名單尚未讀取完成，請以同步完成後的人數為準。</div>':waitCount===0?'<div class="empty-state">目前沒有備取選手</div>':`<div class="table-scroll people-roster-scroll"><table class="rank-table people-roster-table"><thead><tr><th>順位</th><th>姓名</th><th>來源</th><th>升正取</th><th>更多</th></tr></thead><tbody>${waitOnlineRows+waitLocalRows}</tbody></table></div>`}
     </div>`);
 
@@ -14564,11 +14576,11 @@ function renderPeopleManagement(){
     ?`<div class="banner warn" role="status" aria-live="polite">${testRosterSave.roomCode?'雲端儲存中…':'本機儲存中…'}｜測試名單 ${testRosterSave.count} 人，請稍候。</div>`
     :testRosterSave.status==='failed'?`<div class="banner warn" role="alert">測試名單儲存未確認（${esc(testRosterSave.error)}）。請重新整理或再次建立測試名單。</div>`
     :`<p class="hint" role="status">${testRosterSave.roomCode?'雲端儲存完成':'本機儲存完成'}：測試名單 ${testRosterSave.count} 人。</p>`;
-  const toolsPanel=`
-    ${online||isCommunityQuickRegistration(state)?`<div class="panel"><div class="panel-title">線上名單同步</div><p class="hint">線上報名會自動更新正取與備取名單，並保留已完成的報到狀態；下方按鈕可手動重試。</p><div class="btn-row"><button class="btn btn-primary" data-action="load-online-roster" aria-busy="${peopleRosterBusy?'true':'false'}" ${!state.cloudCode||state.startedAt||peopleRosterBusy?'disabled':''}>${peopleRosterBusy?'名單處理中…':'同步最新正取名單'}</button><button class="btn btn-ghost" data-action="load-admin-registrations" ${!state.cloudCode?'disabled':''}>同步正備取資料</button></div>${peopleRosterSyncStatusHtml()}</div>`:''}
-    ${needsCheckin?`<div class="panel"><div class="panel-title">報到管理</div><div class="btn-row"><button class="btn btn-danger" data-action="close-checkin-early" ${checkinClosed||state.startedAt?'disabled':''}>提前結束報到</button></div><p class="hint">提前結束後，未報到正取不會進入對戰表。</p>${checkinClosed?`<div class="banner warn"><span>報到已於 ${state.meta.checkinClosedAt?esc(new Date(state.meta.checkinClosedAt).toLocaleString()):'稍早'} 提前結束。</span></div>`:''}</div>`:''}
+  const toolsPanel=`<div class="people-tools-panels">
+    ${online||isCommunityQuickRegistration(state)?`<div class="panel"><div class="panel-title">線上名單同步</div><p class="hint">線上報名會自動更新正取與備取名單，並保留已完成的報到狀態；下方按鈕可手動重試。</p><div class="btn-row people-sync-actions"><button class="btn btn-primary" data-action="load-online-roster" aria-busy="${peopleRosterBusy?'true':'false'}" ${!state.cloudCode||state.startedAt||peopleRosterBusy?'disabled':''}>${peopleRosterBusy?'名單處理中…':'同步最新正取名單'}</button><button class="btn btn-ghost" data-action="load-admin-registrations" ${!state.cloudCode?'disabled':''}>同步正備取資料</button></div>${peopleRosterSyncStatusHtml()}</div>`:''}
     <div class="panel"><div class="panel-title">現場新增選手</div><div class="field"><label>每行一位</label><textarea id="quick-add-textarea" placeholder="黑爸&#10;小宇"></textarea><div class="hint">${needsCheckin?'新增後先列為正取／未報到，玩家到場繳費後再按「報到」。':'本場免報到，新增後直接列入正取。'}此處新增為不連結帳號的現場訪客，不計入獵人榜與天梯賽事積分。已線上報名的玩家請從備取升正取，先核對雲端名單。</div></div><div class="btn-row"><button class="btn btn-primary" data-action="quick-add-players" ${state.startedAt?'disabled':''}>${needsCheckin?'新增至正取待報到':'新增至正取'}</button></div></div>
-    <div class="panel"><div class="panel-title">測試名單</div><div class="hint" style="margin-bottom:10px;">建立指定人數的測試選手；會取代目前正取名單。</div><div class="btn-row"><button class="btn btn-ghost" data-action="random-test-roster" data-count="8" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 8 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="16" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 16 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="32" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 32 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="64" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 64 位</button></div>${testRosterStatusHtml}</div>`;
+    ${needsCheckin?`<div class="panel"><div class="panel-title">報到管理</div><div class="btn-row"><button class="btn btn-danger" data-action="close-checkin-early" ${checkinClosed||state.startedAt?'disabled':''}>提前結束報到</button></div><p class="hint">提前結束後，未報到正取不會進入對戰表。</p>${checkinClosed?`<div class="banner warn"><span>報到已於 ${state.meta.checkinClosedAt?esc(new Date(state.meta.checkinClosedAt).toLocaleString()):'稍早'} 提前結束。</span></div>`:''}</div>`:''}
+    <div class="panel"><details class="people-test-roster"><summary class="panel-title">測試名單</summary><div class="hint" style="margin-bottom:10px;">建立指定人數的測試選手；會取代目前正取名單。</div><div class="btn-row"><button class="btn btn-ghost" data-action="random-test-roster" data-count="8" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 8 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="16" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 16 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="32" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 32 位</button><button class="btn btn-ghost" data-action="random-test-roster" data-count="64" ${testRosterSaving||state.startedAt||state.bracketSize?'disabled':''}>隨機 64 位</button></div></details>${testRosterStatusHtml}</div></div>`;
 
   const staffPanel=`<details class="settings-accordion" open><summary><span>工作人員分派</span><span class="hint">賽事人力</span></summary><div class="settings-accordion-body">${renderStaffAssignmentPanel()}</div></details>${renderRefereeStationAssignmentPanel()}`;
 
@@ -14578,7 +14590,7 @@ function renderPeopleManagement(){
     !!state.startedAt || !!state.bracketSize || bracketCommitBlocked() ||
     (typeof adminRosterBusyOrPending==="function" && adminRosterBusyOrPending()),firebaseUser?.uid)||"" : "";
   const bracketPanel=`
-    ${testRosterStatusHtml}${bracketCommitStatusHtml()}<div class="panel"><div class="panel-title">對戰表</div><div class="grid grid-3" style="margin-bottom:14px;"><div class="stat-box"><div class="label">對戰形式</div><div class="value small">${esc(BATTLE_MODE_LABELS[state.meta.battleMode]||"個人戰")}${state.meta.battleMode==="team"?" "+Math.max(3,Number(state.meta.teamSize)||3)+"V"+Math.max(3,Number(state.meta.teamSize)||3):""}</div></div><div class="stat-box"><div class="label">賽事制度</div><div class="value small">${esc(FORMAT_LABELS[state.meta.formatType]||"單淘汰賽")}</div></div><div class="stat-box"><div class="label">對戰表</div><div class="value small">${state.bracketSize?"已產生":"尚未產生"}</div></div></div><div class="btn-row">${bracketDrawButtonHtml()}${groupStageDraw}${state.bracketSize&&!state.startedAt?'<button class="btn btn-danger" data-action="reset-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>重設對戰表</button>':''}${state.bracketSize&&!state.startedAt?'<button class="btn btn-primary" data-action="start-tournament" '+(bracketCommitBlocked()?'disabled':'')+'>賽事開始</button>':''}${state.startedAt?'<span class="badge badge-neon">'+(tournamentStatus()==="settling"?"🟠 結算中":tournamentStatus()==="done"?"⚪ 已結束":tournamentStatus()==="cancelled"?"🔴 已取消":"🟡 比賽中")+'</span>':''}</div></div>
+    ${testRosterStatusHtml}${bracketCommitStatusHtml()}<div class="panel people-bracket-card"><div class="panel-title">對戰表</div><div class="grid grid-3 people-bracket-facts"><div class="stat-box"><div class="label">對戰形式</div><div class="value small">${esc(BATTLE_MODE_LABELS[state.meta.battleMode]||"個人戰")}${state.meta.battleMode==="team"?" "+Math.max(3,Number(state.meta.teamSize)||3)+"V"+Math.max(3,Number(state.meta.teamSize)||3):""}</div></div><div class="stat-box"><div class="label">賽事制度</div><div class="value small">${esc(FORMAT_LABELS[state.meta.formatType]||"單淘汰賽")}</div></div><div class="stat-box"><div class="label">對戰表</div><div class="value small">${state.bracketSize?"已產生":"尚未產生"}</div></div></div><div class="btn-row people-bracket-actions">${bracketDrawButtonHtml()}${groupStageDraw}${state.bracketSize&&!state.startedAt?'<button class="btn btn-danger" data-action="reset-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>重設對戰表</button>':''}${state.bracketSize&&!state.startedAt?'<button class="btn btn-primary" data-action="start-tournament" '+(bracketCommitBlocked()?'disabled':'')+'>賽事開始</button>':''}${state.startedAt?'<span class="badge badge-neon">'+(tournamentStatus()==="settling"?"🟠 結算中":tournamentStatus()==="done"?"⚪ 已結束":tournamentStatus()==="cancelled"?"🔴 已取消":"🟡 比賽中")+'</span>':''}</div></div>
     ${groupStagePanel}
     ${groupStageUi?.rehearsalProbe(state)||""}
     ${renderEntrySelection()}`;
@@ -14587,10 +14599,8 @@ function renderPeopleManagement(){
   const syncError=adminRegistrationsError?`<div class="banner warn" role="alert"><span>線上名單尚未同步：${esc(adminRegistrationsError)}</span><button class="btn btn-ghost btn-sm" data-action="${state.startedAt?"load-admin-registrations":"load-online-roster"}" ${peopleRosterBusy?"disabled":""}>重新同步名單</button></div>`:"";
   const pendingOnsite=window.BXHOnsiteWaitlistIntegration?.pendingCommand(state.cloudCode,firebaseUser?.uid);
   const pendingBanner=pendingOnsite?'<div class="banner warn" role="alert"><span>有一筆報到操作尚未確認。</span><button class="btn btn-primary" data-action="onsite-checkin-retry" '+(peopleRosterBusy?'disabled':'')+'>確認同一筆報到操作</button></div>':'';
-  const rosterTools=window.BXHRosterView?.controls({contextKey:(firebaseUser?.uid||"")+":"+(state.cloudCode||state.id||"local"),section:peopleRosterSection,enabled:peopleRosterSection!=="waitlist"||!peopleOnsiteWaitlistManaged()})||"";
-  const waitlistShortcut=peopleOnsiteWaitlistAvailable()&&peopleRosterSection!=="waitlist"
-    ?'<div class="panel"><div class="people-section-summary"><div><div class="panel-title">備取／現場抽籤</div><p class="hint">備取名單、抽選名額與加開名額，統一從這裡操作。</p></div><button class="btn btn-primary" data-action="people-section" data-section="waitlist">'+(state.onsiteWaitlistFinalized===true?'查看抽籤紀錄':'前往備取／抽籤')+'</button></div></div>':"";
-  return (peopleRosterSection==="bracket"?"":bracketCommitStatusHtml(true))+syncError+pendingBanner+(typeof adminRosterPendingHtml==='function'?adminRosterPendingHtml():'')+adminCheckinPendingHtml()+subnav+'<div class="btn-row" style="margin-bottom:10px"><button class="btn btn-ghost btn-sm" data-action="people-section" data-section="staff">工作人員與裁判設定</button></div>'+waitlistShortcut+(state.cloudCode&&needsCheckin&&canManageRegistrationRoster()?window.BXHQrCheckin?.button()||"":"")+'<div id="people-roster-view">'+rosterTools+(panels[peopleRosterSection]||confirmedPanel)+'</div>';
+  const qrButton=state.cloudCode&&needsCheckin&&canManageRegistrationRoster()?window.BXHQrCheckin?.button()||"":"";
+  return '<section class="people-management-page">'+(peopleRosterSection==="bracket"?"":bracketCommitStatusHtml(true))+syncError+pendingBanner+(typeof adminRosterPendingHtml==='function'?adminRosterPendingHtml():'')+adminCheckinPendingHtml()+'<div class="people-page-heading"><h2>人員管理</h2>'+qrButton+'</div>'+subnav+'<div id="people-roster-view">'+(panels[peopleRosterSection]||confirmedPanel)+'</div></section>';
 }
 
 // Presentation only: disclosures retain their open state across render() for
@@ -17844,7 +17854,7 @@ function renderStaffRegistrationRoster(){
   ];
   const requestedSection=typeof peopleRosterSection==='string'?peopleRosterSection:'confirmed';
   const section=navItems.some(item=>item[0]===requestedSection&&item[0]!=='bracket')?requestedSection:'confirmed';
-  const subnav='<div class="people-subnav">'+navItems.map(([id,label,count])=>'<button class="btn '+(section===id?'btn-primary':'btn-ghost')+'" data-action="people-section" data-section="'+id+'" '+(id==='bracket'?'disabled aria-disabled="true" title="此身分無法操作賽事編排"':'')+'><strong>'+label+'</strong>'+(count!=null?'<span>'+count+' 人</span>':'')+'</button>').join('')+'</div>';
+  const subnav='<div class="people-subnav">'+navItems.map(([id,label,count],i)=>'<button class="btn '+(i<4?'people-nav-count ':'people-nav-tool ')+(section===id?'btn-primary':'btn-ghost')+'" data-action="people-section" data-section="'+id+'" '+(id==='bracket'?'disabled aria-disabled="true" title="此身分無法操作賽事編排"':'')+'><strong>'+label+'</strong>'+(count!=null?'<span>'+count+' 人</span>':'')+'</button>').join('')+'</div>';
   const viewRows=rows?.filter(row=>section==='confirmed'?row.status==='confirmed':section==='pending'?pending.includes(row):section==='checked'?checked.includes(row):section==='waitlist'?row.status==='waitlist':false);
   const controls=section==='tools'?'':(window.BXHRosterView?.controls({contextKey:registrationRosterContextKey(),section})||'');
   const checkinLabel=row=>{
@@ -17860,12 +17870,13 @@ function renderStaffRegistrationRoster(){
     if(!registrationId&&!playerId)return '—';
     return `<button class="btn btn-primary btn-sm" data-action="staff-roster-promote" ${registrationId?`data-registration-id="${esc(registrationId)}"`:`data-player-id="${esc(playerId)}"`} ${staffPromotionBusy||peopleRosterBusy||staffCheckinBusy?'disabled':''}>升正取</button>`;
   };
-  return `${subnav}<div id="people-roster-view">${controls}<div class="panel"><div class="panel-title">${navItems.find(item=>item[0]===section)[1]}</div>
+  return `<section class="people-management-page"><div class="people-page-heading"><h2>人員管理</h2></div>${subnav}<div id="people-roster-view"><div class="panel people-roster-card"><div class="panel-title">${navItems.find(item=>item[0]===section)[1]}</div>
     <p class="hint">${staffRosterCache?.promotionEnabled===true?'升正取會即時核對名額；名額已滿時請由房主調整。':staffRosterCache?.checkinEnabled===true?'可為正取選手報到或取消報到；請依實際到場選手逐位操作。':'工作人員可同步查看正取、備取與報到狀態。'}</p>
     <button class="btn btn-primary" data-action="load-staff-registration-roster" ${peopleRosterBusy||staffCheckinBusy||staffPromotionBusy?'disabled':''}>${peopleRosterBusy?'同步中…':'重新同步名單'}</button>
     ${adminRegistrationsError?`<div class="banner warn" role="alert">${esc(adminRegistrationsError)}</div>`:''}
+    ${controls}
     ${section==='tools'?'<p class="hint">此身分可重新同步名單；其他操作依既有授權。</p>':rows?`<p>正取 ${confirmed} 人 ／ 備取 ${waitlist} 人</p><div class="table-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>名單</th><th>報到</th>${staffRosterCache?.promotionEnabled===true?'<th>遞補</th>':''}</tr></thead><tbody>${viewRows.map((row,index)=>`<tr><td>${index+1}</td><td class="people-col-name">${esc(row.name)}</td><td>${status[row.status]||'—'}</td><td>${checkinLabel(row)}</td>${staffRosterCache?.promotionEnabled===true?`<td>${promotionLabel(row)}</td>`:''}</tr>`).join('')}</tbody></table></div>`:`<div class="empty-state">${adminRegistrationsError?'尚未取得最新名單':'正在讀取玩家名單…'}</div>`}
-    </div></div>`;
+    </div></div></section>`;
 }
 function canManageRegistrationRoster(){
   if(!firebaseUser || userProfile?.active===false) return false;
