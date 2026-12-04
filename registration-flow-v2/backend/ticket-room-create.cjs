@@ -14,7 +14,7 @@ const {registrationQueueOwnsRoom}=require('./legacy-writer.cjs');
 const {advance:advanceQrCheckinFence}=require('../../qr-checkin/backend/qr-checkin-fence.cjs');
 
 const fields=new Set(['action','code','ticketId','operationId','name','location','stations',
- 'registrationOpenAt','registrationCloseAt','startAt','registrationFlowVersion']);
+ 'registrationOpenAt','registrationCloseAt','startAt','registrationFlowVersion','waitlistCapacity']);
 const roomIdPattern=/^[A-Za-z0-9_-]{8,100}$/;
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const ptnReleasePath='systemSettings/commerceTicketPtnPilotV1';
@@ -30,13 +30,15 @@ function requestData(input){
  const {code,ticketId,operationId,stations,registrationOpenAt,registrationCloseAt,startAt}=input;
  if(input.registrationFlowVersion!==undefined&&![2,3].includes(input.registrationFlowVersion))throw Error('invalid-operation');
  if(input.registrationFlowVersion===3&&code!==undefined)throw Error('invalid-operation');
+ const waitlistCapacity=input.waitlistCapacity??0;
+ if(!Number.isSafeInteger(waitlistCapacity)||waitlistCapacity<0||waitlistCapacity>192||input.registrationFlowVersion!==3&&waitlistCapacity!==0)throw Error('invalid-operation');
  const name=typeof input.name==='string'?input.name.trim():'';
  const location=typeof input.location==='string'?input.location.trim():'';
  if(!name||name.length>80||location.length>160||(input.location!=null&&typeof input.location!=='string')||
     !Number.isInteger(stations)||stations<1||stations>12||
     ![registrationOpenAt,registrationCloseAt,startAt].every(at=>Number.isSafeInteger(at)&&at>0)||
     !(registrationOpenAt<registrationCloseAt&&registrationCloseAt<=startAt))throw Error('invalid-operation');
- return {code,ticketId,operationId,name,location,stations,registrationOpenAt,registrationCloseAt,startAt,...(input.registrationFlowVersion===3?{registrationFlowVersion:3}:{})};
+ return {code,ticketId,operationId,name,location,stations,registrationOpenAt,registrationCloseAt,startAt,...(input.registrationFlowVersion===3?{registrationFlowVersion:3,waitlistCapacity}:{})};
 }
 
 function roomDocuments({input,capacity,owner,grant,roomId,now}){
@@ -54,9 +56,10 @@ function roomDocuments({input,capacity,owner,grant,roomId,now}){
  const state={id:roomId,cloudCode:code,meta,updatedAt:now,archiveStatus:'ongoing',
   players:[],waitlistPlayers:[],matches:[],teams:[],bracketSize:0,courtAssignments:{},registrationRosterRevision:0};
  const ticketAccessV1={version:1,ticketId,ownerUid:owner,roomId,baseCapacity:capacity,addedCapacity:0};
- const v3=input.registrationFlowVersion===3;
+ const v3=input.registrationFlowVersion===3,waitlistCapacity=v3?input.waitlistCapacity??0:0;
+ if(v3){Object.assign(common,{waitlistEnabled:waitlistCapacity>0,waitlistCapacity});Object.assign(meta,{waitlistEnabled:waitlistCapacity>0,waitlistCapacity});}
  const protocol=v3?{registrationFlowVersion:3,registrationSummaryRevision:0,registrationFormalRevision:0,pendingReviewCount:0,occupiedCount:0,availableCount:capacity}:{registrationQueueVersion:2};
- const ledger=v3?{capacity,occupiedCount:0,pendingReviewCount:0,confirmedCount:0,waitlistCapacity:0,waitlistCount:0,sequence:0,revision:0,formalRevision:0}:null;
+ const ledger=v3?{capacity,occupiedCount:0,pendingReviewCount:0,confirmedCount:0,waitlistCapacity,waitlistCount:0,sequence:0,revision:0,formalRevision:0}:null;
  if(v3){Object.assign(state,{registrationFlowVersion:3});Object.assign(meta,{registrationFlowVersion:3});}
  return {
   privateRoom:{...common,createdBy:owner,ownerUid:owner,partnerOrganizationCode:grant.organizationId,
@@ -209,7 +212,7 @@ function createTicketRoomHandler({db,clock=Date.now,allowV3=async()=>false,newPa
   }
  };
 }
-function createPtnStatusHandler({db,clock=Date.now}){
+function createPtnStatusHandler({db,clock=Date.now,allowV3=async()=>false}){
  return async request=>{
   const uid=request.auth?.uid,data=request.data;
   if(!uid)throw Error('auth-required');
@@ -218,11 +221,12 @@ function createPtnStatusHandler({db,clock=Date.now}){
   const [actor,config,index,sale]=await db.getAll(db.doc('users/'+uid),db.doc(ptnReleasePath),
    db.doc('commerceTicketHostIndex/'+uid),db.doc(ptnSalePath));
   const gate=config.data();
-  if(!ticketHostGrant(actor.data(),clock()))throw Error('permission-denied');
+  const grant=ticketHostGrant(actor.data(),clock());
+  if(!grant)throw Error('permission-denied');
   if(sale.data()?.enabled===true){
    const latest=index.data()?.ownerUid===uid?index.data().latestRoomCode:null;
    if(latest!=null&&!isPartnerRoomCode(latest))throw Error('ticket-lifecycle-disabled');
-   return {ok:true,code:latest,canCreate:true};
+   return {ok:true,code:latest,canCreate:true,...(await allowV3({db,uid,grant,sale:sale.data()})===true?{registrationV3Available:true}:{})};
   }
   if(gate?.ownerUid!==uid||gate.bindingEnabled!==true||gate.enabled!==true)throw Error('permission-denied');
   if(gate.roomCode!=null&&!isPartnerRoomCode(gate.roomCode))throw Error('ticket-lifecycle-disabled');

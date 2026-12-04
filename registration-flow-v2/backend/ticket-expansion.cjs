@@ -1,6 +1,7 @@
 'use strict';
 const {createHash}=require('node:crypto');
 const {ticketHostGrant,checkTicketContract,isPartnerRoomCode}=require('./ticket-host.cjs');
+const {expansionCount,expandLedger}=require('./ptn-v3-capacity.cjs');
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const kind='room_expansion',assetId='tournament_expansion_1';
 const settingsPath='systemSettings/commerceRoomExpansionV1';
@@ -22,7 +23,7 @@ function capacityMatches({code,room,pub,state,mirror,ticket,maxCapacity}){
 }
 // Closed candidate: bind to the registration callable only after the lifecycle,
 // registration and deployed-source compatibility checks pass.
-function createTicketExpansionHandler({db,clock=Date.now}){
+function createTicketExpansionHandler({db,clock=Date.now,allowV3=async()=>false}){
  return async request=>{
   const uid=request.auth?.uid,input=request.data||{};
   requireThat(id(uid),'auth-required');
@@ -49,20 +50,20 @@ function createTicketExpansionHandler({db,clock=Date.now}){
     return {...prior.result,replayed:true};
    }
    requireThat(config?.enabled===true&&integer(config.maxCapacity,1,192),'expansion-unavailable');
-   // PTN expansion belongs to V2 only. Never patch a V3-owned or mixed-version room.
-   requireThat(room.registrationFlowVersion!==3&&pub?.registrationFlowVersion!==3,'expansion-room-unavailable');
+   const v3=room.registrationFlowVersion===3||pub?.registrationFlowVersion===3;
+   if(v3)requireThat(room.registrationFlowVersion===3&&pub?.registrationFlowVersion===3&&room.registrationQueueVersion===undefined&&pub.registrationQueueVersion===undefined&&await allowV3({tx,db,uid,room,pub,gate})===true,'expansion-room-unavailable');
    requireThat(room.eventAuthority==='ticket'&&pub?.eventAuthority==='ticket'&&room.ptnSettlementVersion===1&&pub.ptnSettlementVersion===1&&
-    pub.ticketRoomVersion===1&&room.registrationQueueVersion===2&&pub.registrationQueueVersion===2&&
+    pub.ticketRoomVersion===1&&(v3||room.registrationQueueVersion===2&&pub.registrationQueueVersion===2)&&
     room.tournamentPhase==='waiting'&&pub.tournamentPhase==='waiting'&&
     room.archiveStatus==='ongoing'&&pub.archiveStatus==='ongoing'&&
     !room.startedAt&&!pub.startedAt&&!room.eventCancelled&&!pub.eventCancelled&&!room.systemClosed&&!pub.systemClosed&&
     !room.deletionStatus&&!pub.deletionStatus&&!room.testMode&&!pub.testMode,'expansion-room-unavailable');
    const state=parse(room.data),mirror=parse(pub.bracketView);
-   requireThat([state,mirror,state?.meta,mirror?.meta].every(part=>part?.registrationFlowVersion!==3),'expansion-room-unavailable');
+   requireThat([state,mirror,state?.meta,mirror?.meta].every(part=>v3?part?.registrationFlowVersion===3:part?.registrationFlowVersion!==3),'expansion-room-unavailable');
    requireThat(state?.id===roomId&&mirror?.id===roomId&&state.cloudCode===code&&mirror.cloudCode===code&&
     state.meta?.eventAuthority==='ticket'&&mirror.meta?.eventAuthority==='ticket'&&
     !state.startedAt&&!mirror.startedAt&&!state.rosterLocked&&!state.meta.eventCancelled&&!mirror.meta.eventCancelled&&
-    !room.waitlistEnabled&&!pub.waitlistEnabled&&room.confirmedCount===pub.confirmedCount,'expansion-room-unavailable');
+    (v3||!room.waitlistEnabled&&!pub.waitlistEnabled)&&room.confirmedCount===pub.confirmedCount,'expansion-room-unavailable');
    const ticketRef=db.doc('commerceTickets/'+access.ticketId),ticket=(await tx.get(ticketRef)).data();
    requireThat(ticket?.version===2&&ticket.id===access.ticketId&&ticket.orderId===access.ticketId&&ticket.status==='reserved'&&
     ticket.ownerUid===uid&&ticket.boundRoomCode===code&&ticket.boundRoomId===roomId&&!ticket.usedAt&&ticket.expiresAt===null&&
@@ -72,12 +73,23 @@ function createTicketExpansionHandler({db,clock=Date.now}){
    requireThat(ent?.ownerUid===uid&&ent.kind===kind&&ent.assetId===assetId&&ent.status==='active'&&ent.expiresAt===null&&
     integer(ent.quantity,0,100000000)&&ent.quantity>=quantity,'insufficient-expansion-tickets');
    const after=before+quantity,balance=ent.quantity-quantity,added=access.addedCapacity+quantity;
+   let expansion=null,ledgerRef=null,waitingDocs=[];
+   if(v3){
+    ledgerRef=roomRef.collection('registrationV3State').doc('ledger');
+    const ledger=(await tx.get(ledgerRef)).data();
+    requireThat(ledger?.capacity===before&&room.registrationFormalRevision===ledger.formalRevision&&pub.registrationFormalRevision===ledger.formalRevision&&room.confirmedCount===ledger.confirmedCount&&room.waitlistEnabled===(ledger.waitlistCapacity>0)&&pub.waitlistEnabled===room.waitlistEnabled&&room.waitlistCapacity===ledger.waitlistCapacity&&pub.waitlistCapacity===ledger.waitlistCapacity,'registration-state-conflict');
+    const count=expansionCount(ledger,after);
+    if(count){const q=roomRef.collection('registrationV3Holds').where('status','==','waitlist').orderBy('sequence').limit(count);waitingDocs=(await tx.get(q)).docs;}
+    requireThat(waitingDocs.every(d=>d.id===d.data().uid),'registration-state-conflict');
+    expansion=expandLedger(ledger,after,waitingDocs.map(d=>d.data()),now);
+   }
    const updatedAt=Math.max(now,Number(state.updatedAt||0)+1,Number(room.updatedAt||0)+1,Number(pub.updatedAt||0)+1);
    requireThat(Number.isSafeInteger(updatedAt),'ticket-capacity-invalid');
    state.meta.registrationCapacity=after;mirror.meta.registrationCapacity=after;state.updatedAt=updatedAt;mirror.updatedAt=updatedAt;
    const result={ok:true,code,roomId,quantity,capacityBefore:before,capacityAfter:after,balanceBefore:ent.quantity,balanceAfter:balance};
-   tx.update(roomRef,{capacity:after,ticketAccessV1:{...access,addedCapacity:added},data:JSON.stringify(state),updatedAt});
-   tx.update(publicRef,{capacity:after,bracketView:JSON.stringify(mirror),updatedAt});
+   if(expansion){tx.update(ledgerRef,expansion.ledger);waitingDocs.forEach((d,i)=>tx.update(d.ref,expansion.holds[i]));}
+   tx.update(roomRef,{capacity:after,...(expansion?expansion.summary:{}),ticketAccessV1:{...access,addedCapacity:added},data:JSON.stringify(state),updatedAt});
+   tx.update(publicRef,{capacity:after,...(expansion?expansion.summary:{}),bracketView:JSON.stringify(mirror),updatedAt});
    tx.update(ticketRef,{addedCapacity:added,updatedAt});
    tx.update(entRef,{quantity:balance,lastUsedAt:now,updatedAt:now});
    tx.create(opRef,{actorUid:uid,action:'ticket-room-expand',requestHash:hash,result,createdAt:now});

@@ -468,7 +468,10 @@ function ticketRoomPanel(c){
  if(c.ticketDraft){
   const {ticket,...v}=c.ticketDraft;
   const time=(key,label)=>input(key,label,v[key],'datetime-local','data-minute-precision="true" required');
-  return `<section class="panel commerce">${back}<h2>選券建房</h2>${notices(c)}<p>${ptnCreation(c)?'建立時自動產生 PTN 房號':'房號 '+esc(pilotCode())}｜正取上限 ${Number(ticket.capacity)} 人</p><form data-commerce-form="ticket-room">${input('name','賽事名稱',v.name,'text','maxlength="80" required')}${input('location','場地',v.location,'text','maxlength="160"')}${input('stations','裁判台數',v.stations||1,'number','min="1" max="12" step="1" required')}${time('registrationOpenAt','報名開放（台灣時間）')}${time('registrationCloseAt','報名截止（台灣時間）')}${time('startAt','預定開賽（台灣時間）')}<button class="btn btn-primary" ${pending?'disabled':''}>建立房間並綁券</button></form></section>`;
+  const v3Available=ptnCreation(c)&&c.ptnStatus?.registrationV3Available===true;
+  const v3Selected=v3Available&&String(v.registrationFlowVersion)==='3';
+  const versionPicker=v3Available?`<label>報名流程版本<select name="registrationFlowVersion"><option value="2" ${v3Selected?'':'selected'}>V2 排隊報名</option><option value="3" ${v3Selected?'selected':''}>V3 先卡位後審核</option></select></label>${v3Selected?input('waitlistCapacity','備取上限',v.waitlistCapacity??0,'number','min="0" max="192" step="1" required'):''}<p class="hint">正取容量依已選票券決定，切換版本不會增加容量或免除票券。</p>`:'';
+  return `<section class="panel commerce">${back}<h2>選券建房</h2>${notices(c)}<p>${ptnCreation(c)?'建立時自動產生 PTN 房號':'房號 '+esc(pilotCode())}｜正取上限 ${Number(ticket.capacity)} 人</p><form data-commerce-form="ticket-room">${input('name','賽事名稱',v.name,'text','maxlength="80" required')}${input('location','場地',v.location,'text','maxlength="160"')}${input('stations','裁判台數',v.stations||1,'number','min="1" max="12" step="1" required')}${time('registrationOpenAt','報名開放（台灣時間）')}${time('registrationCloseAt','報名截止（台灣時間）')}${time('startAt','預定開賽（台灣時間）')}${versionPicker}<button class="btn btn-primary" ${pending?'disabled':''}>建立房間並綁券</button></form></section>`;
  }
  const room=c.ticketRoom;
  const scheduleForm=room&&ticketManagementView(c)&&room.phase==='waiting'&&['registrationOpenAt','registrationCloseAt','startAt'].every(key=>Number.isSafeInteger(room[key]))?`<details><summary>調整報名與開賽時間</summary><form data-commerce-form="ticket-schedule"><p>時間以台灣時間填寫；報名截止與預定開賽必須在未來。</p>${['registrationOpenAt','registrationCloseAt','startAt'].map((key,i)=>input(key,['報名開放','報名截止','預定開賽'][i]+'（台灣時間）',c.scheduleDraft?.[key]||new Date(room[key]+8*3600000).toISOString().slice(0,16),'datetime-local','required')).join('')}<button class="btn btn-primary" ${pending?'disabled':''}>儲存賽事時間</button></form></details>`:'';
@@ -833,9 +836,12 @@ document.addEventListener('submit',async e=>{
  }else if(type==='ticket-room'){
   if(!ticketPilot()||!ticketViewOpen(c)||!c.ticketDraft)return;
   const time=key=>Date.parse(values[key]+':00+08:00');
+  const wantsV3=values.registrationFlowVersion==='3';
+  const waitlist=Number(values.waitlistCapacity??0);
+  if(wantsV3&&(!ptnCreation(c)||c.ptnStatus?.registrationV3Available!==true||!Number.isSafeInteger(waitlist)||waitlist<0||waitlist>192)){c.error='目前未開放 V3 或備取設定無效。';render();return;}
   payload={action:'create-ticket-room',...(ptnCreation(c)?{}:{code:pilotCode()}),ticketId:c.ticketDraft.ticket.id,name:values.name,
    location:values.location,stations:Number(values.stations),registrationOpenAt:time('registrationOpenAt'),
-   registrationCloseAt:time('registrationCloseAt'),startAt:time('startAt')};
+   registrationCloseAt:time('registrationCloseAt'),startAt:time('startAt'),...(wantsV3?{registrationFlowVersion:3,waitlistCapacity:waitlist}:{})};
  }else if(type==='report')payload={action:'report-payment',orderId:c.order?.id,report:{lastFive:values.lastFive,transferredAt:Date.parse(values.transferredAt+':00+08:00'),note:values.note}};
  else{
   if(!isSuperAdmin())return;
@@ -859,7 +865,7 @@ document.addEventListener('input',e=>{
  if(c.order){(c.formDrafts[c.order.id]||={})[form.dataset.commerceForm]=v;}
  if(form.dataset.commerceForm==='config')c.configDraft={...v,enabled:v.enabled==='on'};
 });
-document.addEventListener('change',e=>{if(!e.target.matches?.('[data-commerce-status]'))return;const c=context();if(c.loading||c.busy)return;c.status=e.target.value;c.orders=null;void load('admin-orders');});
+document.addEventListener('change',e=>{if(e.target.name==='registrationFlowVersion'&&e.target.closest?.('[data-commerce-form="ticket-room"]')){const c=context();if(c.ticketDraft){c.ticketDraft.registrationFlowVersion=e.target.value;render();}return;}if(!e.target.matches?.('[data-commerce-status]'))return;const c=context();if(c.loading||c.busy)return;c.status=e.target.value;c.orders=null;void load('admin-orders');});
 document.addEventListener('click',event=>{const target=event.target.closest?.('[data-ptn-seat-action]');if(!target)return;event.preventDefault();event.stopImmediatePropagation();void ticketSeatClick(target);},true);
 window.BXHCommerce={ticketInviteHostRoom,ticketInviteCommand,openTicketRefereeSession,ticketRefereeSessionView,ticketRefereeSupportPanel,renderTicketSeatGrid,shop,orders,adminPage,handle,context,load,loadPtnRoomCards,ticketPilot,ticketCreationPage,ownedTicketRoomCard,ticketManagementContext,ticketManagedTab,verifiedBracketRoom(){const c=context();return ticketManagementView(c)&&c.ticketRoom?.ok&&c.ticketRoom.code===ticketRoomCode(c)?c.ticketRoom:null;}};
 })();

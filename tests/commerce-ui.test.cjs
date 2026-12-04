@@ -1105,3 +1105,16 @@ test('expansion UI walks prepaid purchase, bank report, admin receipt and owner 
  assert.equal(calls.filter(p=>p.action==='ticket-room-expand').length,1);
  assert.equal(new Set(calls.filter(p=>p.operationId).map(p=>p.operationId)).size,4);
 });
+
+test('PTN V3 selection requires server capability and preserves ticket-derived capacity',async()=>{
+ const t=setup({partner:true});t.sandbox.activeTab='management';t.sandbox.window.BXH_PTN_TICKET_SALE=true;
+ const operations=[];let allowed=false;
+ t.sandbox.window.engagementService.ticketRoomOperation=async payload=>{operations.push(JSON.parse(JSON.stringify(payload)));if(payload.action==='ticket-ptn-status')return {ok:true,code:null,canCreate:true,...(allowed?{registrationV3Available:true}:{})};return {ok:true,code:'PTN-V3QA01',roomId:'room-id'};};
+ await t.ui.handle('commerce-open-ticket-create',{});await t.ui.load('ticket-ptn-status');const c=t.ui.context();c.tickets=[{id:'paid-ticket',status:'available',capacity:32,expiresAt:null}];await t.ui.handle('commerce-ticket-bind',{dataset:{id:'paid-ticket'}});
+ assert.doesNotMatch(t.ui.ticketCreationPage(),/name="registrationFlowVersion"/);
+ t.sandbox.FormData=function(form){return Object.entries(form.values);};const form={dataset:{commerceForm:'ticket-room'},values:{name:'V3驗收',location:'台南',stations:'2',registrationOpenAt:'2026-12-04T09:00',registrationCloseAt:'2026-12-04T10:00',startAt:'2026-12-04T11:00',registrationFlowVersion:'3',waitlistCapacity:'2'}};
+ await t.listeners.submit({target:{closest:()=>form},preventDefault(){}});assert.equal(operations.filter(o=>o.action==='create-ticket-room').length,0);
+ allowed=true;await t.ui.load('ticket-ptn-status');assert.match(t.ui.ticketCreationPage(),/name="registrationFlowVersion"/);
+ c.ticketDraft.registrationFlowVersion='3';assert.match(t.ui.ticketCreationPage(),/name="waitlistCapacity"/);assert.match(t.ui.ticketCreationPage(),/正取上限 32 人/);
+ await t.listeners.submit({target:{closest:()=>form},preventDefault(){}});const sent=operations.find(o=>o.action==='create-ticket-room');assert.equal(sent.ticketId,'paid-ticket');assert.equal(sent.registrationFlowVersion,3);assert.equal(sent.waitlistCapacity,2);assert.equal('capacity' in sent,false);
+});
