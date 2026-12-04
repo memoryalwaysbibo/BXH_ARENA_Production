@@ -4,9 +4,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 const core=fs.readFileSync(require('node:path').join(__dirname,'../modules/main-app/core.js'),'utf8');
 const cloud=fs.readFileSync(require('node:path').join(__dirname,'../modules/cloud/cloud-runtime.js'),'utf8');
-function setup({room={},enabled=true,response,readback,superAdmin=true}={}){
+function setup({room={},enabled=true,response,readback,superAdmin=true,officialCreator=superAdmin}={}){
  const state={registrationFlowVersion:3,cloudCode:'BXH-ABC123',meta:{registrationVisibility:'public'},...room};
- const c={state,lobbyListingSaving:false,publicTournamentsCache:[{}],publicTournamentsLastSignature:'before',window:{BXH_LOBBY_LISTING_V1:enabled,engagementService:{registrationV3Operation:async p=>{c.requests.push(p);return response??{ok:true,code:p.code,lobbyListed:p.lobbyListed};}},cloudSync:{joinRoom:async(code,opt)=>{c.reads.push([code,opt]);return readback??{ok:true,data:{lobbyListed:false}};}},BXHLobbyFastCache:{clear:()=>{c.cleared++;}}},requests:[],reads:[],cleared:0,toasts:[],isV3ManagementRoom:()=>true,isSuperAdmin:()=>superAdmin,currentAuthUid:()=>c.actor,actor:'host',render:()=>{},showToast:(...x)=>c.toasts.push(x)};
+ const c={state,lobbyListingSaving:false,publicTournamentsCache:[{}],publicTournamentsLastSignature:'before',window:{BXH_LOBBY_LISTING_V1:enabled,engagementService:{registrationV3Operation:async p=>{c.requests.push(p);return response??{ok:true,code:p.code,lobbyListed:p.lobbyListed};}},cloudSync:{joinRoom:async(code,opt)=>{c.reads.push([code,opt]);return readback??{ok:true,data:{lobbyListed:false}};}},BXHLobbyFastCache:{clear:()=>{c.cleared++;}}},requests:[],reads:[],cleared:0,toasts:[],isV3ManagementRoom:()=>true,isSuperAdmin:()=>superAdmin,canCreateOfficialTournament:()=>officialCreator,currentAuthUid:()=>c.actor,actor:'host',render:()=>{},showToast:(...x)=>c.toasts.push(x)};
  vm.createContext(c);
  vm.runInContext(core.slice(core.indexOf('function lobbyListingV3Enabled()'),core.indexOf('async function publishV3SharedDraft()')),c);
  return c;
@@ -60,3 +60,5 @@ test('existing official room switch requires exact ack and server readback befor
  assert.equal(await c.setOfficialExistingLobbyListing(true),false);
  assert.equal(c.state.lobbyListed,false);
 });
+
+test('V3 lobby draft toggle follows existing official creator permission',async()=>{const allowed=setup({room:{cloudCode:null},superAdmin:false,officialCreator:true});assert.equal(await allowed.setV3LobbyListing(false),true);const denied=setup({room:{cloudCode:null},superAdmin:false,officialCreator:false});assert.equal(await denied.setV3LobbyListing(false),false);assert.notEqual(denied.state.lobbyListed,false);});

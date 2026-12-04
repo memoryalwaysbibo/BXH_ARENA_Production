@@ -10311,7 +10311,7 @@ async function setV3LobbyListing(next){
   if(!canEditLobbyListingV3()||typeof next!=="boolean"||lobbyListingSaving)return false;
   const room=state,code=room.cloudCode,actor=currentAuthUid();
   if(!code){
-    if(!isSuperAdmin())return false;
+    if(!canCreateOfficialTournament())return false;
     room.lobbyListed=next;
     return true;
   }
