@@ -14612,13 +14612,10 @@ function renderSettings(){
     <div class="settings-toolbar-heading">
       <div class="settings-page-title">賽事設定</div>
       ${state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3?'<span class="badge badge-metal">V3 先卡位後審核</span>':''}
-      <details class="settings-compact-help settings-page-sub"><summary>ⓘ 設定說明</summary>所有欄位共用同一份草稿，切換選項不會清除已輸入內容。</details>
-      ${partnerSettings?"":`<div class="settings-registration-compact"><span class="hint">報名方式</span><button class="btn btn-sm ${registrationChoice?"btn-primary":"btn-ghost"}" data-action="set-registration-enabled" data-value="true" ${state.bracketSize>0||onsiteRegistrationSettingsLocked()?'disabled':''}>線上報名</button></div>`}
     </div>
     <div class="btn-row settings-toolbar-actions">
       <button class="btn btn-ghost btn-sm" data-action="switch-tab" data-tab="management">返回賽事管理</button>
       ${!partnerSettings&&aiCreateBetaActorAllowed()?'<button class="btn btn-ghost btn-sm ai-create-assist-btn" data-action="ai-create-open">✨ AI 協助建立 <span style="opacity:.62">BETA</span></button>':""}
-      ${isPartnerOrganizerMode()?(window.BXHCommerce?.ticketPilot?.()?'<button class="btn btn-primary btn-sm" data-action="commerce-open-ticket-create">＋ 選券建房</button>':'<span class="hint">合作主辦建房目前僅開放指定票券試點</span>'):'<button class="btn btn-primary btn-sm" data-action="new-tournament-blank">＋ 新增賽事</button>'}
     </div>
   </div>
 
@@ -14744,8 +14741,15 @@ function renderSettings(){
       <div class="settings-integrated-registration">${renderRegistrationSettingsPanel(false)}</div>
     `:`
       <div class="settings-mini-title">既有現場房間</div>
-      <p class="hint">${partnerSettings?'本場保留原有設定與名單。':'本場保留原有設定與名單。若要開放帳號報名，請選擇上方「線上報名」並完成設定。'}</p>
+      <p class="hint">${partnerSettings?'本場保留原有設定與名單。':'本場保留原有設定與名單。若要開放帳號報名，請展開下方「進階設定」並選擇「線上報名」。'}</p>
     `}
+    <details class="settings-compact-help settings-standard-options">
+      <summary>進階設定</summary>
+      <div class="settings-accordion-body">
+        <div class="hint">設定說明：所有欄位共用同一份草稿，切換選項不會清除已輸入內容。</div>
+      ${partnerSettings?"":`<div class="settings-registration-compact"><span class="hint">報名方式</span><button class="btn btn-sm ${registrationChoice?"btn-primary":"btn-ghost"}" data-action="set-registration-enabled" data-value="true" ${state.bracketSize>0||onsiteRegistrationSettingsLocked()?'disabled':''}>線上報名</button></div>`}
+      </div>
+    </details>
   </div></details>
 
   ${renderBxhEventTemplateSettingsSection(settingsReadOnly,openSections)}
@@ -21707,7 +21711,7 @@ function renderTournamentManagementTab(){
 
   if(savedNotice)locateSettingsSavedCard();
   return `${savedNotice?`<div class="banner" role="status">✓ 賽事設定已儲存｜${esc(savedNotice.code)}</div>`:""}<div class="panel">
-    <div class="panel-title"><span>賽事管理中心</span><div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="cloud-refresh-admin-list">重新整理</button>${window.BXHCommerce?.ticketPilot?.()?`<button class="btn btn-primary btn-sm" data-action="commerce-open-ticket-create">＋ 新增賽事</button>`:canCreateOfficialTournament()?`<button class="btn btn-primary btn-sm" data-action="cloud-admin-new-tournament">＋ 新增賽事</button>`:""}</div></div>
+    <div class="panel-title"><span>賽事管理中心</span><div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="cloud-refresh-admin-list">重新整理</button>${window.BXHCommerce?.ticketPilot?.()?`<button class="btn btn-primary btn-sm" data-action="commerce-open-ticket-create">＋ 新增賽事</button>`:canCreateOfficialTournament()?`<button class="btn btn-primary btn-sm" data-action="cloud-admin-new-tournament">＋ 新增賽事</button>`:isTester()&&!isPartnerOrganizerMode()?`<button class="btn btn-primary btn-sm" data-action="new-tournament-blank">＋ 新增測試賽事</button>`:""}</div></div>
     <div class="hint">每次僅載入 5 場賽事摘要；需要更多時再按下方按鈕。搜尋涵蓋賽事名稱、房號與地點。</div>
     ${lastManaged?`<div class="btn-row" style="margin:10px 0;"><button class="btn btn-primary" data-action="cloud-admin-open-tournament" data-code="${esc(lastManaged.code)}">返回上次管理｜${esc(lastManaged.code)}</button></div>`:''}
     ${filterBar}

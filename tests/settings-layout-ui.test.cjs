@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),test=require('node:test');
-const {setup}=require('./helpers/settings-layout-fixture.cjs');
+const vm=require('node:vm');
+const {setup,fn}=require('./helpers/settings-layout-fixture.cjs');
 test('all six sections render with original draft/control hooks and exactly one save/publish route',()=>{
   const c=setup(),html=c.renderSettings();
   for(const name of ['basic','battle','time','registration','template','share']){
@@ -10,7 +11,7 @@ test('all six sections render with original draft/control hooks and exactly one 
   for(const id of ['f-name','f-date','f-venue-name','f-venue-address','f-google-maps-url','f-navigation-enabled','f-battle-mode','f-format','f-play-mode','f-stations','f-bronze','f-checkin','f-start','f-checkin-lead','reg-open-at','reg-close-at','reg-capacity','reg-fee','reg-waitlist-capacity','reg-event-desc','import-file-input']){
     assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
   }
-  for(const action of ['save-meta','open-registration-publish-preview','event-template-toggle','open-share-modal','cloud-copy-code','ai-create-open','new-tournament-blank','toggle-event-cancelled','export-data','import-data','clear-data']){
+  for(const action of ['save-meta','open-registration-publish-preview','event-template-toggle','open-share-modal','cloud-copy-code','ai-create-open','set-registration-enabled','toggle-event-cancelled','export-data','import-data','clear-data']){
     assert.equal((html.match(new RegExp('data-action="'+action+'"','g'))||[]).length,1,action);
   }
   assert(html.indexOf('data-settings-section="share"')<html.indexOf('class="settings-save-bar"'));
@@ -54,12 +55,34 @@ test('version cards preserve V1 default, V2 disabled and V3 highest-admin-only d
   assert.match(c.renderNewTournamentRegistrationVersion(),/data-action="v3-create-open" disabled aria-pressed="false"><strong>V3/);
 });
 
-test('compact header groups registration, help and all existing action buttons',()=>{
+test('compact header excludes creation and routine configuration; routine controls remain inside section 04',()=>{
   const c=setup(),html=c.renderSettings();
   const header=html.slice(html.indexOf('class="settings-toolbar"'),html.indexOf('class="settings-layout-nav"'));
   assert.match(header,/class="settings-toolbar-heading"/);
-  assert.match(header,/data-action="set-registration-enabled"/);
-  for(const action of ['switch-tab','ai-create-open','new-tournament-blank'])assert.match(header,new RegExp('data-action="'+action+'"'));
+  assert.doesNotMatch(header,/設定說明|報名方式|data-action="set-registration-enabled"/);
+  for(const action of ['switch-tab','ai-create-open'])assert.match(header,new RegExp('data-action="'+action+'"'));
+  assert.doesNotMatch(html,/data-action="(?:new-tournament-blank|commerce-open-ticket-create)"/);
+  const registration=html.slice(html.indexOf('data-settings-section="registration"'),html.indexOf('data-settings-section="template"'));
+  assert.match(registration,/<details class="settings-compact-help settings-standard-options">/);
+  assert.match(registration,/設定說明：/);
+  assert.match(registration,/data-action="set-registration-enabled" data-value="true"/);
+  c.state.bracketSize=4;
+  assert.match(c.renderSettings(),/data-action="set-registration-enabled" data-value="true" disabled/);
   assert.equal((html.match(/data-settings-jump="/g)||[]).length,6);
   assert.equal((html.match(/class="settings-nav-number"/g)||[]).length,6);
+});
+
+test('tournament management retains official, PTN and tester creation entry without expanding role permissions',()=>{
+  const c=setup({hasAdminAccess:()=>true,adminTournamentListLoaded:true,adminTournamentListBusy:false,adminTournamentListError:null,adminTournamentListItems:[],adminTournamentListSearch:'',scheduleAdminTournamentListRefresh:()=>{},firebaseUser:null,document:{querySelectorAll:()=>[]},currentSettingsSavedNotice:()=>null,readManagedRoomRecord:()=>null,adminTournamentListControlsHtml:()=>'',adminTournamentListPaginationHtml:()=>'',userProfile:{role:'super_admin',active:true}});
+  vm.runInContext(fn('renderTournamentManagementTab'),c);
+  const admin=c.renderTournamentManagementTab();
+  assert.match(admin,/data-action="cloud-admin-new-tournament">＋ 新增賽事/);
+  c.canCreateOfficialTournament=()=>false;c.isTester=()=>true;
+  const tester=c.renderTournamentManagementTab();
+  assert.match(tester,/data-action="new-tournament-blank">＋ 新增測試賽事/);
+  assert.doesNotMatch(tester,/data-action="cloud-admin-new-tournament"/);
+  c.isTester=()=>false;c.isPartnerOrganizerMode=()=>true;c.window.BXHCommerce={ticketPilot:()=>true};
+  assert.match(c.renderTournamentManagementTab(),/data-action="commerce-open-ticket-create">＋ 新增賽事/);
+  c.window.BXHCommerce.ticketPilot=()=>false;
+  assert.doesNotMatch(c.renderTournamentManagementTab(),/data-action="(?:cloud-admin-new-tournament|new-tournament-blank|commerce-open-ticket-create)"/);
 });

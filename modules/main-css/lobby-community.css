@@ -1180,3 +1180,22 @@ body .celebration-overlay{z-index:3000!important;}
   .settings-compact-page .settings-toolbar-heading .settings-page-title{font-size:17px}
   .settings-compact-page .settings-layout-nav{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+/* Current-tournament editing only: routine configuration is collapsed in
+   section 04 and creation belongs to the tournament management screen. */
+.settings-compact-page .settings-toolbar{
+  display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;
+}
+.settings-compact-page .settings-toolbar-heading{flex:0 1 auto}
+.settings-compact-page .settings-toolbar .settings-toolbar-actions{
+  flex:1 1 190px;width:auto;max-width:380px;margin-left:auto;gap:5px;
+}
+.settings-compact-page .settings-standard-options .settings-accordion-body{
+  padding:6px 0 0;
+}
+.settings-compact-page .settings-standard-options .settings-registration-compact{
+  margin-top:8px;justify-content:flex-start;
+}
+.settings-compact-page .settings-standard-options .settings-registration-compact .btn{
+  font-size:12px;
+}

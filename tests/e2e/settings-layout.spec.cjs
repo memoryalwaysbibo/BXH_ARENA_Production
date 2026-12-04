@@ -18,6 +18,13 @@ test('settings modules, original fields and sticky actions fit the viewport',asy
   await page.locator('[data-settings-jump="basic"]').click();
   await expect(basic).toHaveAttribute('open','');
   await expect(name).toHaveValue('未儲存的新名稱');
+  await expect(page.locator('.settings-toolbar [data-action="new-tournament-blank"]')).toHaveCount(0);
+  const standard=page.locator('.settings-standard-options');
+  await expect(standard).not.toHaveAttribute('open','');
+  await expect(standard.locator('[data-action="set-registration-enabled"]')).toBeHidden();
+  await standard.locator('summary').click();
+  await expect(standard.locator('[data-action="set-registration-enabled"]')).toBeVisible();
+  await standard.locator('summary').click();
   await expect(page.locator('[data-action="save-meta"]')).toHaveCount(1);
   await expect(page.locator('[data-action="open-registration-publish-preview"]')).toHaveCount(1);
   await page.evaluate(()=>window.scrollTo(0,0));
