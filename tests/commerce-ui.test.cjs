@@ -179,6 +179,10 @@ test('new PTN sale mode shows a permanent voucher and opens room creation withou
  t.sandbox.activeTab='management';
  await t.ui.handle('commerce-open-ticket-create',{});
  assert.equal(t.ui.ticketPilot(),true);
+ assert.match(t.ui.ticketCreationPage(),/下一步｜確認啟動券/);
+ t.sandbox.FormData=function(form){return Object.entries(form.values);};
+ const form={dataset:{commerceForm:'ptn-create-details'},values:{name:'正式選券測試',location:'台南',stations:'1',registrationOpenAt:'2027-01-01T09:00',registrationCloseAt:'2027-01-01T10:00',startAt:'2027-01-01T11:00'}};
+ await t.listeners.submit({target:{closest:()=>form},preventDefault(){}});
  c.ptnStatus={ok:true,code:null,canCreate:true};
  c.tickets=[{id:'permanent-ticket',capacity:32,status:'available',expiresAt:null}];
  assert.match(t.ui.ticketCreationPage(),/data-id="permanent-ticket"[^>]*><strong>32 人/);
