@@ -52,7 +52,7 @@ function context(){
 }
 function errorMessage(e){
  const m=String(e?.message||e||'');
- const labels={'expansion-unavailable':'擴充券功能尚未開放。','expansion-room-unavailable':'此房間目前不能擴充。','insufficient-expansion-tickets':'擴充券庫存不足，請更新庫存。','invalid-expansion-capacity':'超出可擴充人數，請重新確認容量。','ticket-capacity-invalid':'房間容量資料不一致，請聯絡 BXH。','service-unavailable':'商城服務準備中，請稍後再試。','store-closed':'商城尚未開放購買。','delivery-not-ready':'此類商品的交付功能尚未完成驗證，暫時不能上架或購買。','product-unavailable':'商品目前無法購買，請重新整理商城。','product-changed':'商品內容已更新，請重新整理後確認。','version-conflict':'資料已被更新，請重新整理後再編輯。','contract-required':'此商品限已簽約且授權有效的活動主辦購買。','contract-expired':'主辦合約尚未生效或已到期。','partner-organizer-required':'此商品限授權有效的合作主辦購買。','ticket-holding-limit':'已達同時持有 2 張的上限，待付款訂單也計入預留名額。','ticket-monthly-limit':'本月已達五款合計 4 張的限購上限。','ticket-quota-needs-review':'票券資料需要核對，請聯絡 BXH。','ticket-lifecycle-disabled':'目前沒有開放這間票券房的試點操作。','ticket-unavailable':'這張券目前無法用來建房，請重新整理票券。','ticket-expired':'啟動券已到期，或會在預定開賽前到期。','ticket-binding-invalid':'票券與房間資料不一致，請重新整理。','forfeit-room-not-live':'只有進行中的賽事可以登記棄權。','forfeit-match-stale':'對戰資料已更新，請重新整理後再操作。','forfeit-round-waiting':'這場對戰目前尚未開放。','ticket-ptn-slot-occupied':'PTN 試點房間數已達上限，請聯絡 BXH。','room-code-conflict':'試點房號已使用，請重新整理。','tournament-started':'正式開賽後不能透過此設定調整裁判台。','bracket-version-conflict':'抽籤資料已變更，請重新整理後再操作。','bracket-roster-changed':'可出賽名單已變更，請重新整理後再操作。','registration-roster-stale':'報名名單已更新，請重新整理後再操作。','registration-queue-pending':'報名資料正在更新，請稍後再試。','registration-queue-disabled':'這間賽事尚未開放 V2 操作。','early-start-confirmation-required':'尚未到預定開賽時間。','not-found':'目前找不到這間票券房。','unpaid-order-exists':'此商品已有未完成訂單，請到我的訂單查看。','already-owned':'你已持有此 Skin，無須重複購買。','bank-receipt-used':'這筆銀行交易已核銷，請確認是否重複使用。','amount-mismatch':'金額不符，請先釐清差額再確認。','payment-window-closed':'已超過付款期限或訂單狀態已變更，請聯絡 BXH。','invalid-remittance':'請填寫匯款末五碼與正確的轉帳時間。','refund-needs-review':'商品已有使用或後續異動，需要人工評估，暫不能自動收回。','transition-forbidden':'訂單狀態已變更，請重新讀取確認。','operation-conflict':'操作識別碼與原請求不一致，請保留訂單編號聯絡 BXH。','storage-unavailable':'瀏覽器無法保存待確認操作，請允許工作階段儲存後再試。','super-admin-required':'只有最高管理員可以執行此操作。','account-inactive':'帳號目前不可購買。','invalid-bank':'請確認三碼銀行代碼及收款帳號。','invalid-number':'請檢查金額、數量或期限。','invalid-text':'請完整填寫欄位。','invalid-image':'商品圖片請使用 HTTPS 網址。','invalid-vip-duration':'VIP 須設定有效天數，數量為 1。','invalid-quota-duration':'場次額度的期限沿用合約，商品天數請填 0。','cancel-unavailable':'這筆訂單已無法自行取消。','order-unavailable':'找不到可查看的訂單。','invalid-action':'無法執行這項操作。'};
+ const labels={'commerce-read-timeout':'商品或票券讀取逾時，請按重新整理重試。','commerce-read-response-invalid':'商品或票券資料格式尚未確認，請按重新整理重試。','expansion-unavailable':'擴充券功能尚未開放。','expansion-room-unavailable':'此房間目前不能擴充。','insufficient-expansion-tickets':'擴充券庫存不足，請更新庫存。','invalid-expansion-capacity':'超出可擴充人數，請重新確認容量。','ticket-capacity-invalid':'房間容量資料不一致，請聯絡 BXH。','service-unavailable':'商城服務準備中，請稍後再試。','store-closed':'商城尚未開放購買。','delivery-not-ready':'此類商品的交付功能尚未完成驗證，暫時不能上架或購買。','product-unavailable':'商品目前無法購買，請重新整理商城。','product-changed':'商品內容已更新，請重新整理後確認。','version-conflict':'資料已被更新，請重新整理後再編輯。','contract-required':'此商品限已簽約且授權有效的活動主辦購買。','contract-expired':'主辦合約尚未生效或已到期。','partner-organizer-required':'此商品限授權有效的合作主辦購買。','ticket-holding-limit':'已達同時持有 2 張的上限，待付款訂單也計入預留名額。','ticket-monthly-limit':'本月已達五款合計 4 張的限購上限。','ticket-quota-needs-review':'票券資料需要核對，請聯絡 BXH。','ticket-lifecycle-disabled':'目前沒有開放這間票券房的試點操作。','ticket-unavailable':'這張券目前無法用來建房，請重新整理票券。','ticket-expired':'啟動券已到期，或會在預定開賽前到期。','ticket-binding-invalid':'票券與房間資料不一致，請重新整理。','forfeit-room-not-live':'只有進行中的賽事可以登記棄權。','forfeit-match-stale':'對戰資料已更新，請重新整理後再操作。','forfeit-round-waiting':'這場對戰目前尚未開放。','ticket-ptn-slot-occupied':'PTN 試點房間數已達上限，請聯絡 BXH。','room-code-conflict':'試點房號已使用，請重新整理。','tournament-started':'正式開賽後不能透過此設定調整裁判台。','bracket-version-conflict':'抽籤資料已變更，請重新整理後再操作。','bracket-roster-changed':'可出賽名單已變更，請重新整理後再操作。','registration-roster-stale':'報名名單已更新，請重新整理後再操作。','registration-queue-pending':'報名資料正在更新，請稍後再試。','registration-queue-disabled':'這間賽事尚未開放 V2 操作。','early-start-confirmation-required':'尚未到預定開賽時間。','not-found':'目前找不到這間票券房。','unpaid-order-exists':'此商品已有未完成訂單，請到我的訂單查看。','already-owned':'你已持有此 Skin，無須重複購買。','bank-receipt-used':'這筆銀行交易已核銷，請確認是否重複使用。','amount-mismatch':'金額不符，請先釐清差額再確認。','payment-window-closed':'已超過付款期限或訂單狀態已變更，請聯絡 BXH。','invalid-remittance':'請填寫匯款末五碼與正確的轉帳時間。','refund-needs-review':'商品已有使用或後續異動，需要人工評估，暫不能自動收回。','transition-forbidden':'訂單狀態已變更，請重新讀取確認。','operation-conflict':'操作識別碼與原請求不一致，請保留訂單編號聯絡 BXH。','storage-unavailable':'瀏覽器無法保存待確認操作，請允許工作階段儲存後再試。','super-admin-required':'只有最高管理員可以執行此操作。','account-inactive':'帳號目前不可購買。','invalid-bank':'請確認三碼銀行代碼及收款帳號。','invalid-number':'請檢查金額、數量或期限。','invalid-text':'請完整填寫欄位。','invalid-image':'商品圖片請使用 HTTPS 網址。','invalid-vip-duration':'VIP 須設定有效天數，數量為 1。','invalid-quota-duration':'場次額度的期限沿用合約，商品天數請填 0。','cancel-unavailable':'這筆訂單已無法自行取消。','order-unavailable':'找不到可查看的訂單。','invalid-action':'無法執行這項操作。'};
  for(const [k,v]of Object.entries(labels))if(m.includes(k))return v;
  return '連線尚未確認，請重試；系統會沿用原操作避免重複下單。';
 }
@@ -112,16 +112,32 @@ async function call(payload){
  if(!r?.ok)throw Error(r?.error||'request-failed');
  return r;
 }
+function commerceReadError(e){
+ const known=errorMessage(e);
+ return known.includes('重複下單')?'商品或票券暫時無法讀取，請按重新整理重試。':known;
+}
+// Only these read-only endpoints get a UI watchdog. Writes and room operations
+// retain their own confirmed-operation/retry behavior.
+const boundedReadKinds=new Set(['catalog','my-tickets']);
+function boundedCommerceRead(kind,payload){
+ if(!boundedReadKinds.has(kind))return call(payload);
+ let timer;
+ const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('commerce-read-timeout')),20000);});
+ return Promise.race([call(payload),deadline]).finally(()=>{if(typeof clearTimeout==='function')clearTimeout(timer);});
+}
 async function load(kind,more=false,quiet=false){
  const c=context();if(c.loading||c.busy||!currentAuthUid())return;
  if(kind.startsWith('admin-')&&!isSuperAdmin())return;
  if(['my-tickets','my-expansion-balance'].includes(kind)&&!canSeeTickets())return;
  if(kind==='ticket-room-state'&&(!canOperateTicketRoom(c)||!ticketRoomCode(c)))return;
  if(kind==='ticket-ptn-status'&&(!ticketPilot()||!ptnCreation(c)))return;
- const generation=++c.generation;c.loading=true;c.error='';if(!quiet)render();
+ const generation=++c.generation;c.loading=true;c.error='';
  try{
+  if(!quiet)render();
   const cursor=more?(kind.includes('products')||kind==='catalog'?c.productsCursor:c.ordersCursor):null;
-  const r=await call(kind==='ticket-room-state'?{action:kind,code:ticketRoomCode(c)}:kind==='ticket-ptn-status'?{action:kind}:{action:kind,cursor,...(kind==='admin-orders'?{status:c.status}:{})});if(c!==context()||generation!==c.generation)return;
+  const payload=kind==='ticket-room-state'?{action:kind,code:ticketRoomCode(c)}:kind==='ticket-ptn-status'?{action:kind}:{action:kind,cursor,...(kind==='admin-orders'?{status:c.status}:{})};
+  const r=await boundedCommerceRead(kind,payload);if(c!==context()||generation!==c.generation)return;
+  if(kind==='catalog'&&(!Array.isArray(r.products)||r.products.some(p=>!p||typeof p!=='object'))||kind==='my-tickets'&&(!Array.isArray(r.tickets)||r.tickets.some(t=>!t||typeof t!=='object')))throw Error('commerce-read-response-invalid');
   if(kind==='ticket-room-state'){
    if(c.view==='ticket-manage'&&r.code!==c.ownedPtn?.code)throw Error('not-found');
    c.ticketRoom=r;c.scheduleDraft=null;c.stationDraft=null;c.delegateSearch=null;
@@ -137,7 +153,7 @@ async function load(kind,more=false,quiet=false){
   if(kind==='my-expansion-balance'){if(!Number.isSafeInteger(r.quantity)||r.quantity<0)throw Error('invalid-expansion-balance');c.expansionBalance=r.quantity;}
   if(r.orders){c.orders=more?[...(c.orders||[]),...r.orders]:r.orders;c.ordersCursor=r.nextCursor;}
   if(kind==='admin-config'){c.config=r.config;c.capabilities=r.capabilities;c.configDraft={enabled:r.config?.enabled===true,paymentHours:r.config?.paymentHours||48,bankCode:r.config?.bank?.bankCode||'',bankName:r.config?.bank?.bankName||'',branch:r.config?.bank?.branch||'',accountName:r.config?.bank?.accountName||'',accountNumber:r.config?.bank?.accountNumber||''};}
- }catch(e){if(c===context()&&generation===c.generation)c.error=kind==='ticket-room-state'?ticketRoomReadError(e):errorMessage(e);}finally{if(c===context()&&generation===c.generation){c.loading=false;render();}}
+ }catch(e){if(c===context()&&generation===c.generation)c.error=kind==='ticket-room-state'?ticketRoomReadError(e):boundedReadKinds.has(kind)?commerceReadError(e):errorMessage(e);}finally{if(c===context()&&generation===c.generation){c.loading=false;render();}}
 }
 async function mutate(payload){
  const c=context();if(c.busy||c.loading)return;
@@ -179,7 +195,22 @@ async function mutate(payload){
   else render();
  }}
 }
-function schedule(kind,empty){const c=context();if(empty&&!c.loading&&!c.busy&&!c.error)setTimeout(()=>load(kind),0);}
+function schedule(kind,empty){
+ const c=context();if(!empty||c.loading||c.busy||c.error)return;
+ // A queued catalog/wallet read must belong to the still-visible surface.
+ // Do not allow an old timer to acquire the current view's loading lock.
+ if(!boundedReadKinds.has(kind)){setTimeout(()=>load(kind),0);return;}
+ const surface=()=>[typeof activeTab==='undefined'?null:activeTab,c.view,c.ticketsOpen,c.ticketRoomOpen,c.generation].join('|');
+ const version=surface(),scheduled=c.scheduledCommerceReads||(c.scheduledCommerceReads=new Map());
+ if(scheduled.get(kind)?.version===version)return;
+ const token={version};scheduled.set(kind,token);
+ setTimeout(()=>{
+  if(scheduled.get(kind)!==token)return;scheduled.delete(kind);
+  if(c!==context()||surface()!==version||c.loading||c.busy||c.error)return;
+  if(kind==='catalog'?c.products!==null:c.tickets!==null)return;
+  void load(kind);
+ },0);
+}
 function productDetails(p,c){
  const expansion=p.delivery.kind==='room_expansion';
  const qty=Number.isInteger(c.expansionQty)?c.expansionQty:1;
