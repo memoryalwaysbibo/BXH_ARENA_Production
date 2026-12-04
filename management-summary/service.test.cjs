@@ -15,7 +15,7 @@ function fixture(user=profile,data=rooms(12),parents={}){
   assert.ok(!ref.fields.includes('data')&&!ref.fields.includes('bracketView'));
   const valueAt=(row,key)=>key.split('.').reduce((value,part)=>value?.[part],row);
   const selected=data.filter(row=>ref.filters.every(([key,op,value])=>valueAt(row,key)===value));
-  return{docs:selected.map(row=>({id:row.code,data:()=>{
+  return{docs:selected.map(row=>({id:row.code,createTime:row.createTime,data:()=>{
    const projected={};for(const key of ref.fields){const value=valueAt(row,key);if(value===undefined)continue;
     const parts=key.split('.');let target=projected;for(const part of parts.slice(0,-1))target=target[part]||=( {} );target[parts.at(-1)]=value;
    }return projected;
@@ -150,4 +150,34 @@ test('live, completed and registration-closed filters are distinct and pin canno
  }
  assert.equal((await t.call({status:'all',search:'DDDDDD',pinCode:'BXH-AAAAAA'})).items[0].code,'BXH-DDDDDD');
  const tester={role:'tester',active:true};assert.equal((await fixture(tester,data).call({status:'all',pinCode:'BXH-AAAAAA'})).items.length,0);
+});
+
+test('V6 room type filtering, counts and five-row pagination precede room data reads',async()=>{
+ const data=rooms(16).map((r,i)=>({...r,ladderMode:i%2?'general':'ranked'}));
+ data.push(room('BXH-COM001',{eventAuthority:'community',ladderMode:'general'}));
+ const t=fixture(profile,data),q={viewVersion:6,roomType:'ranked',status:'all'},first=await t.call(q);
+ assert.equal(first.viewVersion,6);assert.equal(first.roomType,'ranked');assert.equal(first.counts.all,8);
+ assert.deepEqual(first.items.map(x=>x.code),['BXH-000000','BXH-000002','BXH-000004','BXH-000006','BXH-000008']);
+ assert.deepEqual(t.rosterReads[0],first.items.map(x=>x.code));
+ const second=await t.call({...q,cursor:first.nextCursor});assert.equal(second.items.length,3);assert.equal(second.hasMore,false);
+ await assert.rejects(t.call({...q,roomType:'general',cursor:first.nextCursor}),/invalid-cursor/);
+ await assert.rejects(t.call({viewVersion:6,kind:'community',roomType:'general'}),/invalid-argument/);
+ const general=await t.call({...q,roomType:'general'});assert.equal(general.counts.all,8);assert(general.items.every(x=>x.ladderMode==='general'&&x.eventAuthority!=='community'));
+ assert.deepEqual((await t.call({viewVersion:6,kind:'community',status:'all'})).items.map(x=>x.code),['BXH-COM001']);
+});
+test('V6 scheduling order uses start time, event date, immutable creation time and registration opening time',async()=>{
+ const r=(code,extra)=>room(code,{ladderMode:'ranked',...extra});
+ const data=[r('LIVE-B',{tournamentPhase:'live',eventDate:'2026-10-30',startAt:'15:00'}),r('LIVE-A',{tournamentPhase:'live',eventDate:'2026-10-30',startAt:'13:00'}),
+ r('NEXT-B',{eventDate:'2026-11-03'}),r('NEXT-A',{eventDate:'2026-11-01'}),
+ r('DONE-A',{archiveStatus:'completed',eventDate:'2026-10-20'}),r('DONE-B',{archiveStatus:'completed',eventDate:'2026-10-21'}),
+ r('DRAFT-A',{registrationStatus:'draft',eventDate:'',createTime:{seconds:100}}),r('DRAFT-B',{registrationStatus:'draft',eventDate:'',createTime:{seconds:200}}),
+ r('OPEN-LATE',{registrationStatus:'scheduled',registrationOpenAt:NOW+3000,eventDate:'2026-11-02'}),r('OPEN-EARLY',{registrationStatus:'scheduled',registrationOpenAt:NOW+1000,eventDate:'2026-11-04'}),
+ r('CLOSED-A',{registrationStatus:'closed',eventDate:'2026-11-05'}),r('CLOSED-B',{registrationStatus:'closed',eventDate:'2026-11-06'})];
+ const t=fixture(profile,data),q={viewVersion:6,roomType:'ranked'};
+ for(const [status,expected] of [['live',['LIVE-A','LIVE-B']],['open',['NEXT-A','NEXT-B']],['done',['DONE-B','DONE-A']],['draft',['DRAFT-B','DRAFT-A']],['upcoming',['OPEN-EARLY','OPEN-LATE']],['registration_closed',['CLOSED-A','CLOSED-B']]]){
+  const result=await t.call({...q,status});assert.deepEqual(result.items.map(x=>x.code),expected);
+ }
+ const seen=[];let cursor=null;do{const result=await t.call({...q,status:'all',cursor});seen.push(...result.items.map(x=>x.code));cursor=result.nextCursor;}while(cursor);
+ assert.deepEqual(seen,['LIVE-A','LIVE-B','NEXT-A','OPEN-LATE','NEXT-B','OPEN-EARLY','CLOSED-A','CLOSED-B','DONE-B','DONE-A','DRAFT-B','DRAFT-A']);
+ data.find(x=>x.code==='DRAFT-A').updatedAt=999999999;assert.equal((await t.call({...q,status:'draft'})).items[0].code,'DRAFT-B');
 });
