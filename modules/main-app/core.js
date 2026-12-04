@@ -14518,7 +14518,34 @@ function renderPeopleManagement(){
   return (peopleRosterSection==="bracket"?"":bracketCommitStatusHtml(true))+syncError+pendingBanner+(typeof adminRosterPendingHtml==='function'?adminRosterPendingHtml():'')+adminCheckinPendingHtml()+subnav+'<div class="btn-row" style="margin-bottom:10px"><button class="btn btn-ghost btn-sm" data-action="people-section" data-section="staff">工作人員與裁判設定</button></div>'+waitlistShortcut+(state.cloudCode&&needsCheckin&&canManageRegistrationRoster()?window.BXHQrCheckin?.button()||"":"")+'<div id="people-roster-view">'+rosterTools+(panels[peopleRosterSection]||confirmedPanel)+'</div>';
 }
 
-function renderBxhEventTemplateSettingsSection(readOnly){
+// Presentation only: disclosures retain their open state across render() for
+// the currently visible room. All original fields remain mounted in the DOM.
+function captureSettingsLayoutOpen(roomId){
+  const page=typeof document!=="undefined"?document.querySelector?.(".settings-compact-page"):null;
+  if(!page||page.dataset.settingsLayoutRoom!==String(roomId||""))return {};
+  return Object.fromEntries(Array.from(page.querySelectorAll("details[data-settings-section]"),el=>[el.dataset.settingsSection,el.open]));
+}
+function settingsLayoutSectionStart(key,num,title,desc,openSections={}){
+  return `<details class="panel settings-layout-section" data-settings-section="${key}" ${openSections[key]===false?"":"open"}>
+    <summary class="settings-section-head"><span class="settings-section-num">${num}</span><span class="settings-layout-heading"><span class="settings-section-title">${title}</span><span class="settings-section-desc">${desc}</span></span></summary>
+    <div class="settings-layout-body">`;
+}
+function bindSettingsLayoutNavigation(root=document){
+  const page=root.querySelector?.(".settings-compact-page");
+  if(!page)return;
+  page.querySelectorAll("[data-settings-jump]").forEach(button=>{
+    button.addEventListener("click",()=>{
+      const section=Array.from(page.querySelectorAll("details[data-settings-section]")).find(el=>el.dataset.settingsSection===button.dataset.settingsJump);
+      if(!section)return;
+      section.open=true;
+      const header=root.querySelector(".stickytop");
+      section.style.scrollMarginTop=((header?.getBoundingClientRect().height||0)+12)+"px";
+      section.querySelector("summary")?.focus({preventScroll:true});
+      section.scrollIntoView({block:"start"});
+    });
+  });
+}
+function renderBxhEventTemplateSettingsSection(readOnly,openSections={}){
   if(!canUseBxhStandardTemplate()) return "";
   const ui=bxhEventTemplateContext();
   if(!ui.template && !ui.loading && !ui.error) setTimeout(()=>loadBxhEventTemplate(false),0);
@@ -14530,8 +14557,7 @@ function renderBxhEventTemplateSettingsSection(readOnly){
   const latestVersion=ui.template?String(ui.template.versionLabel||("v"+ui.template.version)):"";
   const outdated=!!(selected&&roomSnap&&ui.template&&Number(roomSnap.version)!==Number(ui.template.version));
   let body="";
-  body+='<div class="settings-section-head"><span class="settings-section-num">4</span><span class="settings-section-title">BXH 賽事公版</span><span class="settings-section-desc">固定規則、注意事項與賽事定位</span></div>';
-  body+='<div class="panel settings-flow-panel">';
+  body+=settingsLayoutSectionStart("template","05","BXH 賽事公版","固定規則、注意事項與賽事定位",openSections);
   body+='<label class="checkbox-row" style="align-items:flex-start;gap:10px;"><input type="checkbox" data-action="event-template-toggle" '+(selected?'checked':'')+' '+((readOnly||ui.loading||!!ui.error)?'disabled':'')+'><span><b>套用 BXH 賽事公版</b><br><span class="hint">勾選後，本場會保存當下公版快照；未來公版更新不會改動這場歷史內容。</span></span></label>';
   if(ui.loading) body+='<div class="hint" style="margin-top:10px;">正在讀取最新公版……</div>';
   if(ui.error) body+='<div class="banner warn" style="margin-top:10px;"><span>'+esc(ui.error)+'</span><button class="btn btn-ghost btn-sm" data-action="event-template-refresh">重新整理</button></div>';
@@ -14558,7 +14584,7 @@ function renderBxhEventTemplateSettingsSection(readOnly){
   }else if(isStaffTier()){
     body+='<div class="hint" style="margin-top:10px;">工作人員可為本場套用公版；公版本體由管理員維護。</div>';
   }
-  body+='</div>';
+  body+='</div></details>';
   return body;
 }
 
@@ -14576,7 +14602,9 @@ function renderSettings(){
   const registrationChoice=registrationFormDraft?!!registrationFormDraft.registrationEnabled:!!state.meta.registrationEnabled;
   const ladderMode=d.ladderMode==="ranked"?"ranked":"general";
 
-  return `<section class="settings-compact-page">
+  const layoutRoom=String(state.id||"");
+  const openSections=captureSettingsLayoutOpen(layoutRoom);
+  return `<section class="settings-compact-page" data-settings-layout-room="${esc(layoutRoom)}">
   ${managedRegistrationSettingsNotice()}
   ${!state.cloudCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)?'<details class="settings-compact-help"><summary>ⓘ V3 說明</summary><p class="hint">V3 採先卡位後審核；支援個人及團體賽、備取與既有相容附魔模式，正取驗收範圍最多 192 人。</p></details>':''}
   ${settingsReadOnly?'<details class="settings-compact-help settings-readonly-banner"><summary>🔒 賽事已封存・設定與發布已停用</summary><p>請至賽事紀錄解除封存後編輯；系統關閉者僅最高管理員可恢復。</p></details>':''}
@@ -14604,13 +14632,16 @@ function renderSettings(){
 
   ${partnerSettings?"":`<div class="settings-registration-compact"><span class="hint">報名方式</span><button class="btn btn-sm ${registrationChoice?"btn-primary":"btn-ghost"}" data-action="set-registration-enabled" data-value="true" ${state.bracketSize>0||onsiteRegistrationSettingsLocked()?'disabled':''}>線上報名</button></div>`}
 
-  <div class="settings-section-head">
-    <span class="settings-section-num">1</span>
-    <span class="settings-section-title">活動基本資料</span>
-    <span class="settings-section-desc">名稱、日期與場地</span>
+  <div class="settings-layout-nav" role="group" aria-label="快速前往設定區段">
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="basic">01 基本資料</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="battle">02 對戰</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="time">03 時間</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="registration">04 報名</button>
+    ${canUseBxhStandardTemplate()?'<button type="button" class="btn btn-ghost btn-sm" data-settings-jump="template">05 公版</button>':""}
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="share">06 分享</button>
   </div>
-  <div class="panel settings-flow-panel">
-    <div class="settings-mini-title">活動資訊</div>
+
+  ${settingsLayoutSectionStart("basic","01","活動基本資料","名稱、日期與場地",openSections)}
     <div class="field">
       <label>賽事類型</label>
       ${ladderModeLocked?`<div class="banner warn"><span>本場已有比賽結果或已完成封存，賽事類型已鎖定。</span></div>`:""}
@@ -14637,17 +14668,11 @@ function renderSettings(){
       </label>
     </div>
 
-  </div>
+  </div></details>
 
-  <div class="settings-section-head">
-    <span class="settings-section-num">2</span>
-    <span class="settings-section-title">對戰架構</span>
-    <span class="settings-section-desc">決定怎麼打、幾台、如何判定勝負</span>
-  </div>
-  <div class="panel settings-flow-panel">
+  ${settingsLayoutSectionStart("battle","02","對戰架構","對戰形式、賽制與裁判台",openSections)}
     <div class="settings-match-grid settings-match-grid-single">
       <div>
-        <div class="settings-mini-title">對戰架構</div>
         <div class="field"><label>對戰形式</label><select id="f-battle-mode" data-settings-draft="battleMode" ${onsiteRosterLocked?'disabled title="現場候補抽選期間，對戰形式已鎖定"':''}>
           <option value="individual" ${d.battleMode!=="team"?"selected":""}>個人戰</option>
           <option value="team" ${d.battleMode==="team"?"selected":""}>團體戰</option>
@@ -14672,11 +14697,9 @@ function renderSettings(){
       </div>
     </div>
 
-  </div>
+  </div></details>
 
-  <div class="settings-section-head"><span class="settings-section-num">3</span><span class="settings-section-title">活動時間與報名</span></div>
-  <div class="panel settings-flow-panel">
-    <div class="settings-mini-title">活動時間</div>
+  ${settingsLayoutSectionStart("time","03","活動時間與報到","報到時間、開賽時間及報到規則",openSections)}
     <div class="settings-time-flow settings-time-flow-left">
       <div class="settings-time-row">
         <div class="settings-time-index">A</div>
@@ -14715,31 +14738,23 @@ function renderSettings(){
       </div>
     `:""}
 
-    <div class="settings-inner-divider"></div>
+  </div></details>
+
+  ${settingsLayoutSectionStart("registration","04","線上報名設定","組別、名額、費用與發布狀態",openSections)}
     ${registrationChoice?`
-      <div class="settings-mini-title">線上報名設定</div>
       <div class="settings-integrated-registration">${renderRegistrationSettingsPanel(false)}</div>
     `:`
       <div class="settings-mini-title">既有現場房間</div>
       <p class="hint">${partnerSettings?'本場保留原有設定與名單。':'本場保留原有設定與名單。若要開放帳號報名，請選擇上方「線上報名」並完成設定。'}</p>
     `}
-  </div>
+  </div></details>
 
-  ${renderBxhEventTemplateSettingsSection(settingsReadOnly)}
-  ${settingsCloudFeedbackHtml()}
-  <div class="settings-save-bar">
-    <div>
-      <strong>${settingsCloudFeedback()?.status==='saving'?'雲端儲存中…':settingsCloudFeedback()?.status==='failed'?'雲端儲存尚未確認':settingsFormDraftDirty||registrationFormDraftDirty?'尚有未儲存設定':!state.cloudCode?(isPartnerOrganizerMode()?'本機草稿，尚未建立房號':'草稿已儲存，尚未發布'):'設定已儲存'}</strong>
-      <span>${isPartnerOrganizerMode()&&!state.cloudCode?'此頁設定僅儲存在目前裝置；選券建房後才會取得 PTN 房號。':'活動資料、時間、賽制與線上報名資料會一起儲存。'}</span>
-    </div>
-    <button class="btn btn-primary" data-action="save-meta" ${settingsReadOnly||onsiteRosterLocked||settingsCloudFeedback()?.status==='saving'?'disabled':''} ${onsiteRosterLocked?'aria-describedby="onsite-registration-lock-notice"':''}>${settingsReadOnly?'已完成・設定鎖定':onsiteRosterLocked?'候補抽選中・暫停儲存':'儲存賽事設定'}</button>
-    ${renderTournamentPublishAction(settingsReadOnly)}
-  </div>
+  ${renderBxhEventTemplateSettingsSection(settingsReadOnly,openSections)}
 
-  <div class="panel" style="margin-top:14px;">
-    <div class="panel-title">賽事分享中心</div>
-    ${state.cloudCode?`<p class="hint">房間代碼 ${esc(state.cloudCode)}｜可產生活動入口、報名、觀賽、對戰表與賽事結果網址及 QR。</p><div class="btn-row"><button class="btn btn-primary" data-action="open-share-modal">開啟分享中心</button><button class="btn btn-ghost" data-action="cloud-copy-code">複製房間代碼</button></div>`:`<p class="hint">請先點選上方「完成架構並發布」，成功後即可產生分享網址與 QR。</p>`}
-  </div>
+
+  ${settingsLayoutSectionStart("share","06","賽事分享中心","房間代碼、分享網址與 QR",openSections)}
+    ${state.cloudCode?`<p class="hint">房間代碼 ${esc(state.cloudCode)}｜可產生活動入口、報名、觀賽、對戰表與賽事結果網址及 QR。</p><div class="btn-row"><button class="btn btn-primary" data-action="open-share-modal">開啟分享中心</button><button class="btn btn-ghost" data-action="cloud-copy-code">複製房間代碼</button></div>`:`<p class="hint">請先點選下方「完成架構並發布」，成功後即可產生分享網址與 QR。</p>`}
+  </div></details>
 
   <details class="settings-compact-help settings-danger settings-maintenance-tools">
     <summary>維護工具（進階）</summary>
@@ -14753,6 +14768,15 @@ function renderSettings(){
       <input type="file" id="import-file-input" accept="application/json" style="display:none;">
     </div></div>
   </details>
+  ${settingsCloudFeedbackHtml()}
+  <div class="settings-save-bar">
+    <div>
+      <strong>${settingsCloudFeedback()?.status==='saving'?'雲端儲存中…':settingsCloudFeedback()?.status==='failed'?'雲端儲存尚未確認':settingsFormDraftDirty||registrationFormDraftDirty?'尚有未儲存設定':!state.cloudCode?(isPartnerOrganizerMode()?'本機草稿，尚未建立房號':'草稿已儲存，尚未發布'):'設定已儲存'}</strong>
+      <span>${isPartnerOrganizerMode()&&!state.cloudCode?'此頁設定僅儲存在目前裝置；選券建房後才會取得 PTN 房號。':'活動資料、時間、賽制與線上報名資料會一起儲存。'}</span>
+    </div>
+    <button class="btn btn-primary" data-action="save-meta" ${settingsReadOnly||onsiteRosterLocked||settingsCloudFeedback()?.status==='saving'?'disabled':''} ${onsiteRosterLocked?'aria-describedby="onsite-registration-lock-notice"':''}>${settingsReadOnly?'已完成・設定鎖定':onsiteRosterLocked?'候補抽選中・暫停儲存':'儲存賽事設定'}</button>
+    ${renderTournamentPublishAction(settingsReadOnly)}
+  </div>
   </section>`;
 }
 function trophySvg(){
@@ -20281,14 +20305,14 @@ function courtForceExitConfirmation(change,m){
     }};
 }
 function renderNewTournamentRegistrationVersion(){
-  return `<fieldset style="min-width:0;margin:12px 0;padding:8px;border:1px solid var(--border,#454955);border-radius:9px">
-    <legend style="padding:0 4px;font-weight:700">報名流程版本</legend>
-    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px" aria-label="報名流程版本">
-      <button type="button" class="btn btn-primary" aria-pressed="true" style="min-width:0;min-height:44px;padding:5px 2px;white-space:normal;display:block;line-height:1.22"><strong>V1</strong><br>標準報名</button>
-      <button type="button" class="btn btn-ghost" disabled aria-pressed="false" style="min-width:0;min-height:44px;padding:5px 2px;white-space:normal;display:block;line-height:1.22"><strong>V2</strong><br>排隊報名</button>
-      <button type="button" class="btn btn-ghost" data-action="v3-create-open" ${isSuperAdmin()?'':'disabled'} aria-pressed="false" style="min-width:0;min-height:44px;padding:5px 2px;white-space:normal;display:block;line-height:1.22"><strong>V3</strong><br>先保留名額</button>
+  return `<fieldset class="settings-version-picker">
+    <legend>報名流程版本</legend>
+    <div class="settings-version-options" aria-label="報名流程版本">
+      <button type="button" class="btn btn-primary settings-version-card" aria-pressed="true"><strong>V1</strong><span>標準報名</span><span class="settings-version-status" aria-hidden="true">✓</span></button>
+      <button type="button" class="btn btn-ghost settings-version-card" disabled aria-pressed="false"><strong>V2</strong><span>排隊報名</span><span class="settings-version-status">未開放</span></button>
+      <button type="button" class="btn btn-ghost settings-version-card" data-action="v3-create-open" ${isSuperAdmin()?'':'disabled'} aria-pressed="false"><strong>V3</strong><span>先保留名額</span><span class="settings-version-status">${isSuperAdmin()?"›":"未開放"}</span></button>
     </div>
-    <p class="hint" style="margin:6px 0 0">${isSuperAdmin()?'V3 由最高管理員建立獨立草稿；V1 不變。':'目前僅開放 V1。'}</p>
+    <p class="hint">${isSuperAdmin()?'V3 由最高管理員建立獨立草稿；V1 不變。':'目前僅開放 V1。'}</p>
   </fieldset>`;
 }
 
@@ -22684,6 +22708,7 @@ function bindDynamicInputs(){
       initHalfHourTimePickers(document);
       initHalfHourDatetimePickers(document);
       freezeArchivedControls();
+      bindSettingsLayoutNavigation(document);
       bindAiCreatePosterInputs();
       const aiCreateSource=document.getElementById("ai-create-source-text");
       if(aiCreateSource){

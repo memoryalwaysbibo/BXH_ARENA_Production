@@ -5,8 +5,8 @@ function fn(name){const start=src.indexOf('function '+name+'(');assert(start>=0)
 test('settings page order and single integrated publication route',()=>{
   const render=fn('renderSettings');
   assert(render.indexOf('活動基本資料')<render.indexOf('對戰架構'));
-  assert(render.indexOf('對戰架構')<render.indexOf('活動時間與報名'));
-  assert(render.indexOf('裁判台／戰鬥台數量')<render.indexOf('活動時間與報名'));
+  assert(render.indexOf('對戰架構')<render.indexOf('活動時間與報到'));
+  assert(render.indexOf('裁判台／戰鬥台數量')<render.indexOf('活動時間與報到'));
   assert.match(render,/data-action="switch-tab" data-tab="management">返回賽事管理/);
   assert.equal((render.match(/renderTournamentPublishAction\(settingsReadOnly\)/g)||[]).length,1);
   assert.match(fn('renderRegistrationSettingsPanel'),/\$\{showModeSelector\?`<div class="registration-publish-actions">/);

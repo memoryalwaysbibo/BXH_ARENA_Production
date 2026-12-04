@@ -1048,3 +1048,73 @@ body .celebration-overlay{z-index:3000!important;}
  .settings-compact-page .settings-time-flow{grid-template-columns:repeat(2,minmax(0,1fr))}
  .settings-compact-page .settings-integrated-registration .grid{gap:6px}
 }
+
+/* Tournament settings layout: native disclosures, original theme classes,
+   and a single action rail. These rules never select other settings pages. */
+.settings-compact-page{min-width:0}
+.settings-compact-page .settings-layout-nav{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;
+  margin:12px 0 16px;
+}
+.settings-compact-page .settings-layout-nav .btn{min-width:0;white-space:normal;line-height:1.25}
+.settings-compact-page .settings-layout-section{padding:0!important;margin:0 0 12px;min-width:0}
+.settings-compact-page .settings-layout-section>summary{
+  list-style:none;cursor:pointer;margin:0;padding:13px 16px;min-height:54px;
+  display:flex;align-items:center;gap:12px;
+}
+.settings-compact-page .settings-layout-section>summary::-webkit-details-marker{display:none}
+.settings-compact-page .settings-layout-section>summary::after{
+  content:"";width:8px;height:8px;flex:0 0 8px;
+  border-right:2px solid currentColor;border-bottom:2px solid currentColor;
+  transform:rotate(45deg);margin-inline:4px 2px;
+}
+.settings-compact-page .settings-layout-section[open]>summary::after{transform:rotate(225deg)}
+.settings-compact-page .settings-layout-section[open]>summary{border-bottom:1px solid var(--border)}
+.settings-compact-page .settings-layout-heading{display:grid;gap:2px;flex:1;min-width:0}
+.settings-compact-page .settings-layout-heading .settings-section-desc{display:block;margin:0;line-height:1.35}
+.settings-compact-page .settings-layout-body{padding:14px 16px;min-width:0}
+.settings-compact-page .settings-basic-stack{max-width:none}
+.settings-compact-page .settings-basic-stack>.field:first-child{grid-column:1/-1}
+.settings-compact-page .settings-layout-body .field>input,.settings-compact-page .settings-layout-body .field>select,
+.settings-compact-page .settings-compact-datetime input{width:100%;min-width:0;max-width:100%}
+.settings-compact-page .settings-integrated-registration>.panel{
+  background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;
+}
+.settings-compact-page .settings-integrated-registration>.panel>.panel-title{display:none!important}
+.settings-compact-page .settings-integrated-registration .grid>*{min-width:0}
+.settings-compact-page .settings-integrated-registration .grid:has(.settings-compact-datetime){grid-template-columns:minmax(0,1fr)}
+.settings-compact-page .settings-compact-datetime{flex-wrap:nowrap;align-items:center}
+.settings-compact-page .settings-compact-datetime input{flex:1 1 0}
+.settings-compact-page .settings-compact-datetime button{flex:0 0 auto;padding-inline:9px}
+.settings-compact-page .settings-save-bar{bottom:max(6px,env(safe-area-inset-bottom));background:var(--panel-2,var(--panel));gap:8px}
+.settings-compact-page .settings-save-bar>.btn{min-height:44px;min-width:0;white-space:normal}
+.settings-version-picker{min-width:0;margin:14px 0;padding:0;border:0}
+.settings-version-picker legend{padding:0;margin-bottom:8px;font-weight:700}
+.settings-version-options{display:grid;gap:8px}
+.settings-version-picker .settings-version-card{
+  display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;text-align:left;gap:10px;
+  min-width:0;width:100%;min-height:54px;padding:10px 13px;white-space:normal;
+}
+.settings-version-card strong{font-size:19px;line-height:1.25}
+.settings-version-card .settings-version-status{font-size:12px;text-align:right}
+.settings-version-picker>.hint{margin:9px 0 0;line-height:1.5}
+@media(min-width:721px){
+  .settings-compact-page .settings-layout-nav{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
+  .settings-compact-page .settings-basic-stack{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .settings-compact-page .settings-basic-stack>.venue-settings-grid,
+  .settings-compact-page .settings-basic-stack>.venue-nav-toggle{grid-column:1/-1}
+  .settings-compact-page .settings-basic-stack>.field:first-child{grid-column:auto}
+  .settings-compact-page .settings-integrated-registration .grid:has(.settings-compact-datetime){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+  .settings-compact-page .settings-layout-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .settings-compact-page .settings-layout-section>summary{padding:11px 12px;gap:9px}
+  .settings-compact-page .settings-layout-body{padding:12px}
+  .settings-compact-page .settings-time-flow{grid-template-columns:minmax(0,1fr)}
+  .settings-compact-page .settings-save-bar>div{min-width:0}
+  .settings-compact-page .settings-save-bar>.btn:only-of-type{grid-column:1/-1}
+}
+@media(max-width:360px){
+  .settings-compact-page .settings-match-grid-single>div{grid-template-columns:minmax(0,1fr)}
+  .settings-compact-page .settings-layout-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

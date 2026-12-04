@@ -1,0 +1,37 @@
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs');
+const {setup,fn}=require('../helpers/settings-layout-fixture.cjs');
+const index=fs.readFileSync('index.html','utf8');
+const styles=(index.match(/<link\b[^>]*>/g)||[]).filter(tag=>tag.includes('rel="stylesheet"')&&!/href="https?:\/\//.test(tag)).join('\n');
+test('settings modules, original fields and sticky actions fit the viewport',async({page,baseURL})=>{
+  await page.route('**/*',route=>route.request().url().startsWith(baseURL)?route.continue():route.abort());
+  const fixture=setup();
+  await page.setContent('<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="'+baseURL+'/">'+styles+'</head><body><div class="stickytop"><header class="topbar"><div class="brandtext"><span class="t1">BXH ARENA</span><span class="t2">戰鬥陀螺賽事系統</span></div></header></div><main><div class="bracket-wm-wrap"><div class="bracket-wm-content">'+fixture.renderSettings()+'</div></div></main></body></html>');
+  await page.addScriptTag({content:fn('bindSettingsLayoutNavigation')+'\nbindSettingsLayoutNavigation();'});
+  const basic=page.locator('details[data-settings-section="basic"]');
+  const name=page.locator('#f-name');
+  await expect(name).toHaveValue('測試賽');
+  await name.fill('未儲存的新名稱');
+  await basic.locator('summary').click();
+  await expect(basic).not.toHaveAttribute('open','');
+  await expect(name).toHaveValue('未儲存的新名稱');
+  await page.locator('[data-settings-jump="basic"]').click();
+  await expect(basic).toHaveAttribute('open','');
+  await expect(name).toHaveValue('未儲存的新名稱');
+  await expect(page.locator('[data-action="save-meta"]')).toHaveCount(1);
+  await expect(page.locator('[data-action="open-registration-publish-preview"]')).toHaveCount(1);
+  await page.evaluate(()=>window.scrollTo(0,0));
+  const metrics=await page.evaluate(()=>({
+    width:document.documentElement.clientWidth,
+    scrollWidth:document.documentElement.scrollWidth,
+    barBottom:document.querySelector('.settings-save-bar').getBoundingClientRect().bottom,
+    viewportHeight:innerHeight,
+    clipped:[...document.querySelectorAll('.settings-layout-body input:not([type=hidden]):not([type=file]),.settings-layout-body select')].filter(el=>{
+      const r=el.getBoundingClientRect(),parent=el.closest('.settings-layout-section').getBoundingClientRect();
+      return r.width>0&&(r.right>parent.right+2||r.left<parent.left-2);
+    }).map(el=>el.id)
+  }));
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.width+2);
+  expect(metrics.clipped).toEqual([]);
+  expect(metrics.barBottom).toBeLessThanOrEqual(metrics.viewportHeight+2);
+});
