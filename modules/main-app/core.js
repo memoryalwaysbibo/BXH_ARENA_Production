@@ -6366,6 +6366,8 @@ function partnerOrganizerGrant(){
   return activeMode==="partner_organizer" && window.BXHPartnerOrganizer ? window.BXHPartnerOrganizer.grant(userProfile) : null;
 }
 function isPartnerOrganizerMode(){ return !!partnerOrganizerGrant(); }
+// A PTN management session never falls back to legacy official room state.
+function isPtnWorkspace(){return activeMode==='partner_organizer'&&hasAdminAccess();}
 function eventStaffMemberships(){ return userProfile&&userProfile.eventStaffMemberships&&typeof userProfile.eventStaffMemberships==="object"?userProfile.eventStaffMemberships:{}; }
 function isEventStaffMode(){ return activeMode==="event_staff"; }
 function currentEventStaffMembership(st=state){
@@ -17882,6 +17884,7 @@ function renderStaffRegistrationRoster(){
     </div></div></section>`;
 }
 function canManageRegistrationRoster(){
+  if(isPtnWorkspace())return false;
   if(!firebaseUser || userProfile?.active===false) return false;
   if(isCommunityRoomOwner() && state.createdBy===firebaseUser.uid) return true;
   return hasAdminAccess() && (!isTester() || isOwnTestTournament());
@@ -17893,6 +17896,7 @@ function canCatchUpCommunityRegistrationRoster(){
 }
 function registrationRosterViewTab(){ return appPhase==="community-room"?communityRoomActiveTab:activeTab; }
 function registrationRosterContextKey(){
+  if(isPtnWorkspace())return JSON.stringify(['ptn',currentAuthUid(),activeMode,appPhase,activeTab]);
   return JSON.stringify([state.id,state.cloudCode,currentAuthUid(),currentRole,appPhase,registrationRosterViewTab()]);
 }
 function registrationRosterPeopleView(){
@@ -20863,8 +20867,8 @@ function rememberAuthenticatedView(){
  rememberManagedRoomView();
  if(!firebaseUser?.uid||!userProfile||userProfile.active!==true||guestReadOnlyMode)return;
  if(!['app','account-management','player-center','tournament-detail'].includes(appPhase))return;
- try{sessionStorage.setItem(AUTH_VIEW_KEY,JSON.stringify({uid:firebaseUser.uid,phase:appPhase,mode:activeMode,tab:activeTab,playerTab:playerActiveTab,profileSection:playerProfileSection,adminPage:superAdminManagementPage,cloudCode:state.cloudCode||'',detailCode:tournamentDetailCode||''}));}catch(e){}
- if(appPhase==="app"&&activeTab==="referee") rememberRefereeWorkstation();
+ try{sessionStorage.setItem(AUTH_VIEW_KEY,JSON.stringify({uid:firebaseUser.uid,phase:appPhase,mode:activeMode,tab:activeTab,playerTab:playerActiveTab,profileSection:playerProfileSection,adminPage:superAdminManagementPage,cloudCode:isPtnWorkspace()?'':state.cloudCode||'',detailCode:tournamentDetailCode||''}));}catch(e){}
+ if(appPhase==="app"&&activeTab==="referee"&&!isPtnWorkspace()) rememberRefereeWorkstation();
 }
 function restoreAuthenticatedView(uid,intent){
  if(authViewRestoreAttempted)return false;
@@ -20883,7 +20887,7 @@ function restoreAuthenticatedView(uid,intent){
  }
  if(v.phase==='app'&&(intent==='admin'||intent==='partner_organizer'||intent==='event_staff')){
   appPhase='app';
-  activeTab=v.cloudCode===(state.cloudCode||'')&&['management','ladder','live','bracket','referee','duty','referee-admin','registrations','settings','people','operations','history','version'].includes(v.tab)?v.tab:'management';
+  activeTab=intent==='partner_organizer'?'management':v.cloudCode===(state.cloudCode||'')&&['management','ladder','live','bracket','referee','duty','referee-admin','registrations','settings','people','operations','history','version'].includes(v.tab)?v.tab:'management';
   if(activeTab==='referee-admin'&&(window.BXH_REFEREE_CERTIFICATES_V1!==true||!canManageRefereeCertificates()))activeTab='management';
   adminTournamentListLoaded=false;return true;
  }
@@ -21571,6 +21575,7 @@ function adminManagementContextHtml(){
     return publicManagementContextHtml();
   }
   const ticket=window.BXHCommerce?.ticketManagementContext?.();
+  if(isPtnWorkspace()&&(!ticket||activeTab==='management'))return '';
   if(ticket){
     const phase=ticket.verified?({waiting:'等待開賽',live:'進行中',done:'已結束',cancelled:'已取消'})[ticket.phase]||'票券房管理':'正在驗證管理權限';
     return `<div class="admin-context-hud"><span class="badge ${ticket.phase==='live'?'badge-neon':'badge-metal'}">${esc(phase)}</span><span class="admin-context-code"><span>票券賽事 ${esc(ticket.code)}</span></span></div>`;
@@ -21744,6 +21749,7 @@ function renderTournamentManagementTab(){
   }
   const ticketCreation=window.BXHCommerce?.ticketCreationPage?.();
   if(ticketCreation)return ticketCreation;
+  if(isPtnWorkspace())return window.BXHCommerce?.ptnStandardManagementPage?.()||'<div class="panel">合作主辦賽事尚未確認，請重新登入。</div>';
   if(!adminTournamentListLoaded && !adminTournamentListBusy){
     setTimeout(()=>{ if(!adminTournamentListLoaded&&!adminTournamentListBusy)loadAdminTournamentList(); }, 0);
   }
@@ -21979,7 +21985,7 @@ function reconcileAdminTournamentListContext(){
   if(adminTournamentListContextKey!==adminTournamentListIdentityKey()) resetAdminTournamentListContext();
 }
 function adminTournamentListVisible(){
-  return appPhase==="app"&&activeTab==="management"&&!document.hidden&&hasAdminAccess();
+  return appPhase==="app"&&activeTab==="management"&&!document.hidden&&hasAdminAccess()&&!isPtnWorkspace();
 }
 function scheduleAdminTournamentListRefresh(){
   if(adminTournamentListRefreshTimer||!adminTournamentListLoaded||!adminTournamentListVisible())return;
@@ -22039,7 +22045,7 @@ function adminTournamentListDeadline(work,stage="query"){
 }
 function loadAdminTournamentList({force=false,append=false}={}){
   reconcileAdminTournamentListContext();
-  if(!hasAdminAccess() || !currentAuthUid()) return Promise.resolve();
+  if(isPtnWorkspace()||!hasAdminAccess() || !currentAuthUid()) return Promise.resolve();
   if(adminTournamentListPromise && !force) return adminTournamentListPromise;
   if(append&&!adminTournamentListHasMore)return Promise.resolve();
   const generation=++adminTournamentListGeneration,key=adminTournamentListContextKey;
@@ -22093,6 +22099,7 @@ function readManagedRoomRecord(){
 }
 function managedRoomPinRequest(){return adminTournamentListFocusCode?{pinCode:adminTournamentListFocusCode}:{};}
 function rememberManagedRoomView({entered=false}={}){
+  if(isPtnWorkspace())return;
   if(!hasAdminAccess()||guestReadOnlyMode||appPhase!=="app"||!state.cloudCode)return;
   const saved=readManagedRoomRecord();
   if(!entered&&saved?.code!==state.cloudCode)return;
@@ -22105,6 +22112,7 @@ function rememberManagedRoomView({entered=false}={}){
   try{localStorage.setItem(managedRoomStorageKey(),JSON.stringify(record));}catch{}
 }
 async function openManagedTournament(code,{openHistory=false,resume=false,isCurrent=()=>true}={}){
+  if(isPtnWorkspace())return false;
   if(!hasAdminAccess()||(managedRoomOpenBusy&&managedRoomOpenBusy.actor===currentAuthUid()&&managedRoomOpenBusy.mode===activeMode))return false;
   const actor=currentAuthUid(),mode=activeMode,generation=++managedRoomEntryGeneration;
   const current=()=>generation===managedRoomEntryGeneration&&actor===currentAuthUid()&&mode===activeMode&&hasAdminAccess()&&isCurrent();
@@ -22153,7 +22161,7 @@ async function openManagedTournament(code,{openHistory=false,resume=false,isCurr
   }
 }
 async function restoreLastManagedRoom(uid,intent,isCurrent){
-  if(!['admin','partner_organizer','event_staff'].includes(intent)||guestReadOnlyMode||getTournamentEntryFromUrl()||pendingRegistrationCode)return false;
+  if(!['admin','event_staff'].includes(intent)||guestReadOnlyMode||getTournamentEntryFromUrl()||pendingRegistrationCode)return false;
   const key=uid+':'+intent;
   if(managedRoomRestoreAttempted===key)return false;
   managedRoomRestoreAttempted=key;
@@ -22251,7 +22259,7 @@ function renderRefereeCourtView(app,html){
     app.__bxhMaintenanceKey=null;
     return true;
   }
-  if(refereeCourtFocusActive()){
+  if(!isPtnWorkspace()&&refereeCourtFocusActive()){
     renderStableRefereeScreen(app,html,refereeCourtViewKey());
     app.__bxhMaintenanceKey=maintenanceKey;
     return true;
@@ -22320,6 +22328,7 @@ function renderApp(){
   else if(activeTab==="referee-admin") content = renderRefereeLicensePage('admin');
   else if(activeTab==="team-preview") content = window.BXHTeamAdminPreview.page();
   else if(activeTab==="ladder") content = wrapBracketWatermark(renderLadderLeaderboardPage(hasAdminAccess()));
+  else if(isPtnWorkspace()&&['live','bracket','referee','registrations','people','operations','settings','history'].includes(activeTab)) content = window.BXHCommerce?.ticketManagedTab?.(activeTab) ?? '<div class="panel"><div class="empty-state">請先從賽事管理選擇合作賽事。</div><button class="btn btn-primary" data-action="switch-tab" data-tab="management">賽事管理</button></div>';
   else if(activeTab==="live") content = window.BXHCommerce?.ticketManagedTab?.('live') ?? wrapBracketWatermark(renderLive());
   else if(activeTab==="bracket") content = window.BXHCommerce?.ticketManagedTab?.('bracket') ?? renderBracket();
   else if(activeTab==="referee") content = window.BXHCommerce?.ticketManagedTab?.('referee') ?? wrapBracketWatermark(renderReferee());
@@ -22349,8 +22358,8 @@ function renderApp(){
         : '<nav class="tabs">'+tabs.map(t=>'<button class="'+(activeTab===t[0]?'active':'')+'" data-action="switch-tab" data-tab="'+t[0]+'">'+t[1]+'</button>').join("")+'</nav>'}
     </div>
     ${accountMenuOverlayHtml()}
-    <main>${isEventStaffMode()?`<div class="banner warn"><span><b>工作人員（活動）模式</b>｜權限僅限受邀且仍有效的活動；活動主辦失去授權時會立即停止操作，既有資料不會刪除。</span></div>`:""}${renderSystemClosureNotice(state)}<div class="mode-management-context">${adminManagementContextHtml()}</div>${testSandboxBannerHtml()}${content}</main>
-    <div id="print-bracket" style="display:none;">${renderPrintBracket()}</div>
+    <main>${isEventStaffMode()?`<div class="banner warn"><span><b>工作人員（活動）模式</b>｜權限僅限受邀且仍有效的活動；活動主辦失去授權時會立即停止操作，既有資料不會刪除。</span></div>`:""}${isPtnWorkspace()?'':renderSystemClosureNotice(state)}<div class="mode-management-context">${adminManagementContextHtml()}</div>${testSandboxBannerHtml()}${content}</main>
+    <div id="print-bracket" style="display:none;">${isPtnWorkspace()?'':renderPrintBracket()}</div>
     ${renderModal()}
     ${celebrationOpen ? renderCelebrationOverlay() : ""}
     ${shareModalOpen ? renderShareModal() : ""}
@@ -23660,7 +23669,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       if(targetTab==="registrations") resetAdminRegistrationsCache(); // always fetch fresh when entering
       if(targetTab==="management" && !adminTournamentListBusy){ adminTournamentListLoaded = false; }
       if(targetTab==="history" && activeTab!=="history" && !historyCloudSyncBusy){ historyCloudSyncLoaded = false; }
-      activeTab = targetTab; mainTabNavCenterRequested=true; if(activeTab!=="history"){ viewingRecordId=null; viewingRecordData=null; } render();
+      activeTab = targetTab; if(isPtnWorkspace())window.BXHCommerce?.activatePtnRoomTab?.(targetTab); mainTabNavCenterRequested=true; if(activeTab!=="history"){ viewingRecordId=null; viewingRecordData=null; } render();
     };
     if(activeTab==="settings" && targetTab!=="settings" && registrationFormDraftDirty){
       openModal({ type:"generic", title:"報名設定尚未儲存", message:"報名設定尚未儲存，確定要離開嗎？", danger:true, confirmLabel:"確定離開", onConfirm: doSwitch });
@@ -28511,7 +28520,7 @@ async function init(){
 
                   if(restoreRaffleIntent()){render();return;}
                   if(restoringSession && await restoreLastManagedRoom(fbUser.uid,intent,authStateIsCurrent)){if(authStateIsCurrent())render();return;}
-                  if(restoringSession && restoreRefereeWorkstationView(fbUser.uid,intent)){render();return;}
+                  if(restoringSession && intent!=='partner_organizer' && restoreRefereeWorkstationView(fbUser.uid,intent)){render();return;}
                   if(restoringSession && restoreAuthenticatedView(fbUser.uid,intent)){render();return;}
                   if(appPhase==="landing" || appPhase==="admin-login" || appPhase==="admin-setup" || appPhase==="admin-success" || appPhase==="player-login" || appPhase==="player-apply" || currentRole==="guest"){
                     if(intent==="partner_organizer"){appPhase="app";activeTab="management";adminTournamentListLoaded=false;render();return;}
