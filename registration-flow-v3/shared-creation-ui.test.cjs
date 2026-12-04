@@ -6,8 +6,9 @@ function fragment(a,b){const i=core.indexOf(a),j=core.indexOf(b,i+a.length);asse
 const valid={ladderMode:'general',battleMode:'individual',formatType:'single',playMode:'standard',registrationEnabled:true,registrationVisibility:'public',targetGroup:'open',waitlistCapacity:0,participantNameMode:'realName',checkinRequired:true,registrationCapacity:128,stations:4,date:'2099-01-01',startTime:'13:00',name:'Test',location:'Arena',registrationOpenAt:Date.parse('2098-12-31T12:00:00+08:00'),registrationCloseAt:Date.parse('2099-01-01T12:00:00+08:00'),cancellationDeadline:Date.parse('2099-01-01T15:00:00+08:00')};
 test('V3 entry opens shared new-tournament draft rather than independent form',()=>{
  const code=fragment('  if(action==="v3-create-open"){','  if(action==="cloud-admin-new-tournament"){');
- let args;const context={action:'v3-create-open',isSuperAdmin:()=>true,canCreateOfficialTournament:()=>true,closeModal(){},doNewTournament:(...a)=>{args=a;}};
+ let args;const context={action:'v3-create-open',isSuperAdmin:()=>false,canCreateOfficialTournament:()=>true,closeModal(){},doNewTournament:(...a)=>{args=a;}};
  vm.runInNewContext('(function(){'+code+'})()',context);assert.deepEqual(args,[false,3]);
+ args=undefined;context.canCreateOfficialTournament=()=>false;vm.runInNewContext('(function(){'+code+'})()',context);assert.equal(args,undefined);
  assert(!code.includes('v3-create-name'));assert.match(cloud,/registrationFlowVersion===3.*registration-v3-required/);
 });
 test('existing V3 backend contract is not silently weakened by shared form',()=>{
@@ -33,7 +34,7 @@ test('publishing a local V3 draft uses only V3 create and publish services',asyn
  const text=fragment('function v3SharedDraftErrors(m){','async function publishRegistrationConfig(){');
  const settings={registrationFee:150,eventDescription:'Activity',registrationNotes:'Bring gear',checkin:'12:30',checkinRequired:false,checkinLeadMinutes:30};
  const state={id:'draft',meta:{...valid,...settings},registrationFlowVersion:3,players:[],matches:[]},calls=[];
- const ctx={state,venueForEventState:()=>({name:'Arena',address:'',googleMapsUrl:'',navigationEnabled:false}),isSuperAdmin:()=>true,currentAuthUid:()=> 'admin',saveRecord:async()=>true,window:{engagementService:{
+ const ctx={state,venueForEventState:()=>({name:'Arena',address:'',googleMapsUrl:'',navigationEnabled:false}),isSuperAdmin:()=>true,canCreateOfficialTournament:()=>true,currentAuthUid:()=> 'admin',saveRecord:async()=>true,window:{engagementService:{
  createRegistrationRoomV3:async payload=>{calls.push(['create',payload]);return {ok:true,code:'BXH-TEST01'};},
  registrationV3Operation:async payload=>{calls.push(['publish',payload]);return {ok:true};}}},
  resolveAndJoinTournamentByCode:async()=>({ok:true}),appPhase:'app',activeTab:'settings',publicTournamentsCache:[],render(){},showToast(){},mapRegistrationError:e=>e.message};
@@ -75,7 +76,7 @@ test('V3 permits cutoff after scheduled start and rejects expired cutoff',()=>{
 test('V3 failure identifies phase and preserves a confirmed cloud draft code',async()=>{
  const source=fragment('function v3PublishError(e,stage,code){','async function publishRegistrationConfig(){');
  const state={id:'draft',meta:valid,registrationFlowVersion:3,players:[],matches:[]},toasts=[];
- const ctx={state,venueForEventState:()=>({name:'Arena',address:'',googleMapsUrl:'',navigationEnabled:false}),isSuperAdmin:()=>true,currentAuthUid:()=> 'admin',saveRecord:async()=>true,window:{engagementService:{
+ const ctx={state,venueForEventState:()=>({name:'Arena',address:'',googleMapsUrl:'',navigationEnabled:false}),isSuperAdmin:()=>true,canCreateOfficialTournament:()=>true,currentAuthUid:()=> 'admin',saveRecord:async()=>true,window:{engagementService:{
  createRegistrationRoomV3:async()=>({ok:true,code:'BXH-TEST01'}),
  registrationV3Operation:async()=>{throw Object.assign(Error('invalid-room-settings'),{code:'functions/invalid-argument'});}}},
  render(){},showToast:m=>toasts.push(m),mapRegistrationError:e=>e.message};
