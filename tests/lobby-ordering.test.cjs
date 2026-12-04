@@ -66,3 +66,23 @@ test('Core lobby comparator delegates to the loaded domain module and orders liv
     'ROOM-NEW', 'ROOM-OLD', 'ROOM-UNKNOWN-A', 'ROOM-UNKNOWN-B',
   ]);
 });
+
+test('lobby off excludes all phases from cards and counts without changing public access', () => {
+  const ctx=moduleContext();
+  const start=core.indexOf('function lobbyNewestFirst(a,b){');
+  const end=core.indexOf('\nfunction lobbyRegistrationButtons(',start);
+  vm.runInContext(core.slice(start,end)+'\nglobalThis.list=lobbyLists;',ctx);
+  ctx.lobbySummary=row=>row;
+  ctx.lobbyMatchesActiveFilters=()=>true;
+  const base={visibility:'public',publishedAt:1};
+  const rows=[{...base,code:'LEGACY',phase:'live'},
+    ...['live','waiting','settling','done','cancelled'].map((phase,i)=>({...base,code:'HIDE'+i,phase,regStatus:'open',lobbyListed:false})),
+    {...base,code:'ON',phase:'waiting',regStatus:'open',lobbyListed:true},
+    {...base,code:'PRIVATE',visibility:'private',phase:'live',lobbyListed:true}];
+  const result=ctx.list(rows);
+  assert.equal(result.total,2);
+  assert.equal(result.live[0].code,'LEGACY');
+  assert.equal(result.registration[0].code,'ON');
+  assert.equal(rows[1].visibility,'public');
+  assert.equal(ctx.list(rows.map(r=>r.code==='HIDE0'?{...r,lobbyListed:true}:r)).total,3);
+});

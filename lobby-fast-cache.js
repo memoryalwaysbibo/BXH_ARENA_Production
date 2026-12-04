@@ -5,7 +5,7 @@ function storage(){try{return window.localStorage}catch(e){return null}}
 function sanitizeItem(t){
   if(!t||!t.code)return null;
   const out={};
-  ["code","visibility","name","eventName","location","region","format","formatType","eventAuthority","ownerUid","tournamentPhase","registrationStatus","eventDate","date","startAt","registrationOpenAt","registrationCloseAt","updatedAt","confirmedCount","waitlistCount","capacity","bracketView"].forEach(k=>{if(t[k]!==undefined)out[k]=t[k]});
+  ["code","visibility","lobbyListed","name","eventName","location","region","format","formatType","eventAuthority","ownerUid","tournamentPhase","registrationStatus","eventDate","date","startAt","registrationOpenAt","registrationCloseAt","updatedAt","confirmedCount","waitlistCount","capacity","bracketView"].forEach(k=>{if(t[k]!==undefined)out[k]=t[k]});
   return out;
 }
 function write(items){

@@ -89,7 +89,7 @@ const date=n=>n?new Date(n).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour1
 function image(url){if(url==='assets/commerce/tickets/tournament-expansion-1.png')return url;if(/^assets\/commerce\/tickets\/tournament-activation-(32-green|64-blue|96-purple|128-orange|160-red)\.png$/.test(url))return url;try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password?u.href:'';}catch{return '';}}
 function notices(c){return `${c.error?`<p class="commerce-error" role="alert">${esc(c.error)}</p>`:''}${c.success?`<p class="commerce-success" role="status">${esc(c.success)}</p>`:''}${c.pending?`<div class="banner"><span>有一筆操作尚待確認。</span><button class="btn btn-primary" data-action="commerce-retry" ${c.busy?'disabled':''}>確認原操作結果</button></div>`:''}`;}
 const pilotCode=()=>window.BXH_TICKET_ROOM_PILOT_CODE;
-const ticketActions=new Set(['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-draw','ticket-room-start','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand']);
+const ticketActions=new Set(['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-draw','ticket-room-start','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand']);
 const ticketSaleMode=()=>canSeeTickets()&&window.BXH_PTN_TICKET_SALE===true;
 const ticketPilot=()=>canSeeTickets()&&(ticketSaleMode()||typeof pilotCode()==='string'&&/^BXH-[A-Z0-9]{4,16}$/.test(pilotCode()));
 const ticketCreationView=c=>c.view==='ticket-create'&&typeof activeTab!=='undefined'&&activeTab==='management';
@@ -165,6 +165,15 @@ async function mutate(payload){
   }
   const action=c.pending.payload.action;
   const r=await call(c.pending.payload);if(c!==context())return;
+  if(action==='ticket-room-lobby-listing'){
+   const sent=c.pending.payload;
+   if(r.code!==sent.code||r.roomId!==sent.roomId||r.lobbyListed!==sent.lobbyListed)throw Error('registration-operation-unconfirmed');
+   const latest=await call({action:'ticket-room-state',code:sent.code});
+   if(c!==context()||view!==c.view||ticketRoomCode(c)!==sent.code)return;
+   if(latest.roomId!==sent.roomId||latest.lobbyListed!==sent.lobbyListed)throw Error('registration-operation-unconfirmed');
+   c.pending=null;try{sessionStorage.removeItem(storageKey());}catch{}
+   c.ticketRoom=latest;delete c.ptnRoomCards[sent.code];c.success=sent.lobbyListed?'大廳已開啟顯示':'大廳已關閉顯示';return;
+  }
   c.pending=null;try{sessionStorage.removeItem(storageKey());}catch{}
   if(r.order?.expansionPurchase)c.expansionBalance=null;
   if(r.order&&view===c.view){delete c.formDrafts[r.order.id];c.order=r.order;c.orders=null;c.productId='';c.category='';}
@@ -425,7 +434,7 @@ function ticketHostManagementPanel(c,room,pending,scheduleForm,tab){
  const stationsValid=Number.isInteger(room.stations)&&room.stations>=1&&room.stations<=12;
  const courtControl=ticketCourtControl(room);
  const stationPanel=`<div class="panel"><div class="panel-title">裁判台設定</div><p class="hint">目前裁判台：${stationsValid?room.stations:'待確認'} 台${courtControl&&courtControl.targetCount!==room.stations?'（目標 '+Number(courtControl.targetCount)+' 台，等待退場）':''}</p>${(room.phase==='waiting'||courtControl)&&stationsValid?`<form data-commerce-form="ticket-stations">${input('stations','戰鬥台數量',c.stationDraft??courtControl?.targetCount??room.stations,'number','min="1" max="12" step="1" required')}<p class="hint">${courtControl?'已指派賽事的台須完成或退場後才會移除。':'調整台數不影響抽籤對戰組合。'}</p><button class="btn btn-primary" ${pending?'disabled':''}>儲存裁判台數量</button></form>`:`<p class="hint">${room.phase==='waiting'?'請重新整理房間確認裁判台數量。':'正式開賽後台數設定唯讀。'}</p>`}</div>`;
- const settings=`<div class="panel"><div class="panel-title">合作主辦設定</div><div class="grid grid-2"><div class="stat-box"><div class="label">賽事名稱</div><div class="value small">${esc(room.name)}</div></div><div class="stat-box"><div class="label">場地</div><div class="value small">${esc(room.location||'未設定')}</div></div></div>${scheduleForm||'<p class="hint">開賽後不能調整報名時間。</p>'}</div>${stationPanel}${delegate}`;
+ const settings=`<div class="panel"><div class="panel-title">合作主辦設定</div><div class="grid grid-2"><div class="stat-box"><div class="label">賽事名稱</div><div class="value small">${esc(room.name)}</div></div><div class="stat-box"><div class="label">場地</div><div class="value small">${esc(room.location||'未設定')}</div></div></div>${scheduleForm||'<p class="hint">開賽後不能調整報名時間。</p>'}${window.BXH_LOBBY_LISTING_V1===true&&room.phase==='waiting'&&typeof room.lobbyListed==='boolean'?`<form data-commerce-form="ticket-lobby-listing"><label>大廳顯示<select name="lobbyListed"><option value="true" ${room.lobbyListed?'selected':''}>ON</option><option value="false" ${!room.lobbyListed?'selected':''}>OFF</option></select></label><button class="btn btn-primary btn-sm" ${pending?'disabled':''}>儲存顯示設定</button></form>`:''}</div>${stationPanel}${delegate}`;
  const operations=`<div class="panel"><div class="panel-title">賽事操作</div><p class="hint">合作積分賽由系統在所有對戰與名次確認後自動結算。請於「對戰表」確認賽果，並在房間結束後核對積分入帳。</p>${room.phase==='live'&&room.championName?'<div class="banner warn">冠軍已產生，正在等待自動結算；請重新整理房間確認狀態。</div>':''}</div>`;
  const content=tab==='settings'?settings:tab==='people'?ticketPeoplePanel(c,room,pending,drawPanel,delegate):tab==='registrations'?`${registrationPanel}${rosterPanel}${drawPanel}`:tab==='bracket'?ticketBracketPanel(room):tab==='live'?ticketLivePanel(room):tab==='referee'?ticketRefereePanel(room,pending):operations;
  return `<section class="commerce commerce-ptn-management"><div class="panel-title"><button type="button" class="btn btn-ghost" data-action="commerce-ticket-back">← 返回賽事管理／切換房間</button><button class="btn btn-ghost btn-sm" data-action="commerce-ticket-refresh" ${c.loading?'disabled':''}>重新整理房間</button></div>${notices(c)}${c.loading?'<p role="status">正在讀取房間資料……</p>':''}${content}</section>`;
@@ -468,7 +477,7 @@ function ticketRoomPanel(c){
  if(c.ticketDraft){
   const {ticket,...v}=c.ticketDraft;
   const time=(key,label)=>input(key,label,v[key],'datetime-local','data-minute-precision="true" required');
-  return `<section class="panel commerce">${back}<h2>選券建房</h2>${notices(c)}<p>${ptnCreation(c)?'建立時自動產生 PTN 房號':'房號 '+esc(pilotCode())}｜正取上限 ${Number(ticket.capacity)} 人</p><form data-commerce-form="ticket-room">${input('name','賽事名稱',v.name,'text','maxlength="80" required')}${input('location','場地',v.location,'text','maxlength="160"')}${input('stations','裁判台數',v.stations||1,'number','min="1" max="12" step="1" required')}${time('registrationOpenAt','報名開放（台灣時間）')}${time('registrationCloseAt','報名截止（台灣時間）')}${time('startAt','預定開賽（台灣時間）')}<button class="btn btn-primary" ${pending?'disabled':''}>建立房間並綁券</button></form></section>`;
+  return `<section class="panel commerce">${back}<h2>選券建房</h2>${notices(c)}<p>${ptnCreation(c)?'建立時自動產生 PTN 房號':'房號 '+esc(pilotCode())}｜正取上限 ${Number(ticket.capacity)} 人</p><form data-commerce-form="ticket-room">${input('name','賽事名稱',v.name,'text','maxlength="80" required')}${input('location','場地',v.location,'text','maxlength="160"')}${input('stations','裁判台數',v.stations||1,'number','min="1" max="12" step="1" required')}${time('registrationOpenAt','報名開放（台灣時間）')}${time('registrationCloseAt','報名截止（台灣時間）')}${time('startAt','預定開賽（台灣時間）')}${window.BXH_LOBBY_LISTING_V1===true?`<label>大廳顯示<select name="lobbyListed"><option value="true" ${v.lobbyListed!=='false'?'selected':''}>ON</option><option value="false" ${v.lobbyListed==='false'?'selected':''}>OFF</option></select></label><p class="hint">只影響大廳顯示，不改變報名或房號查詢。</p>`:''}<button class="btn btn-primary" ${pending?'disabled':''}>建立房間並綁券</button></form></section>`;
  }
  const room=c.ticketRoom;
  const scheduleForm=room&&ticketManagementView(c)&&room.phase==='waiting'&&['registrationOpenAt','registrationCloseAt','startAt'].every(key=>Number.isSafeInteger(room[key]))?`<details><summary>調整報名與開賽時間</summary><form data-commerce-form="ticket-schedule"><p>時間以台灣時間填寫；報名截止與預定開賽必須在未來。</p>${['registrationOpenAt','registrationCloseAt','startAt'].map((key,i)=>input(key,['報名開放','報名截止','預定開賽'][i]+'（台灣時間）',c.scheduleDraft?.[key]||new Date(room[key]+8*3600000).toISOString().slice(0,16),'datetime-local','required')).join('')}<button class="btn btn-primary" ${pending?'disabled':''}>儲存賽事時間</button></form></details>`:'';
@@ -824,6 +833,12 @@ document.addEventListener('submit',async e=>{
   if(swapping?(court.currentMatchId!==matchId||!court.swapTargets?.includes(values.targetMatchId)):(court.previousMatchId!==matchId||!['edit','reset'].includes(values.mode)))return;
   if(!confirm(swapping?'確定交換兩場的裁判台安排？':'確定重新開啟上一場對戰？'))return;
   payload={action:'ticket-room-stations',code:room.code,roomId:room.roomId,expectedUpdatedAt:room.updatedAt,command:swapping?'swap':'correct',station,matchId,...(swapping?{targetMatchId:values.targetMatchId}:{mode:values.mode})};
+ }else if(type==='ticket-lobby-listing'){
+  const room=c.ticketRoom;
+  if(window.BXH_LOBBY_LISTING_V1!==true||!ticketManagementView(c)||room?.phase!=='waiting'||room.code!==ticketRoomCode(c)||typeof room.lobbyListed!=='boolean'||!['true','false'].includes(values.lobbyListed))return;
+  const lobbyListed=values.lobbyListed==='true';
+  if(lobbyListed===room.lobbyListed)return;
+  payload={action:'ticket-room-lobby-listing',code:room.code,roomId:room.roomId,lobbyListed};
  }else if(type==='ticket-schedule'){
   const room=c.ticketRoom;
   if(!ticketManagementView(c)||room?.phase!=='waiting'||room.code!==ticketRoomCode(c))return;
@@ -834,7 +849,7 @@ document.addEventListener('submit',async e=>{
   if(!ticketPilot()||!ticketViewOpen(c)||!c.ticketDraft)return;
   const time=key=>Date.parse(values[key]+':00+08:00');
   payload={action:'create-ticket-room',...(ptnCreation(c)?{}:{code:pilotCode()}),ticketId:c.ticketDraft.ticket.id,name:values.name,
-   location:values.location,stations:Number(values.stations),registrationOpenAt:time('registrationOpenAt'),
+   location:values.location,stations:Number(values.stations),...(window.BXH_LOBBY_LISTING_V1===true&&values.lobbyListed==='false'?{lobbyListed:false}:{}),registrationOpenAt:time('registrationOpenAt'),
    registrationCloseAt:time('registrationCloseAt'),startAt:time('startAt')};
  }else if(type==='report')payload={action:'report-payment',orderId:c.order?.id,report:{lastFive:values.lastFive,transferredAt:Date.parse(values.transferredAt+':00+08:00'),note:values.note}};
  else{
