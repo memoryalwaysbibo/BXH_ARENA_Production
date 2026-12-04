@@ -22,10 +22,22 @@ test('settings modules, original fields and sticky actions fit the viewport',asy
   const standard=page.locator('.settings-standard-options');
   await expect(standard).not.toHaveAttribute('open','');
   await expect(standard.locator('[data-action="set-registration-enabled"]')).toBeHidden();
-  await standard.locator('summary').click();
-  await expect(standard.locator('[data-action="set-registration-enabled"]')).toBeVisible();
-  await standard.locator('summary').click();
-  await expect(page.locator('[data-settings-jump]')).toHaveCount(4);
+  await expect(standard).toHaveAttribute('hidden','');
+  await expect(standard).toHaveAttribute('inert','');
+  await expect(standard).toBeHidden();
+  await expect(page.locator('[data-settings-jump]')).toHaveCount(3);
+  await expect(page.locator('.review-native-picker')).toHaveCount(5);
+  await expect(page.locator('[data-action="settings-use-current-time"]').first()).toBeHidden();
+  await expect(page.locator('.settings-section-num').first()).toHaveCSS('font-weight','900');
+  const pickerMetrics=await page.locator('.review-native-picker').evaluateAll(wrappers=>{
+    const name=getComputedStyle(document.querySelector('#f-name'));
+    return wrappers.map(w=>{
+      const skin=getComputedStyle(w),input=w.querySelector('input'),b=w.getBoundingClientRect(),i=input.getBoundingClientRect();
+      return {height:b.height,bg:skin.backgroundColor===name.backgroundColor,border:skin.borderColor===name.borderColor,radius:skin.borderRadius===name.borderRadius,contained:i.right<=b.right+1&&i.left>=b.left-1,lineHeight:getComputedStyle(input).lineHeight};
+    });
+  });
+  for(const m of pickerMetrics){expect(m.height).toBe(44);expect(m.bg&&m.border&&m.radius&&m.contained).toBe(true);expect(m.lineHeight).toBe('42px');}
+
   await expect(page.locator('[data-settings-jump="template"]')).toHaveCount(0);
   const template=page.locator('.settings-template-compact');
   await expect(template).not.toHaveAttribute('open','');

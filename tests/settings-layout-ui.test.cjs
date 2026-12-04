@@ -2,9 +2,9 @@
 const assert=require('node:assert/strict'),test=require('node:test');
 const vm=require('node:vm');
 const {setup,fn}=require('./helpers/settings-layout-fixture.cjs');
-test('all four primary sections render with original draft/control hooks and exactly one save/publish route',()=>{
+test('all three primary sections render with original draft/control hooks and exactly one save/publish route',()=>{
   const c=setup(),html=c.renderSettings();
-  for(const name of ['basic','battle','time','registration']){
+  for(const name of ['basic','battle','registration']){
     assert.match(html,new RegExp('data-settings-section="'+name+'" open'));
     assert.match(html,new RegExp('data-settings-jump="'+name+'"'));
   }
@@ -55,21 +55,23 @@ test('version cards preserve V1 default, V2 disabled and V3 highest-admin-only d
   assert.match(c.renderNewTournamentRegistrationVersion(),/data-action="v3-create-open" disabled aria-pressed="false"><strong>V3/);
 });
 
-test('compact header excludes creation and routine configuration; routine controls remain inside section 04',()=>{
+test('compact header excludes creation and routine configuration; routine controls remain inside section 03',()=>{
   const c=setup(),html=c.renderSettings();
   const header=html.slice(html.indexOf('class="settings-toolbar"'),html.indexOf('class="settings-layout-nav"'));
   assert.match(header,/class="settings-toolbar-heading"/);
+  assert.match(header,/data-tab="management" hidden inert/);
+  assert.match(header,/data-action="ai-create-open">AI協助/);
   assert.doesNotMatch(header,/設定說明|報名方式|data-action="set-registration-enabled"/);
   for(const action of ['switch-tab','ai-create-open'])assert.match(header,new RegExp('data-action="'+action+'"'));
   assert.doesNotMatch(html,/data-action="(?:new-tournament-blank|commerce-open-ticket-create)"/);
   const registration=html.slice(html.indexOf('data-settings-section="registration"'),html.indexOf('class="settings-compact-help settings-share-tools"'));
-  assert.match(registration,/<details class="settings-compact-help settings-standard-options">/);
+  assert.match(registration,/<details class="settings-compact-help settings-standard-options" hidden inert>/);
   assert.match(registration,/設定說明：/);
   assert.match(registration,/data-action="set-registration-enabled" data-value="true"/);
   c.state.bracketSize=4;
   assert.match(c.renderSettings(),/data-action="set-registration-enabled" data-value="true" disabled/);
-  assert.equal((html.match(/data-settings-jump="/g)||[]).length,4);
-  assert.equal((html.match(/class="settings-nav-number"/g)||[]).length,4);
+  assert.equal((html.match(/data-settings-jump="/g)||[]).length,3);
+  assert.equal((html.match(/class="settings-nav-number"/g)||[]).length,3);
 });
 
 test('tournament management retains official, PTN and tester creation entry without expanding role permissions',()=>{
@@ -104,15 +106,15 @@ test('template is a collapsed single-line summary inside registration with live 
   let html=c.renderSettings();
   assert.doesNotMatch(html,/data-settings-jump="template"/);
   assert(html.indexOf('data-settings-section="registration"')<html.indexOf('class="settings-template-summary-label"'));
-  assert.match(html,/data-settings-section="template" >[\s\S]*?✅ 賽事公版 V1.3/);
+  assert.match(html,/data-settings-section="template" >[\s\S]*?✅ V1.3/);
   assert.match(html,/data-action="event-template-toggle" checked/);
   assert.match(html,/data-action="event-template-edit"/);
   c.roomStandardTemplateConfig=()=>({snapshot:{version:2,versionLabel:'v1.2'}});
   html=c.renderSettings();
-  assert.match(html,/✅ 賽事公版 V1.2/);
+  assert.match(html,/✅ V1.2/);
   assert.match(html,/本場仍保留 v1.2 快照/);
   c.roomStandardTemplateSelected=()=>false;
-  assert.match(c.renderSettings(),/○ 賽事公版 V1.2（未套用）/);
+  assert.match(c.renderSettings(),/○ V1.2（未套用）/);
   c.isAdminTierOrAbove=()=>false;c.isStaffTier=()=>true;
   assert.doesNotMatch(c.renderSettings(),/data-action="event-template-edit"/);
   c.isAdminTierOrAbove=()=>true;c.bxhEventTemplateContext=()=>({template:{version:3,versionLabel:'v1.3',rules:'規則',notices:'注意',legalPositioning:'定位'},canEdit:true,editing:true});
@@ -128,4 +130,19 @@ test('rarely used tools are fully hidden and inert with all original actions in 
   for(const action of ['open-share-modal','cloud-copy-code','export-data','import-data','clear-data'])assert.match(tools,new RegExp('data-action="'+action+'"'));
   assert.match(tools,/<details class="settings-compact-help settings-danger settings-maintenance-tools">/);
   assert.match(tools,/id="import-file-input"/);
+});
+
+test('merged schedule, native inputs, paired registration fields and template retain exact values and handlers',()=>{
+ const c=setup(),html=c.renderSettings();
+ const basic=html.slice(html.indexOf('data-settings-section="basic"'),html.indexOf('data-settings-section="battle"'));
+ for(const id of ['f-date','f-start','f-checkin','f-checkin-lead'])assert.match(basic,new RegExp('id="'+id+'"'));
+ assert(basic.indexOf('id="f-start"')<basic.indexOf('id="f-checkin"'));
+ assert.doesNotMatch(html,/data-settings-(?:section|jump)="time"/);
+ assert.equal((html.match(/class="review-native-picker"/g)||[]).length,5);
+ for(const id of ['f-start','f-checkin','reg-open-at','reg-close-at'])assert.match(html,new RegExp('data-target="'+id+'" hidden inert'));
+ assert.match(basic,/<option value="30" selected>/);assert.match(basic,/<option value="60" >/);
+ const order=['id="reg-capacity"','id="reg-waitlist-capacity"','id="reg-fee"','class="settings-template-summary-label"','id="reg-event-desc"','data-value="public"','data-value="private"','data-action="toggle-event-cancelled"'];
+ for(let i=1;i<order.length;i++)assert(html.indexOf(order[i-1])<html.indexOf(order[i]),order[i]);
+ c.settingsFormDraft.checkinRequired=false;assert.doesNotMatch(c.renderSettings(),/id="f-checkin-lead"/);
+ c.onsiteRegistrationSettingsLocked=()=>true;assert.match(c.renderSettings(),/id="reg-waitlist-capacity" disabled/);
 });

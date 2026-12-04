@@ -4,10 +4,10 @@ const src=fs.readFileSync('modules/main-app/core.js','utf8');
 function fn(name){const start=src.indexOf('function '+name+'(');assert(start>=0);return src.slice(start,src.indexOf('\n}',start)+2);}
 test('settings page order and single integrated publication route',()=>{
   const render=fn('renderSettings');
-  assert(render.indexOf('活動基本資料')<render.indexOf('對戰架構'));
-  assert(render.indexOf('對戰架構')<render.indexOf('活動時間與報到'));
-  assert(render.indexOf('裁判台／戰鬥台數量')<render.indexOf('活動時間與報到'));
-  assert.match(render,/data-action="switch-tab" data-tab="management">返回賽事管理/);
+  assert(render.indexOf('活動資訊')<render.indexOf('對戰架構'));
+  assert(render.indexOf('id="f-date"')<render.indexOf('id="f-start"'));
+  assert(render.indexOf('id="f-checkin"')<render.indexOf('裁判台／戰鬥台數量'));
+  assert.match(render,/data-action="switch-tab" data-tab="management" hidden inert>返回賽事管理/);
   assert.equal((render.match(/renderTournamentPublishAction\(settingsReadOnly\)/g)||[]).length,1);
   assert.match(fn('renderRegistrationSettingsPanel'),/\$\{showModeSelector\?`<div class="registration-publish-actions">/);
   assert.match(render,/settings-compact-help settings-readonly-banner/);
@@ -21,7 +21,7 @@ test('combined registration date-time retains exact existing and optional blank 
   const filled=context.renderHalfHourDatetimeDraft('reg-open-at','registrationOpenAt','2026-12-04T19:27');
   const blank=context.renderHalfHourDatetimeDraft('reg-close-at','registrationCloseAt',null);
   assert.match(filled,/type="datetime-local"/);assert.match(filled,/value="2026-12-04T19:27"/);
-  assert.match(blank,/value=""/);assert.match(blank,/data-target="reg-close-at">現在/);
+  assert.match(blank,/value=""/);assert.match(blank,/data-target="reg-close-at"\s*>現在/);
 });
 test('management mode switch and publication preview use expected destination and station count',()=>{
   const a=src.indexOf('if(action==="switch-to-admin-mode")'),b=src.indexOf('if(action==="select-role-guest")',a);
