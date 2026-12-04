@@ -10,7 +10,7 @@ function setup(overrides={}){
     esc:s=>String(s??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'),
     isPartnerOrganizerMode:()=>false, onsiteRegistrationSettingsLocked:()=>false,
     ensureSettingsFormDraft(){},ensureRegistrationFormDraft(){}, managedRegistrationSettingsNotice:()=>'',aiCreateBetaActorAllowed:()=>true,aiCreateLastApplied:null,
-    renderAiCreateAssistant:()=>'',renderAiCreateSuggestionPanel:()=>'',renderAiCreateReviewPanel:()=>'',isTester:()=>false,isSuperAdmin:()=>true,
+    renderAiCreateAssistant:()=>'',renderAiCreateSuggestionPanel:()=>'',renderAiCreateReviewPanel:()=>'',isTester:()=>false,isSuperAdmin:()=>true,canCreateOfficialTournament:()=>true,
     settingsFormDraftDirty:false,registrationFormDraftDirty:false,settingsCloudFeedback:()=>null,settingsCloudFeedbackHtml:()=>'',
     canUseBxhStandardTemplate:()=>true,bxhEventTemplateContext:()=>({template:{version:1,versionLabel:'v1',rules:'規則',notices:'注意',legalPositioning:'定位'}}),roomStandardTemplateConfig:()=>({}),roomStandardTemplateSelected:()=>true,isAdminTierOrAbove:()=>true,isStaffTier:()=>false,
     registrationGameIdDisabled:()=>false,registrationParticipantNameMode:x=>x,getEffectiveRegistrationStatus:()=> 'open',REGISTRATION_STATUS_LABELS:{open:'開放'},isV3ManagementRoom:()=>false,epochToDatetimeLocal:x=>x||'',aiCreateRegistrationClockHint:()=>null,renderInlineRegistrationShare:()=>'<div id="registration-inline-qr"></div>',canCreateOfficialTournament:()=>true,window:{},...overrides
