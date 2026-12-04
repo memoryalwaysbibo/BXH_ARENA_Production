@@ -14634,7 +14634,6 @@ function renderSettings(){
     <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="time"><span class="settings-nav-number">03</span><span class="settings-nav-label">時間</span></button>
     <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="registration"><span class="settings-nav-number">04</span><span class="settings-nav-label">報名</span></button>
     ${canUseBxhStandardTemplate()?'<button type="button" class="btn btn-ghost btn-sm" data-settings-jump="template"><span class="settings-nav-number">05</span><span class="settings-nav-label">公版</span></button>':""}
-    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="share"><span class="settings-nav-number">06</span><span class="settings-nav-label">分享</span></button>
   </div>
 
   ${settingsLayoutSectionStart("basic","01","活動基本資料","名稱、日期與場地",openSections)}
@@ -14755,7 +14754,9 @@ function renderSettings(){
   ${renderBxhEventTemplateSettingsSection(settingsReadOnly,openSections)}
 
 
-  ${settingsLayoutSectionStart("share","06","賽事分享中心","房間代碼、分享網址與 QR",openSections)}
+  <details class="settings-compact-help settings-share-tools">
+    <summary>賽事分享中心（進階）</summary>
+    <div class="settings-accordion-body">
     ${state.cloudCode?`<p class="hint">房間代碼 ${esc(state.cloudCode)}｜可產生活動入口、報名、觀賽、對戰表與賽事結果網址及 QR。</p><div class="btn-row"><button class="btn btn-primary" data-action="open-share-modal">開啟分享中心</button><button class="btn btn-ghost" data-action="cloud-copy-code">複製房間代碼</button></div>`:`<p class="hint">請先點選下方「完成架構並發布」，成功後即可產生分享網址與 QR。</p>`}
   </div></details>
 

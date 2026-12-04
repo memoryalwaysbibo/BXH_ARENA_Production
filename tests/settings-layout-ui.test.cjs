@@ -2,9 +2,9 @@
 const assert=require('node:assert/strict'),test=require('node:test');
 const vm=require('node:vm');
 const {setup,fn}=require('./helpers/settings-layout-fixture.cjs');
-test('all six sections render with original draft/control hooks and exactly one save/publish route',()=>{
+test('all five primary sections render with original draft/control hooks and exactly one save/publish route',()=>{
   const c=setup(),html=c.renderSettings();
-  for(const name of ['basic','battle','time','registration','template','share']){
+  for(const name of ['basic','battle','time','registration','template']){
     assert.match(html,new RegExp('data-settings-section="'+name+'" open'));
     assert.match(html,new RegExp('data-settings-jump="'+name+'"'));
   }
@@ -14,7 +14,7 @@ test('all six sections render with original draft/control hooks and exactly one 
   for(const action of ['save-meta','open-registration-publish-preview','event-template-toggle','open-share-modal','cloud-copy-code','ai-create-open','set-registration-enabled','toggle-event-cancelled','export-data','import-data','clear-data']){
     assert.equal((html.match(new RegExp('data-action="'+action+'"','g'))||[]).length,1,action);
   }
-  assert(html.indexOf('data-settings-section="share"')<html.indexOf('class="settings-save-bar"'));
+  assert(html.indexOf('class="settings-compact-help settings-share-tools"')<html.indexOf('class="settings-save-bar"'));
 });
 test('disclosure state stays room-local and does not remove draft controls',()=>{
   const c=setup({document:{querySelector:()=>({dataset:{settingsLayoutRoom:'room-1'},querySelectorAll:()=>[{dataset:{settingsSection:'basic'},open:false},{dataset:{settingsSection:'registration'},open:true}]})}});
@@ -68,8 +68,8 @@ test('compact header excludes creation and routine configuration; routine contro
   assert.match(registration,/data-action="set-registration-enabled" data-value="true"/);
   c.state.bracketSize=4;
   assert.match(c.renderSettings(),/data-action="set-registration-enabled" data-value="true" disabled/);
-  assert.equal((html.match(/data-settings-jump="/g)||[]).length,6);
-  assert.equal((html.match(/class="settings-nav-number"/g)||[]).length,6);
+  assert.equal((html.match(/data-settings-jump="/g)||[]).length,5);
+  assert.equal((html.match(/class="settings-nav-number"/g)||[]).length,5);
 });
 
 test('tournament management retains official, PTN and tester creation entry without expanding role permissions',()=>{
@@ -85,4 +85,15 @@ test('tournament management retains official, PTN and tester creation entry with
   assert.match(c.renderTournamentManagementTab(),/data-action="commerce-open-ticket-create">＋ 新增賽事/);
   c.window.BXHCommerce.ticketPilot=()=>false;
   assert.doesNotMatch(c.renderTournamentManagementTab(),/data-action="(?:cloud-admin-new-tournament|new-tournament-blank|commerce-open-ticket-create)"/);
+});
+
+test('share is omitted from primary navigation but its original controls remain in a default-closed disclosure',()=>{
+  const c=setup(),html=c.renderSettings();
+  assert.doesNotMatch(html,/data-settings-jump="share"|data-settings-section="share"/);
+  const disclosure=html.slice(html.indexOf('<details class="settings-compact-help settings-share-tools">'),html.indexOf('<details class="settings-compact-help settings-danger settings-maintenance-tools">'));
+  assert.match(disclosure,/^<details class="settings-compact-help settings-share-tools">/);
+  assert.match(disclosure,/data-action="open-share-modal"/);
+  assert.match(disclosure,/data-action="cloud-copy-code"/);
+  c.state.cloudCode='';
+  assert.match(c.renderSettings(),/成功後即可產生分享網址與 QR/);
 });
