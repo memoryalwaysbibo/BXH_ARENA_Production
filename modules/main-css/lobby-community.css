@@ -1217,3 +1217,6 @@ body .celebration-overlay{z-index:3000!important;}
 @media(max-width:360px){
   .settings-compact-page .settings-layout-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+/* Retain maintenance/share handlers and file input, but no visible entry. */
+.settings-compact-page .settings-extra-tools[hidden]{display:none!important}

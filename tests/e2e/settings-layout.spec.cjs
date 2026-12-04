@@ -35,22 +35,15 @@ test('settings modules, original fields and sticky actions fit the viewport',asy
   await template.locator('summary').click();
   await expect(page.locator('[data-settings-jump="share"]')).toHaveCount(0);
   const extra=page.locator('.settings-extra-tools');
-  const maintenance=page.locator('.settings-maintenance-tools');
-  await expect(extra).not.toHaveAttribute('open','');
-  await expect(maintenance.locator('summary')).toBeHidden();
-  await expect(page.locator('.settings-share-tools summary')).toBeHidden();
-  await extra.locator('summary').first().click();
-  await expect(maintenance.locator('summary')).toBeVisible();
-  await expect(maintenance.locator('[data-action="export-data"]')).toBeHidden();
-  await maintenance.locator('summary').click();
-  await expect(maintenance.locator('[data-action="export-data"]')).toBeVisible();
-  await maintenance.locator('summary').click();
-  const share=page.locator('.settings-share-tools');
-  await expect(share.locator('[data-action="open-share-modal"]')).toBeHidden();
-  await share.locator('summary').click();
-  await expect(share.locator('[data-action="open-share-modal"]')).toBeVisible();
-  await share.locator('summary').click();
-  await extra.locator('summary').first().click();
+  await expect(extra).toHaveAttribute('hidden','');
+  await expect(extra).toHaveAttribute('inert','');
+  await expect(extra).toBeHidden();
+  for(const action of ['open-share-modal','cloud-copy-code','export-data','import-data','clear-data']){
+    const control=extra.locator('[data-action="'+action+'"]');
+    await expect(control).toHaveCount(1);
+    await expect(control).toBeHidden();
+  }
+  await expect(extra.locator('#import-file-input')).toHaveCount(1);
   await expect(page.locator('[data-action="save-meta"]')).toHaveCount(1);
   await expect(page.locator('[data-action="open-registration-publish-preview"]')).toHaveCount(1);
   await page.evaluate(()=>window.scrollTo(0,0));

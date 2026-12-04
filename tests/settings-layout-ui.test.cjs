@@ -121,10 +121,10 @@ test('template is a collapsed single-line summary inside registration with live 
   assert.match(html,/data-action="event-template-save"/);
 });
 
-test('rarely used tools are nested inside one default-closed disclosure with all original actions',()=>{
+test('rarely used tools are fully hidden and inert with all original actions in markup',()=>{
   const html=setup().renderSettings();
-  const tools=html.slice(html.indexOf('<details class="settings-compact-help settings-extra-tools">'),html.indexOf('class="settings-save-bar"'));
-  assert.match(tools,/^<details class="settings-compact-help settings-extra-tools">\s*<summary>其他工具<\/summary>/);
+  const tools=html.slice(html.indexOf('<details class="settings-compact-help settings-extra-tools" hidden inert>'),html.indexOf('class="settings-save-bar"'));
+  assert.match(tools,/^<details class="settings-compact-help settings-extra-tools" hidden inert>\s*<summary>其他工具<\/summary>/);
   for(const action of ['open-share-modal','cloud-copy-code','export-data','import-data','clear-data'])assert.match(tools,new RegExp('data-action="'+action+'"'));
   assert.match(tools,/<details class="settings-compact-help settings-danger settings-maintenance-tools">/);
   assert.match(tools,/id="import-file-input"/);

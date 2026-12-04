@@ -14753,7 +14753,7 @@ function renderSettings(){
     </details>
   </div></details>
 
-  <details class="settings-compact-help settings-extra-tools">
+  <details class="settings-compact-help settings-extra-tools" hidden inert>
     <summary>其他工具</summary>
     <div class="settings-accordion-body">
   <details class="settings-compact-help settings-share-tools">
