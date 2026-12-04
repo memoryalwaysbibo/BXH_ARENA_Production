@@ -14609,12 +14609,13 @@ function renderSettings(){
   ${!state.cloudCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)?'<details class="settings-compact-help"><summary>ⓘ V3 說明</summary><p class="hint">V3 採先卡位後審核；支援個人及團體賽、備取與既有相容附魔模式，正取驗收範圍最多 192 人。</p></details>':''}
   ${settingsReadOnly?'<details class="settings-compact-help settings-readonly-banner"><summary>🔒 賽事已封存・設定與發布已停用</summary><p>請至賽事紀錄解除封存後編輯；系統關閉者僅最高管理員可恢復。</p></details>':''}
   <div class="settings-toolbar">
-    <div>
+    <div class="settings-toolbar-heading">
       <div class="settings-page-title">賽事設定</div>
       ${state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3?'<span class="badge badge-metal">V3 先卡位後審核</span>':''}
       <details class="settings-compact-help settings-page-sub"><summary>ⓘ 設定說明</summary>所有欄位共用同一份草稿，切換選項不會清除已輸入內容。</details>
+      ${partnerSettings?"":`<div class="settings-registration-compact"><span class="hint">報名方式</span><button class="btn btn-sm ${registrationChoice?"btn-primary":"btn-ghost"}" data-action="set-registration-enabled" data-value="true" ${state.bracketSize>0||onsiteRegistrationSettingsLocked()?'disabled':''}>線上報名</button></div>`}
     </div>
-    <div class="btn-row">
+    <div class="btn-row settings-toolbar-actions">
       <button class="btn btn-ghost btn-sm" data-action="switch-tab" data-tab="management">返回賽事管理</button>
       ${!partnerSettings&&aiCreateBetaActorAllowed()?'<button class="btn btn-ghost btn-sm ai-create-assist-btn" data-action="ai-create-open">✨ AI 協助建立 <span style="opacity:.62">BETA</span></button>':""}
       ${isPartnerOrganizerMode()?(window.BXHCommerce?.ticketPilot?.()?'<button class="btn btn-primary btn-sm" data-action="commerce-open-ticket-create">＋ 選券建房</button>':'<span class="hint">合作主辦建房目前僅開放指定票券試點</span>'):'<button class="btn btn-primary btn-sm" data-action="new-tournament-blank">＋ 新增賽事</button>'}
@@ -14630,15 +14631,13 @@ function renderSettings(){
   ${!partnerSettings?renderAiCreateSuggestionPanel():""}
   ${!partnerSettings?renderAiCreateReviewPanel():""}
 
-  ${partnerSettings?"":`<div class="settings-registration-compact"><span class="hint">報名方式</span><button class="btn btn-sm ${registrationChoice?"btn-primary":"btn-ghost"}" data-action="set-registration-enabled" data-value="true" ${state.bracketSize>0||onsiteRegistrationSettingsLocked()?'disabled':''}>線上報名</button></div>`}
-
   <div class="settings-layout-nav" role="group" aria-label="快速前往設定區段">
-    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="basic">01 基本資料</button>
-    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="battle">02 對戰</button>
-    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="time">03 時間</button>
-    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="registration">04 報名</button>
-    ${canUseBxhStandardTemplate()?'<button type="button" class="btn btn-ghost btn-sm" data-settings-jump="template">05 公版</button>':""}
-    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="share">06 分享</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="basic"><span class="settings-nav-number">01</span><span class="settings-nav-label">基本資料</span></button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="battle"><span class="settings-nav-number">02</span><span class="settings-nav-label">對戰</span></button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="time"><span class="settings-nav-number">03</span><span class="settings-nav-label">時間</span></button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="registration"><span class="settings-nav-number">04</span><span class="settings-nav-label">報名</span></button>
+    ${canUseBxhStandardTemplate()?'<button type="button" class="btn btn-ghost btn-sm" data-settings-jump="template"><span class="settings-nav-number">05</span><span class="settings-nav-label">公版</span></button>':""}
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="share"><span class="settings-nav-number">06</span><span class="settings-nav-label">分享</span></button>
   </div>
 
   ${settingsLayoutSectionStart("basic","01","活動基本資料","名稱、日期與場地",openSections)}

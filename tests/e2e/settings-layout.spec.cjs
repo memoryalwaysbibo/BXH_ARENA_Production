@@ -25,6 +25,9 @@ test('settings modules, original fields and sticky actions fit the viewport',asy
     width:document.documentElement.clientWidth,
     scrollWidth:document.documentElement.scrollWidth,
     barBottom:document.querySelector('.settings-save-bar').getBoundingClientRect().bottom,
+    actionPosition:getComputedStyle(document.querySelector('.settings-save-bar')).position,
+    setupHeaderHeight:document.querySelector('[data-settings-section="basic"]').getBoundingClientRect().top-document.querySelector('.settings-toolbar').getBoundingClientRect().top,
+    navButtonHeight:Math.min(...[...document.querySelectorAll('[data-settings-jump]')].map(el=>el.getBoundingClientRect().height)),
     viewportHeight:innerHeight,
     clipped:[...document.querySelectorAll('.settings-layout-body input:not([type=hidden]):not([type=file]),.settings-layout-body select')].filter(el=>{
       const r=el.getBoundingClientRect(),parent=el.closest('.settings-layout-section').getBoundingClientRect();
@@ -34,4 +37,11 @@ test('settings modules, original fields and sticky actions fit the viewport',asy
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.width+2);
   expect(metrics.clipped).toEqual([]);
   expect(metrics.barBottom).toBeLessThanOrEqual(metrics.viewportHeight+2);
+  expect(metrics.actionPosition).toBe('fixed');
+  expect(metrics.navButtonHeight).toBeGreaterThanOrEqual(43);
+  if(metrics.width>360&&metrics.width<=720)expect(metrics.setupHeaderHeight).toBeLessThanOrEqual(190);
+  // The rail stays visible while the operator scrolls, without hiding the last controls.
+  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  const bottom=await page.evaluate(()=>document.querySelector('.settings-save-bar').getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(metrics.viewportHeight+2);
 });

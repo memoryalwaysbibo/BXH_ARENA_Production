@@ -53,3 +53,13 @@ test('version cards preserve V1 default, V2 disabled and V3 highest-admin-only d
   c.isSuperAdmin=()=>false;
   assert.match(c.renderNewTournamentRegistrationVersion(),/data-action="v3-create-open" disabled aria-pressed="false"><strong>V3/);
 });
+
+test('compact header groups registration, help and all existing action buttons',()=>{
+  const c=setup(),html=c.renderSettings();
+  const header=html.slice(html.indexOf('class="settings-toolbar"'),html.indexOf('class="settings-layout-nav"'));
+  assert.match(header,/class="settings-toolbar-heading"/);
+  assert.match(header,/data-action="set-registration-enabled"/);
+  for(const action of ['switch-tab','ai-create-open','new-tournament-blank'])assert.match(header,new RegExp('data-action="'+action+'"'));
+  assert.equal((html.match(/data-settings-jump="/g)||[]).length,6);
+  assert.equal((html.match(/class="settings-nav-number"/g)||[]).length,6);
+});
