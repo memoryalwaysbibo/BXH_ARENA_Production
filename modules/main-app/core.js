@@ -15902,7 +15902,36 @@ async function reviewPtnReset(uid,button){
   const result=await call('preview');
   if(!current())return;
   if(result?.ok!==true||!/^PTN-[A-Z0-9]{6}$/.test(result.code))throw Error('preview-unconfirmed');
-  if(result.completed===true){showToast('指定測試房已重置，票券預留已解除；歷史授權仍保留，等待轉換。');return;}
+  if(result.completed===true){
+   const reviewed=await call('retirement-preview');
+   if(!current())return;
+   if(reviewed?.ok!==true)throw Error('retirement-preview-unconfirmed');
+   const refresh=async()=>{
+    managedAccountDrafts.delete(uid);
+    try{
+     await refreshManagedAccountResults();
+     if(actor!==currentAuthUid())return;
+     const next=(accountMgmtUsers||[]).find(x=>x.uid===uid);
+     if(!next||next.partnerOrganizer!=null||next.partnerContractOrderCode)throw Error('readback-unconfirmed');
+     showToast('舊授權已歸檔，舊測試券停止使用；可直接選擇合作主辦（PTN）並儲存。');
+    }catch(error){if(actor===currentAuthUid())showToast('舊授權已清理，帳號清單尚未確認；請重新查詢。',true);}
+    finally{if(actor===currentAuthUid())render();}
+   };
+   if(reviewed.completed===true){await refresh();return;}
+   if(reviewed.code!==result.code||reviewed.paidOrderPreserved!==true||reviewed.refund!==false)throw Error('retirement-preview-unconfirmed');
+   openModal({type:'generic',title:'確認舊 PTN 授權歸檔',message:'帳號：'+accountPrimaryName(user)+'\n指定測試房：'+result.code+'（已重置）\n舊測試券只保留歷史紀錄，不再使用。付款紀錄、已使用票券、其他合約及賽事紀錄均保留；不退款。\n完成後回到一般玩家狀態，可使用原本的 PTN 指派。',confirmLabel:'確認歸檔',onConfirm:async()=>{
+    if(!current()||reviewedPtnResetBusy.has(key)){showToast('帳號或管理員身分已變更，請重新核對。',true);return;}
+    reviewedPtnResetBusy.add(key);
+    try{
+     const done=await call('retire-legacy');
+     if(actor!==currentAuthUid())return;
+     if(done?.ok!==true||done.completed!==true)throw Error('retirement-unconfirmed');
+     await refresh();
+    }catch(error){if(actor===currentAuthUid())showToast('舊授權清理結果尚未確認，請重新檢查，勿重複提交。',true);}
+    finally{reviewedPtnResetBusy.delete(key);}
+   }});
+   return;
+  }
   if(!Number.isSafeInteger(result.confirmedCount)||result.confirmedCount<0)throw Error('preview-unconfirmed');
   openModal({type:'generic',title:'確認重置指定測試房',message:'帳號：'+accountPrimaryName(user)+'\n房號：'+result.code+'\n正取紀錄：'+result.confirmedCount+' 筆（保留歷史）\n將取消此測試房並解除預留票券；付款及其他賽事紀錄不變。',confirmLabel:'確認重置',onConfirm:async()=>{
    if(!current()||reviewedPtnResetBusy.has(key)){showToast('帳號或管理員身分已變更，請重新核對。',true);return;}
@@ -15922,7 +15951,7 @@ async function reviewPtnReset(uid,button){
 function renderPtnClassificationFields(user,draft){
  const uid=esc(user.uid),g=ptnManagedAssignment(user),choice=draft.classification??ptnAccountClassification(user);
  const legacy=!!user.partnerContractOrderCode||user.partnerOrganizer!=null&&!g;
- const note=!ptnAccountEligible(user)?'<p class="hint">僅可指派已啟用的正式玩家。</p>':legacy?'<p class="hint">既有合作授權保留；需完成歷史資料核對才能轉為新指派。</p>'+(canReviewPtnReset(user)?'<button type="button" class="btn btn-ghost btn-sm" data-action="ptn-review-reset" data-uid="'+uid+'">檢查可重置的測試房</button>':''):
+ const note=!ptnAccountEligible(user)?'<p class="hint">僅可指派已啟用的正式玩家。</p>':legacy?'<p class="hint">既有合作授權保留；需完成歷史資料核對才能轉為新指派。</p>'+(canReviewPtnReset(user)?'<button type="button" class="btn btn-ghost btn-sm" data-action="ptn-review-reset" data-uid="'+uid+'">檢查舊 PTN 授權／測試房</button>':''):
   '<div class="grid grid-2"><div class="field"><label>合作方名稱</label><input class="ptn-assign-name" data-uid="'+uid+'" maxlength="80" value="'+esc(draft.ptnName??(g?.organizationName||accountPrimaryName(user)||''))+'"></div>'+
   '<div class="field"><label>授權有效期限（台灣時間）</label><input type="date" class="ptn-assign-expiry" data-uid="'+uid+'" value="'+esc(draft.ptnExpiry??ptnAssignmentDate(g))+'"></div></div>'+
   '<p class="hint">儲存後開通合作主辦環境；建房仍須使用啟動券。</p>';
