@@ -11,6 +11,7 @@ const {BXHCourtRetirement:R}=require('../../referee-seats/functions/engine/court
 const {advance:advanceQrCheckinFence}=require('../../qr-checkin/backend/qr-checkin-fence.cjs');
 const {startMs}=require('../../qr-checkin/backend/overlays/lifecycle/operations-core.js');
 const {registrationQueueOwnsRoom}=require('./legacy-writer.cjs');
+const {lifecycleProtocol}=require('./ptn-v3-lifecycle.cjs');
 const {resolveTicketRefereeAuthority,ticketSeatReleaseEnabled}=require('./ticket-referee-seat.cjs');
 const {checkTicketContract,isPartnerRoomCode,validRegistrationRoomCode,ticketLifecyclePath,resolveTicketGate,authorizeTicketManager}=require('./ticket-host.cjs');
 
@@ -65,7 +66,7 @@ async function readReservedTicket({db,tx,room,pub,state,roomId,code,uid,grant,no
  return ref;
 }
 
-function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now}){
+function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now,allowV3=async()=>false}){
  const draw=action==='draw';
  const allowedFields=draw?drawFields:startFields;
  return async request=>{
@@ -104,7 +105,8 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
        (ticketRoom&&prior.data().ticketId!==room.ticketAccessV1?.ticketId))throw Error('operation-conflict');
     return {...prior.data().result,replayed:true};
    }
-   if(!registrationQueueOwnsRoom(room)||!await enabled(code,tx))throw Error('registration-queue-disabled');
+   const protocol=await lifecycleProtocol({db,tx,code,room,pub,state,mirror,roomRef,enabled,allowV3,requireReady:true});
+   if(!protocol)throw Error('registration-queue-disabled');
    if(room.tournamentPhase!=='waiting'||pub.tournamentPhase!=='waiting'||room.startedAt||state.startedAt||mirror.startedAt)throw Error('bracket-started');
    if([room,pub,state].some(doc=>doc.systemClosed||doc.eventCancelled||doc.testMode||doc.deletionStatus||
       ['completed','archived'].includes(doc.archiveStatus)||doc.registrationSelection||doc.onsiteWaitlistServerOwned||
@@ -128,7 +130,7 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
       signature(state)!==signature(mirror))throw Error('bracket-version-conflict');
    if(room.qrCheckinManaged!==pub.qrCheckinManaged||room.qrCheckinRevision!==pub.qrCheckinRevision)throw Error('qr-checkin-state-stale');
    const [pending,registrations]=await Promise.all([
-    tx.get(db.collection(`_registrationQueueV2/${code}/_registrationQueueJobsV2`).where('state','in',['queued','running','attention']).limit(1)),
+    protocol===2?tx.get(db.collection(`_registrationQueueV2/${code}/_registrationQueueJobsV2`).where('state','in',['queued','running','attention']).limit(1)):Promise.resolve({empty:true}),
     tx.get(roomRef.collection('registrations').where('status','==','confirmed').limit(321)),
    ]);
    if(!pending.empty)throw Error('registration-queue-pending');
@@ -137,7 +139,7 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
    const ticketRef=ticketRoom?await readReservedTicket({db,tx,room,pub,state,roomId,code,uid:authority.ownerUid,grant,now}):null;
    const phaseFields=draw?{}:{tournamentPhase:'live',registrationStatus:'started'};
    const result=draw
-    ? commitDraw({state,mirror,uid,now,id:'v2-'+digest(JSON.stringify([code,roomId,operationKey])),drawSeed})
+    ? commitDraw({state,mirror,uid,now,id:'v'+protocol+'-'+digest(JSON.stringify([code,roomId,operationKey])),drawSeed})
     : commitStart({state,mirror,uid,now,operationId,drawId,eligible});
    state.updatedAt=Math.max(now,Number(state.updatedAt||0)+1);
    const fence=room.qrCheckinManaged===true?advanceQrCheckinFence(room,state):{};
@@ -286,7 +288,7 @@ function ticketBronzeBlocked(match,matches,meta){
  return !bronze?.completed;
 }
 
-function createTicketForfeitHandler({db,enabled=async()=>false,clock=Date.now}){
+function createTicketForfeitHandler({db,enabled=async()=>false,clock=Date.now,allowV3=async()=>false}){
  return async request=>{
   const uid=request.auth?.uid,input=request.data||{};
   if(!uid)throw Error('auth-required');
@@ -314,7 +316,7 @@ function createTicketForfeitHandler({db,enabled=async()=>false,clock=Date.now}){
     if(prior.data().requestHash!==requestHash)throw Error('operation-conflict');
     return {...prior.data().result,replayed:true};
    }
-   if(gate.enabled!==true||!registrationQueueOwnsRoom(room)||!await enabled(code,tx))throw Error('ticket-lifecycle-disabled');
+   if(gate.enabled!==true||!await lifecycleProtocol({db,tx,code,room,pub,state,mirror,roomRef,enabled,allowV3}))throw Error('ticket-lifecycle-disabled');
    if(room.tournamentPhase!=='live'||pub.tournamentPhase!=='live'||!state.startedAt||!state.rosterLocked||
       state.championId||[room,pub,state].some(doc=>doc.systemClosed||doc.eventCancelled||doc.deletionStatus||
        ['completed','archived'].includes(doc.archiveStatus)||'scoreStorage' in doc||'scoreBucketProjection' in doc)||
@@ -357,7 +359,7 @@ function createTicketForfeitHandler({db,enabled=async()=>false,clock=Date.now}){
 const ticketScoreFields=new Set(['action','code','roomId','matchId','matchUpdatedAt','operationId','command','side','finish','station','expectedCourtRevision']);
 const standardControls=new Set(['fault','rematch','pause','resume','skip']);
 const ticketPoints=Object.freeze({spin:1,knockout:2,burst:2,extreme:3});
-function createTicketScoreHandler({db,enabled=async()=>false,clock=Date.now}){
+function createTicketScoreHandler({db,enabled=async()=>false,clock=Date.now,allowV3=async()=>false}){
  return async request=>{
   const uid=request.auth?.uid,input=request.data||{};
   if(!uid)throw Error('auth-required');
@@ -397,7 +399,7 @@ function createTicketScoreHandler({db,enabled=async()=>false,clock=Date.now}){
     if(prior.data().requestHash!==requestHash)throw Error('operation-conflict');
     return {...prior.data().result,replayed:true};
    }
-   if(gate.enabled!==true||!registrationQueueOwnsRoom(room)||!await enabled(code,tx))throw Error('ticket-lifecycle-disabled');
+   if(gate.enabled!==true||!await lifecycleProtocol({db,tx,code,room,pub,state,mirror,roomRef,enabled,allowV3}))throw Error('ticket-lifecycle-disabled');
    const ticket=(await tx.get(db.doc('commerceTickets/'+room.ticketAccessV1.ticketId))).data();
    if(ticket?.status!=='consumed'||ticket.ownerUid!==authority.ownerUid||
       ticket.boundRoomCode!==code||ticket.boundRoomId!==roomId)throw Error('ticket-binding-invalid');

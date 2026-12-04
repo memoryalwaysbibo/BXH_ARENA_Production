@@ -251,7 +251,7 @@ function projectTicketRefereeSeatNames(room,stations){
  }
  return {version:1,courts};
 }
-function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}){
+function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now,allowV3=async()=>false}){
  return async request=>{
   const uid=request.auth?.uid, data=request.data;
   if(!uid)throw Error('auth-required');
@@ -268,7 +268,12 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
    const authority=await authorizeTicketManager(tx,db,{uid,user:actor.data(),room,gate,code,now:clock()});
    const state=JSON.parse(room.data);
    if(state.id!==gate.roomId)throw Error('ticket-binding-invalid');
-   let ticketStatus,expansionEnabled=false,expansionMaxCapacity=null;
+   let ticketStatus,expansionEnabled=false,expansionMaxCapacity=null,v3Ledger=null;
+   if(room.registrationFlowVersion===3){
+    if(!isPartnerRoomCode(code)||room.registrationQueueVersion!==undefined||state.registrationFlowVersion!==3||state.meta?.registrationFlowVersion!==3||await allowV3({db,tx,code,room,gate})!==true)throw Error('registration-v3-disabled');
+    const [l,p]=await tx.getAll(db.doc('tournaments/'+code+'/registrationV3State/ledger'),db.doc('publicTournaments/'+code));const mirror=p.data();v3Ledger=l.data();
+    if(!v3Ledger||v3Ledger.capacity!==room.capacity||mirror?.registrationFlowVersion!==3||mirror.capacity!==room.capacity||mirror.registrationQueueVersion!==undefined)throw Error('registration-state-conflict');
+   }
    if(isPartnerRoomCode(code)){
     const ticketId=room.ticketAccessV1.ticketId;
     if(!/^BXH-SO-[A-Z0-9]{24}$/.test(ticketId))throw Error('ticket-binding-invalid');
@@ -276,10 +281,16 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
     if(ticket?.ownerUid!==authority.ownerUid||ticket.boundRoomCode!==code||ticket.boundRoomId!==state.id||
        !['reserved','consumed'].includes(ticket.status))throw Error('ticket-binding-invalid');
     ticketStatus=ticket.status;
-    if(authority.owner&&ticket.version===2&&ticket.status==='reserved'&&room.tournamentPhase==='waiting'&&room.ptnSettlementVersion===1&&!state.rosterLocked&&room.registrationQueueVersion===2&&[room,state,state.meta].every(part=>part?.registrationFlowVersion!==3)){
+    if(authority.owner&&ticket.version===2&&ticket.status==='reserved'&&room.tournamentPhase==='waiting'&&room.ptnSettlementVersion===1&&!state.rosterLocked&&(v3Ledger||room.registrationQueueVersion===2&&[room,state,state.meta].every(part=>part?.registrationFlowVersion!==3))){
      const settings=(await tx.get(db.doc('systemSettings/commerceRoomExpansionV1'))).data();
      if(settings?.enabled===true&&Number.isSafeInteger(settings.maxCapacity)&&settings.maxCapacity>room.capacity&&settings.maxCapacity<=192){expansionEnabled=true;expansionMaxCapacity=settings.maxCapacity;}
     }
+   }
+   let v3Attempts=new Map();
+   if(v3Ledger&&room.tournamentPhase==='waiting'){
+    const snapshot=await tx.get(db.doc('tournaments/'+code).collection('registrations').where('status','==','confirmed').limit(193));
+    if(snapshot.size>192)throw Error('registration-state-conflict');
+    v3Attempts=new Map(snapshot.docs.filter(d=>d.data().registrationFlowVersion===3&&typeof d.data().attemptId==='string').map(d=>[d.id,d.data().attemptId]));
    }
    const rosterRevision=state.registrationRosterRevision??0;
    if(!Array.isArray(state.players)||!Number.isSafeInteger(rosterRevision)||rosterRevision<0)throw Error('ticket-binding-invalid');
@@ -332,6 +343,7 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
      delegateGameId:delegate?String(delegate.gameId||'').slice(0,80):null,
      canAssignDelegate:authority.owner,expansionEnabled,expansionMaxCapacity,refereeSeatView:projectTicketRefereeSeatNames(room,state.meta?.stations)}:{}),
     capacity:room.capacity,confirmedCount:room.confirmedCount,phase:room.tournamentPhase,startAt:room.startAt,
+    ...(v3Ledger?{registrationFlowVersion:3,pendingReviewCount:v3Ledger.pendingReviewCount,occupiedCount:v3Ledger.occupiedCount,waitlistCount:v3Ledger.waitlistCount??0,availableCount:v3Ledger.capacity-v3Ledger.occupiedCount}:{}),
     stations:Number.isInteger(state.meta?.stations)&&state.meta.stations>=1&&state.meta.stations<=12?state.meta.stations:null,
     registrationOpenAt:room.registrationOpenAt,registrationCloseAt:room.registrationCloseAt,
     registrationEnabled:room.registrationEnabled,updatedAt:room.updatedAt,
@@ -339,7 +351,7 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
     ...(ticketStatus?{ticketStatus}:{}),...(refereeSeatControl?{refereeSeatControl}:{}),...(courtControl?{courtControl}:{}),...(bracketVisible?{matches,bracket,
      championName:names.get(state.championId)||null}:{}),
     participants:state.players.filter(player=>player.source==='online'&&player.registrationId)
-     .map(player=>({name:player.name,...(room.tournamentPhase==='waiting'?{registrationId:player.registrationId}:{})}))};
+     .map(player=>({name:player.name,...(room.tournamentPhase==='waiting'?{registrationId:player.registrationId,...(v3Ledger?{attemptId:v3Attempts.get(player.registrationId)||null}:{})}:{})}))};
   });
  };
 }

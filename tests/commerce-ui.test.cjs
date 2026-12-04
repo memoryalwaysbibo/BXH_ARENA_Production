@@ -1118,3 +1118,14 @@ test('PTN V3 selection requires server capability and preserves ticket-derived c
  c.ticketDraft.registrationFlowVersion='3';assert.match(t.ui.ticketCreationPage(),/name="waitlistCapacity"/);assert.match(t.ui.ticketCreationPage(),/正取上限 32 人/);
  await t.listeners.submit({target:{closest:()=>form},preventDefault(){}});const sent=operations.find(o=>o.action==='create-ticket-room');assert.equal(sent.ticketId,'paid-ticket');assert.equal(sent.registrationFlowVersion,3);assert.equal(sent.waitlistCapacity,2);assert.equal('capacity' in sent,false);
 });
+
+test('PTN V3 management uses its own room bound review, confirmation, cancellation and sync calls without V2 removal',async()=>{
+ const t=setup({partner:true}),code='PTN-V3QA01',roomId='room-v3',operations=[],v3=[];let pending=true,confirmed=false;
+ t.sandbox.activeTab='management';t.sandbox.window.BXH_PTN_TICKET_SALE=true;
+ t.sandbox.window.engagementService.ticketRoomOperation=async p=>{operations.push(p);return p.action==='ticket-ptn-status'?{ok:true,code}:{ok:true,code,roomId,registrationFlowVersion:3,phase:'waiting',name:'V3 candidate',capacity:32,confirmedCount:confirmed?1:0,eligibleCount:confirmed?1:0,pendingReviewCount:pending?1:0,availableCount:31,ticketStatus:'reserved',registrationOpenAt:Date.now()-1000,registrationCloseAt:Date.now()+100000,startAt:Date.now()+200000,participants:confirmed?[{name:'選手甲',registrationId:'player-a',attemptId:'attempt-a'}]:[]};};
+ t.sandbox.window.engagementService.registrationV3Operation=async p=>{v3.push({...p});if(p.action==='approve'){pending=false;confirmed=true;}if(p.action==='cancel')confirmed=false;return p.action==='reviewPage'?{ok:true,rows:pending?[{uid:'player-a',attemptId:'attempt-a',sequence:1,displayName:'選手甲'}]:[],summary:{pendingReviewCount:pending?1:0,confirmedCount:confirmed?1:0,availableCount:31},nextSequence:null}:{ok:true};};
+ await t.ui.handle('commerce-refresh-owned-ptn');await t.ui.handle('commerce-open-owned-ptn');assert.match(t.ui.ticketManagedTab('registrations'),/V3 待審核名單/);
+ await t.ui.handle('commerce-ptn-v3-review',{});assert.match(t.ui.ticketManagedTab('registrations'),/選手甲/);
+ await t.ui.handle('commerce-ptn-v3-approve',{dataset:{id:'player-a'}});assert.equal(v3.find(p=>p.action==='approve').expectedAttemptId,'attempt-a');assert.match(t.ui.ticketManagedTab('registrations'),/正取名單（1 \/ 32）/);
+ await t.ui.handle('commerce-ticket-remove',{dataset:{id:'player-a'}});assert.equal(v3.find(p=>p.action==='cancel').expectedAttemptId,'attempt-a');assert.equal(operations.filter(p=>p.action==='ticket-room-remove').length,0);assert(v3.every(p=>p.code===code));
+});

@@ -2,6 +2,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createTicketRoomHandler}=require('../backend/ticket-room-create.cjs');
 const {createTicketExpansionHandler}=require('../backend/ticket-expansion.cjs');
+const {createDrawHandler,createStartHandler,createTicketScoreHandler}=require('../backend/lifecycle.cjs');
 const {createHash}=require('node:crypto');
 function fixture({allow=false}={}){
  const now=1800000000000,uid='owner',id='BXH-SO-'+'A'.repeat(24),code='PTN-V3QA01';
@@ -12,7 +13,7 @@ function fixture({allow=false}={}){
   ['commerceOrders/'+id,{id,ownerUid:uid,ticketPurchaseVersion:3,paymentStatus:'paid',deliveryStatus:'delivered',ticketOrganizationId:'org',contractCode:null,amountTwd:300,productSnapshot:{id:'ptn-32',delivery:{kind:'ticket',assetId:'32',quantity:1,durationDays:0}}}]
  ]);
  const snap=(source,path)=>({id:path.split('/').at(-1),ref:db.doc(path),exists:source.has(path),data:()=>source.get(path)});
- const db={doc(path){return {path,get:async()=>snap(rows,path),collection(n){const ref=path+'/'+n;return {doc(id){return db.doc(ref+'/'+id);},where(k,op,v){return {path:ref,filter:[k,op,v],orderBy(key){return {...this,sort:key,limit(max){return {...this,max};}};}};}};}};},async runTransaction(fn){const draft=structuredClone(rows);const tx={get:async r=>r.filter?{docs:[...draft].filter(([p,v])=>p.startsWith(r.path+'/')&&v[r.filter[0]]===r.filter[2]).sort((a,b)=>a[1][r.sort]-b[1][r.sort]).slice(0,r.max).map(([p])=>snap(draft,p))}:snap(draft,r.path),getAll:async(...rs)=>rs.map(r=>snap(draft,r.path)),create(r,v){assert(!draft.has(r.path));draft.set(r.path,v);},update(r,v){draft.set(r.path,{...draft.get(r.path),...v});},set(r,v){draft.set(r.path,{...draft.get(r.path),...v});}};const result=await fn(tx);rows.clear();for(const [k,v] of draft)rows.set(k,v);return result;}};
+ const db={doc(path){return {path,id:path.split("/").at(-1),get:async()=>snap(rows,path),collection(n){const ref=path+'/'+n;return {doc(id){return db.doc(ref+'/'+id);},where(k,op,v){return {path:ref,filter:[k,op,v],limit(max){return {...this,max};},orderBy(key){return {...this,sort:key,limit(max){return {...this,max};}};}};}};}};},async runTransaction(fn){const draft=structuredClone(rows);const tx={get:async r=>r.filter?{docs:[...draft].filter(([p,v])=>p.startsWith(r.path+'/')&&v[r.filter[0]]===r.filter[2]).sort((a,b)=>a[1][r.sort]-b[1][r.sort]).slice(0,r.max).map(([p])=>snap(draft,p)),get size(){return this.docs.length;},get empty(){return this.docs.length===0;}}:snap(draft,r.path),getAll:async(...rs)=>rs.map(r=>snap(draft,r.path)),create(r,v){assert(!draft.has(r.path));draft.set(r.path,v);},update(r,v){draft.set(r.path,{...draft.get(r.path),...v});},set(r,v){draft.set(r.path,{...draft.get(r.path),...v});}};const result=await fn(tx);rows.clear();for(const [k,v] of draft)rows.set(k,v);return result;}};
  const handler=createTicketRoomHandler({db,clock:()=>now,newPartnerCode:()=>code,...(allow?{allowV3:async()=>true}:{})});
  const request={auth:{uid},app:{},data:{action:'create-ticket-room',ticketId:id,operationId:'v3-create-001',name:'V3 candidate',location:'Arena',stations:2,registrationOpenAt:now-1,registrationCloseAt:now+1000,startAt:now+2000,registrationFlowVersion:3}};
  return {rows,handler,request,id,code,uid,db,now};
@@ -54,4 +55,27 @@ test('V3 expansion rejects disabled gate, mixed version, drift, insufficient cre
 test('V3 creation stores waitlist capacity separately from purchased formal capacity',async()=>{
  const f=fixture({allow:true});f.request.data.waitlistCapacity=3;await f.handler(f.request);const l=f.rows.get('tournaments/'+f.code+'/registrationV3State/ledger');assert.equal(l.capacity,32);assert.equal(l.waitlistCapacity,3);assert.equal(l.waitlistCount,0);for(const prefix of ['tournaments/','publicTournaments/']){const r=f.rows.get(prefix+f.code);assert.equal(r.capacity,32);assert.equal(r.waitlistEnabled,true);assert.equal(r.waitlistCapacity,3);}
  for(const patch of [{waitlistCapacity:193},{waitlistCapacity:-1},{registrationFlowVersion:2,waitlistCapacity:3}]){const f=fixture({allow:true}),before=structuredClone(f.rows);await assert.rejects(f.handler({...f.request,data:{...f.request.data,...patch}}),/invalid-operation/);assert.deepEqual(f.rows,before);}
+});
+
+async function readyV3Room(){
+ const f=fixture({allow:true}),created=await f.handler(f.request),privatePath='tournaments/'+f.code,publicPath='publicTournaments/'+f.code,ledgerPath=privatePath+'/registrationV3State/ledger';
+ const players=['p1','p2'].map(id=>({id,name:id,registrationId:id,registrationUid:id,source:'online',checkedIn:true}));
+ for(const p of players)f.rows.set(privatePath+'/registrations/'+p.registrationId,{uid:p.registrationId,status:'confirmed',registrationFlowVersion:3});
+ for(const [path,key] of [[privatePath,'data'],[publicPath,'bracketView']]){const r=f.rows.get(path),s=JSON.parse(r[key]);s.players=players;s.registrationRosterRevision=2;r[key]=JSON.stringify(s);Object.assign(r,{confirmedCount:2,occupiedCount:2,pendingReviewCount:0,availableCount:30,registrationFormalRevision:2,registrationSummaryRevision:4});}
+ Object.assign(f.rows.get(ledgerPath),{occupiedCount:2,confirmedCount:2,pendingReviewCount:0,sequence:2,revision:4,formalRevision:2});
+ const ctx={db:f.db,clock:()=>f.now,allowV3:async()=>true};const request=(data)=>({auth:{uid:f.uid},app:{},data:{code:f.code,roomId:created.roomId,rosterRevision:2,...data}});
+ return {...f,ctx,request,privatePath,publicPath,ledgerPath,roomId:created.roomId};
+}
+test('PTN V3 candidate draws confirmed roster and consumes bound ticket exactly once on start',async()=>{
+ const f=await readyV3Room(),draw=createDrawHandler(f.ctx),start=createStartHandler(f.ctx);const r=await draw(f.request({baseDrawId:null,operationId:'draw-v3-001'}));assert.ok(r.drawId);assert.equal(f.rows.get('commerceTickets/'+f.id).status,'reserved');assert.equal((await draw(f.request({baseDrawId:null,operationId:'draw-v3-001'}))).replayed,true);
+ const req=f.request({drawId:r.drawId,operationId:'start-v3-001',confirmEarlyStart:true});assert.equal((await start(req)).ok,true);assert.equal(f.rows.get('commerceTickets/'+f.id).status,'consumed');assert.equal((await start(req)).replayed,true);assert.equal(f.rows.get(f.privatePath).tournamentPhase,'live');assert.equal(f.rows.get(f.publicPath).tournamentPhase,'live');
+});
+test('PTN V3 draw refuses pending review, stale mirror revision and default disabled gate without consuming ticket',async()=>{
+ for(const [change,reason] of [[f=>{const l=f.rows.get(f.ledgerPath);l.pendingReviewCount=1;l.occupiedCount=3;},'registration-queue-pending'],[f=>f.rows.get(f.publicPath).registrationFormalRevision=1,'registration-roster-stale'],[f=>f.ctx.allowV3=async()=>false,'registration-queue-disabled']]){const f=await readyV3Room();change(f);const before=structuredClone(f.rows);await assert.rejects(createDrawHandler(f.ctx)(f.request({baseDrawId:null,operationId:'draw-v3-001'})),new RegExp(reason));assert.deepEqual(f.rows,before);}
+});
+
+test('PTN V3 owner scoring uses consumed ticket and preserves public result and duplicate receipt',async()=>{
+ const f=await readyV3Room(),r=await createDrawHandler(f.ctx)(f.request({baseDrawId:null,operationId:'draw-v3-003'}));await createStartHandler(f.ctx)(f.request({drawId:r.drawId,operationId:'start-v3-003',confirmEarlyStart:true}));
+ const score=createTicketScoreHandler(f.ctx),command=(op,kind,extra={})=>{const m=JSON.parse(f.rows.get(f.privatePath).data).matches[0];return {auth:{uid:f.uid},app:{},data:{action:'ticket-room-score',code:f.code,roomId:f.roomId,operationId:op,matchId:m.id,matchUpdatedAt:m.updatedAt||0,command:kind,...extra}};};
+ const first=command('score-v3-001','score',{side:'A',finish:'extreme'});await score(first);assert.equal((await score(first)).replayed,true);await score(command('score-v3-002','score',{side:'A',finish:'spin'}));await score(command('score-v3-003','confirm'));const privateState=JSON.parse(f.rows.get(f.privatePath).data),pub=JSON.parse(f.rows.get(f.publicPath).bracketView);assert.equal(privateState.matches[0].scoreA,4);assert.equal(privateState.matches[0].log.length,2);assert(privateState.championId);assert.equal(pub.matches[0].winnerId,privateState.championId);
 });
