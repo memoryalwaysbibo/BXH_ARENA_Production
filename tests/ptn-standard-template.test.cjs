@@ -45,3 +45,17 @@ test('public PTN projection does not publish the BXH template',()=>{
   room.meta.eventAuthority='official';
   assert.equal(context.buildPublicEventInfo(room).standardTemplate.enabled,true);
 });
+
+test('new empty official draft defaults to the existing standard template selection without changing historical rooms',()=>{
+  const context={userProfile:{active:true,role:'super_admin'},state:{meta:{eventAuthority:'official'},cloudCode:'',players:[],eventInfo:{standardTemplate:{enabled:false}}},isPartnerOrganizerMode:()=>false,
+    emptyEventInfoV2:()=>({standardTemplate:{enabled:false}}),normalizeEventInfoV2:x=>x};
+  vm.createContext(context);
+  vm.runInContext(extract('canUseBxhStandardTemplate','bxhTemplateSnapshot'),context);
+  assert.equal(context.roomStandardTemplateSelected(),true);
+  context.state.cloudCode='BXH-HISTORICAL';
+  assert.equal(context.roomStandardTemplateSelected(),false);
+  context.state.eventInfo.standardTemplate={enabled:true,templateId:'bxh-standard',version:2,snapshot:{versionLabel:'v1.2'}};
+  assert.equal(context.roomStandardTemplateSelected(),true);
+  context.state.meta.eventAuthority='ticket';
+  assert.equal(context.roomStandardTemplateSelected(),false);
+});

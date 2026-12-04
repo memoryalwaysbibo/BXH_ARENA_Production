@@ -4,7 +4,8 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
 const entryUtils=fs.readFileSync(path.join(__dirname,'../modules/main-app/tournament-entry-utils.js'),'utf8');
 function between(start,end){const a=core.indexOf(start),b=core.indexOf(end,a+start.length);assert.ok(a>=0&&b>a);return core.slice(a,b);}
-const source=between('let adminTournamentListOpen = false;','let refereeDirectoryUsers = null;')+'\n'
+const source=between('function isTester(){','\nfunction isTestTournament(')+'\n'
+ +between('let adminTournamentListOpen = false;','let refereeDirectoryUsers = null;')+'\n'
  +between('function renderTournamentManagementTab(){','\nfunction renderAdminNoTournamentScreen(){');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{resolve,reject,promise};}

@@ -13745,7 +13745,7 @@ function renderInlineRegistrationShare(){
 }
 
 
-function renderHalfHourDatetimeDraft(id, field, epoch){
+function renderHalfHourDatetimeDraft(id, field, epoch, compact=false){
   const raw = epochToDatetimeLocal(epoch);
   const hint=!raw?aiCreateRegistrationClockHint(field):null;
   // Clock-only poster evidence has no date: retain the exact suggested clock
@@ -13759,12 +13759,12 @@ function renderHalfHourDatetimeDraft(id, field, epoch){
     <input id="${id}" type="hidden" data-draft-field="${field}" data-draft-type="datetime" value="">
   </div><p class="hint ai-clock-hint">海報時刻：${esc(hint.time)}${hint.channel?"｜"+esc(hint.channel):""}。請選擇並確認報名日期，才會套用此時間；不是報到時間。</p>`;
   return `<div class="settings-compact-datetime">
-    <input id="${id}" type="datetime-local" step="60" aria-label="${field==="registrationOpenAt"?"報名開放日期與時間":"報名截止日期與時間"}" data-draft-field="${field}" data-draft-type="datetime" value="${esc(raw)}">
-    <button type="button" class="btn btn-ghost btn-sm" data-action="settings-use-current-time" data-target="${id}">現在</button>
+    ${compact?'<div class="review-native-picker">':""}<input id="${id}" type="datetime-local" step="60" aria-label="${field==="registrationOpenAt"?"報名開放日期與時間":"報名截止日期與時間"}" data-draft-field="${field}" data-draft-type="datetime" value="${esc(raw)}">${compact?"</div>":""}
+    <button type="button" class="btn btn-ghost btn-sm" data-action="settings-use-current-time" data-target="${id}" ${compact?"hidden inert":""}>現在</button>
   </div>`;
 }
 
-function renderRegistrationSettingsPanel(showModeSelector=true){
+function renderRegistrationSettingsPanel(showModeSelector=true,templateHtml=""){
   ensureRegistrationFormDraft();
   const d = registrationFormDraft;
   const m = state.meta;
@@ -13793,41 +13793,46 @@ function renderRegistrationSettingsPanel(showModeSelector=true){
     </div>
     ${state.bracketSize>0 ? `<p class="hint" style="margin-top:10px;">已產生對戰表，無法變更是否啟用線上報名。</p>` : ""}` : ""}
     ${d.registrationEnabled ? `
-    ${teamRegistrationMode?`<div class="banner" style="margin-top:14px;"><span><b>${teamRegistrationSize}V${teamRegistrationSize} 團體戰</b>｜報名與正備取名額都以「隊伍」計算；玩家端先填隊名，再完整填入 ${teamRegistrationSize} 位隊員。</span></div>`:`<div class="field" style="margin-top:14px;">
+    ${!showModeSelector&&!teamRegistrationMode?'<div class="review-two-col review-registration-choices">':""}
+    ${teamRegistrationMode?`<div class="banner" style="margin-top:14px;"><span><b>${teamRegistrationSize}V${teamRegistrationSize} 團體戰</b>｜報名與正備取名額都以「隊伍」計算；玩家端先填隊名，再完整填入 ${teamRegistrationSize} 位隊員。</span></div>`:`<div class="field ${showModeSelector?"":"review-compact-choice"}" ${showModeSelector?'style="margin-top:14px;"':""}>
       <label>參賽名稱顯示</label>
       <div class="btn-row">
-        <button class="btn ${participantNameMode==='realName'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-name-mode" data-value="realName">使用本名</button>
-        <button class="btn ${participantNameMode==='gameId'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-name-mode" data-value="gameId" ${gameIdDisabled?'disabled aria-disabled="true" style="opacity:.45;filter:grayscale(1);cursor:not-allowed" title="積分模式暫不開放遊戲 ID"':''}>使用遊戲 ID</button>
+        <button class="btn ${participantNameMode==='realName'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-name-mode" data-value="realName">${showModeSelector?"使用本名":"本名"}</button>
+        <button class="btn ${participantNameMode==='gameId'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-name-mode" data-value="gameId" ${gameIdDisabled?'disabled aria-disabled="true" style="opacity:.45;filter:grayscale(1);cursor:not-allowed" title="積分模式暫不開放遊戲 ID"':''}>${showModeSelector?"使用遊戲 ID":"遊戲 ID"}</button>
       </div>
-      <p class="hint" style="margin-top:6px;">${gameIdDisabled?"積分模式固定使用本名，遊戲 ID 功能暫不開放。":"預設使用本名。若選擇「遊戲 ID」，沒有設定遊戲 ID 的玩家會自動使用本名。"}</p>
+      ${showModeSelector||gameIdDisabled?`<p class="hint" style="margin-top:6px;">${gameIdDisabled?"積分模式固定使用本名，遊戲 ID 功能暫不開放。":"預設使用本名。若選擇「遊戲 ID」，沒有設定遊戲 ID 的玩家會自動使用本名。"}</p>`:""}
     </div>
-    <div class="field" style="margin-top:14px;">
+    <div class="field ${showModeSelector?"":"review-compact-choice"}" ${showModeSelector?'style="margin-top:14px;"':""}>
       <label>活動組別</label>
       <div class="btn-row">
         <button class="btn ${d.targetGroup==='open'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-target-group" data-value="open">公開組</button>
         <button class="btn ${d.targetGroup==='children'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-target-group" data-value="children" ${isV3ManagementRoom()?'disabled title="V3 家庭代報名尚未接入"':''}>兒童組</button>
       </div>
-      <p class="hint" style="margin-top:6px;">${d.targetGroup==='children' ? "限 6 歲以上、13 歲以下參加。" : "不限年齡，符合活動規則者皆可參加。"}${isV3ManagementRoom()?" V3 兒童組請暫用 V1 建房。":""}</p>
+      ${showModeSelector||isV3ManagementRoom()?`<p class="hint" style="margin-top:6px;">${d.targetGroup==='children' ? "限 6 歲以上、13 歲以下參加。" : "不限年齡，符合活動規則者皆可參加。"}${isV3ManagementRoom()?" V3 兒童組請暫用 V1 建房。":""}</p>`:""}
     </div>`}
+    ${!showModeSelector&&!teamRegistrationMode?`</div><details class="settings-compact-help review-inline-help"><summary>名稱與組別說明</summary><p class="hint">${gameIdDisabled?"積分模式固定使用本名，遊戲 ID 功能暫不開放。":"預設使用本名。若選擇「遊戲 ID」，沒有設定遊戲 ID 的玩家會自動使用本名。"}</p><p class="hint">${d.targetGroup==='children' ? "限 6 歲以上、13 歲以下參加。" : "不限年齡，符合活動規則者皆可參加。"}${isV3ManagementRoom()?" V3 兒童組請暫用 V1 建房。":""}</p></details>`:""}
     <fieldset style="border:0;padding:0;margin:0;min-width:0;${onsiteLocked?'opacity:.5;cursor:not-allowed':''}" ${onsiteLocked?'disabled aria-describedby="onsite-registration-lock-notice"':''}><div class="grid grid-2" style="margin-top:14px;">
-      <div class="field"><label>報名開放時間</label>${renderHalfHourDatetimeDraft("reg-open-at","registrationOpenAt",d.registrationOpenAt)}</div>
-      <div class="field"><label>報名截止時間</label>${renderHalfHourDatetimeDraft("reg-close-at","registrationCloseAt",d.registrationCloseAt)}</div>
-      <div class="field"><label>${teamRegistrationMode?"正取隊伍上限":"正取人數上限"}</label><input type="number" id="reg-capacity" ${onsiteLocked?'disabled aria-describedby="onsite-registration-lock-notice"':''} data-draft-field="registrationCapacity" data-draft-type="int" min="1" value="${d.registrationCapacity||""}"></div>
-    </div></fieldset><div class="grid grid-2">
-      <div class="field"><label>報名費（元，選填）</label><input type="number" id="reg-fee" data-draft-field="registrationFee" data-draft-type="int-or-null" min="0" value="${d.registrationFee!=null?d.registrationFee:""}"></div>
+      <div class="field"><label>報名開放時間</label>${renderHalfHourDatetimeDraft("reg-open-at","registrationOpenAt",d.registrationOpenAt,!showModeSelector)}</div>
+      <div class="field"><label>報名截止時間</label>${renderHalfHourDatetimeDraft("reg-close-at","registrationCloseAt",d.registrationCloseAt,!showModeSelector)}</div>
     </div>
-    ${state.entrySelection?.mode==='registration'?'<p class="hint">本場已啟用報名抽籤：報名不限額、備取不限額，正取人數請至「參賽名額抽籤」調整。下列舊制上限不套用於本場。</p>':''}
-    <div class="field" style="margin-top:8px;">
+    <div class="review-two-col review-capacity-pair">
+      <div class="field"><label>${teamRegistrationMode?"正取隊伍上限":"正取人數上限"}</label><input type="number" id="reg-capacity" ${onsiteLocked?'disabled aria-describedby="onsite-registration-lock-notice"':''} data-draft-field="registrationCapacity" data-draft-type="int" min="1" value="${d.registrationCapacity||""}"></div>
+      <div class="field">
       <label>${teamRegistrationMode?"備取隊伍上限（選填）":"備取人數上限（選填）"}</label>
       <input type="number" id="reg-waitlist-capacity" ${onsiteLocked?'disabled aria-describedby="onsite-registration-lock-notice" style="opacity:.5;cursor:not-allowed"':''} data-draft-field="waitlistCapacity" data-draft-type="int-or-null" min="0" value="${d.waitlistCapacity>0?d.waitlistCapacity:""}" placeholder="留空＝0">
-      <p class="hint" style="margin-top:6px;">有需要備取就填${teamRegistrationMode?"隊伍數":"人數"}；留空即代表 0、不開放備取。</p>
+
     </div>
+      <p class="hint review-pair-hint">有需要備取就填${teamRegistrationMode?"隊伍數":"人數"}；留空即代表 0、不開放備取。</p>
+    </div></fieldset>
+    <div class="review-two-col review-fee-template">
+      <div class="field review-fee"><label>報名費（元，選填）</label><input type="number" id="reg-fee" data-draft-field="registrationFee" data-draft-type="int-or-null" min="0" value="${d.registrationFee!=null?d.registrationFee:""}"></div>
+      ${templateHtml?`<div class="field review-template-field"><label>賽事公版</label>${templateHtml}</div>`:""}
+    </div>
+    ${state.entrySelection?.mode==='registration'?'<p class="hint">本場已啟用報名抽籤：報名不限額、備取不限額，正取人數請至「參賽名額抽籤」調整。下列舊制上限不套用於本場。</p>':''}
     <div class="field" style="margin-top:8px;"><label>活動說明（選填）</label><textarea id="reg-event-desc" data-draft-field="eventDescription" data-draft-type="string" rows="3">${esc(d.eventDescription)}</textarea></div>
-    <div class="btn-row" style="margin-top:6px;">
+    <div class="btn-row review-publish-choice" style="margin-top:6px;">
       <button class="btn ${d.registrationVisibility==='public'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-visibility" data-value="public">公開顯示</button>
       <button class="btn ${d.registrationVisibility==='private'?'btn-primary':'btn-ghost'}" data-action="set-registration-draft-visibility" data-value="private">不公開顯示</button>
-    </div>
-    <div class="btn-row" style="margin-top:14px;">
       ${showModeSelector?`<button class="btn btn-primary" data-action="save-registration-settings" ${onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':settingsCloudFeedback()?.status==='saving'?'disabled':''}>${onsitePending?'候補抽選中・暫停儲存':'儲存報名設定'}</button>`:""}
       <button class="btn ${m.eventCancelled?'btn-danger-solid':'btn-ghost'}" data-action="toggle-event-cancelled" ${onsitePending?'disabled aria-describedby="onsite-registration-lock-notice"':''}>${m.eventCancelled?'恢復賽事（取消「賽事取消」狀態）':'將賽事標記為取消'}</button>
     </div>
@@ -14518,7 +14523,34 @@ function renderPeopleManagement(){
   return (peopleRosterSection==="bracket"?"":bracketCommitStatusHtml(true))+syncError+pendingBanner+(typeof adminRosterPendingHtml==='function'?adminRosterPendingHtml():'')+adminCheckinPendingHtml()+subnav+'<div class="btn-row" style="margin-bottom:10px"><button class="btn btn-ghost btn-sm" data-action="people-section" data-section="staff">工作人員與裁判設定</button></div>'+waitlistShortcut+(state.cloudCode&&needsCheckin&&canManageRegistrationRoster()?window.BXHQrCheckin?.button()||"":"")+'<div id="people-roster-view">'+rosterTools+(panels[peopleRosterSection]||confirmedPanel)+'</div>';
 }
 
-function renderBxhEventTemplateSettingsSection(readOnly){
+// Presentation only: disclosures retain their open state across render() for
+// the currently visible room. All original fields remain mounted in the DOM.
+function captureSettingsLayoutOpen(roomId){
+  const page=typeof document!=="undefined"?document.querySelector?.(".settings-compact-page"):null;
+  if(!page||page.dataset.settingsLayoutRoom!==String(roomId||""))return {};
+  return Object.fromEntries(Array.from(page.querySelectorAll("details[data-settings-section]"),el=>[el.dataset.settingsSection,el.open]));
+}
+function settingsLayoutSectionStart(key,num,title,desc,openSections={}){
+  return `<details class="panel settings-layout-section" data-settings-section="${key}" ${openSections[key]===false?"":"open"}>
+    <summary class="settings-section-head"><span class="settings-section-num">${num}</span><span class="settings-layout-heading"><span class="settings-section-title">${title}</span><span class="settings-section-desc">${desc}</span></span></summary>
+    <div class="settings-layout-body">`;
+}
+function bindSettingsLayoutNavigation(root=document){
+  const page=root.querySelector?.(".settings-compact-page");
+  if(!page)return;
+  page.querySelectorAll("[data-settings-jump]").forEach(button=>{
+    button.addEventListener("click",()=>{
+      const section=Array.from(page.querySelectorAll("details[data-settings-section]")).find(el=>el.dataset.settingsSection===button.dataset.settingsJump);
+      if(!section)return;
+      section.open=true;
+      const header=root.querySelector(".stickytop");
+      section.style.scrollMarginTop=((header?.getBoundingClientRect().height||0)+12)+"px";
+      section.querySelector("summary")?.focus({preventScroll:true});
+      section.scrollIntoView({block:"start"});
+    });
+  });
+}
+function renderBxhEventTemplateSettingsSection(readOnly,openSections={},compact=false){
   if(!canUseBxhStandardTemplate()) return "";
   const ui=bxhEventTemplateContext();
   if(!ui.template && !ui.loading && !ui.error) setTimeout(()=>loadBxhEventTemplate(false),0);
@@ -14529,20 +14561,21 @@ function renderBxhEventTemplateSettingsSection(readOnly){
   const roomVersion=roomSnap?String(roomSnap.versionLabel||("v"+roomSnap.version)):"";
   const latestVersion=ui.template?String(ui.template.versionLabel||("v"+ui.template.version)):"";
   const outdated=!!(selected&&roomSnap&&ui.template&&Number(roomSnap.version)!==Number(ui.template.version));
-  let body="";
-  body+='<div class="settings-section-head"><span class="settings-section-num">4</span><span class="settings-section-title">BXH 賽事公版</span><span class="settings-section-desc">固定規則、注意事項與賽事定位</span></div>';
-  body+='<div class="panel settings-flow-panel">';
+  const displayVersion=(roomVersion||latestVersion||"").replace(/^v/i,"V");
+  const summaryStatus=selected?"✅":"○";
+  let body='<details class="settings-compact-help settings-template-compact" data-settings-section="template" '+(openSections.template===true||ui.editing?'open':'')+'>';
+  body+='<summary><span class="settings-template-summary-label">'+summaryStatus+(!compact||!displayVersion?' 賽事公版':'')+(displayVersion?' '+esc(displayVersion):'')+(!selected?'（未套用）':'')+(!displayVersion?(ui.error?'（讀取失敗）':'（讀取中）'):'')+'</span><span class="settings-template-summary-toggle" aria-hidden="true"></span></summary><div class="settings-accordion-body">';
   body+='<label class="checkbox-row" style="align-items:flex-start;gap:10px;"><input type="checkbox" data-action="event-template-toggle" '+(selected?'checked':'')+' '+((readOnly||ui.loading||!!ui.error)?'disabled':'')+'><span><b>套用 BXH 賽事公版</b><br><span class="hint">勾選後，本場會保存當下公版快照；未來公版更新不會改動這場歷史內容。</span></span></label>';
   if(ui.loading) body+='<div class="hint" style="margin-top:10px;">正在讀取最新公版……</div>';
   if(ui.error) body+='<div class="banner warn" style="margin-top:10px;"><span>'+esc(ui.error)+'</span><button class="btn btn-ghost btn-sm" data-action="event-template-refresh">重新整理</button></div>';
   if(latest){
-    body+='<div class="grid grid-2" style="margin-top:12px;"><div class="stat-box"><div class="label">本場版本</div><div class="value small">'+esc(roomVersion||(selected?'等待建立快照':'未套用'))+'</div></div><div class="stat-box"><div class="label">目前最新公版</div><div class="value small">'+esc(latestVersion||roomVersion||'—')+'</div></div></div>';
+    body+='<div class="hint" style="margin-top:8px;">本場版本：'+esc(roomVersion||(selected?'等待建立快照':'未套用'))+' ｜ 目前最新：'+esc(latestVersion||roomVersion||'—')+'</div>';
     if(outdated) body+='<div class="banner warn" style="margin-top:10px;"><span>目前公版已有新版；本場仍保留 '+esc(roomVersion)+' 快照，不會自動改寫。</span></div>';
-    body+='<details class="settings-accordion" style="margin-top:12px;"><summary><span>查看公版內容</span><span class="hint">'+esc(latest.versionLabel||'')+'</span></summary><div class="settings-accordion-body">';
+    body+='<div class="settings-template-content" style="margin-top:12px;"><div class="hint" style="margin-bottom:8px;">公版內容 '+esc(latest.versionLabel||'')+'</div>';
     body+='<div class="field"><label>比賽規則</label><div class="hint" style="white-space:pre-line;color:var(--metal);">'+esc(latest.rules||'—')+'</div></div>';
     body+='<div class="field" style="margin-top:12px;"><label>注意事項</label><div class="hint" style="white-space:pre-line;color:var(--metal);">'+esc(latest.notices||'—')+'</div></div>';
     body+='<div class="field" style="margin-top:12px;"><label>BXH 賽事／法律定位</label><div class="hint" style="white-space:pre-line;color:var(--metal);">'+esc(latest.legalPositioning||'—')+'</div></div>';
-    body+='</div></details>';
+    body+='</div>';
   }
   if(isAdminTierOrAbove() && ui.canEdit && ui.template && !readOnly){
     body+='<div class="btn-row" style="margin-top:12px;"><button class="btn btn-ghost btn-sm" data-action="event-template-edit">'+(ui.editing?'正在編輯公版':'編輯公版（管理員）')+'</button><button class="btn btn-ghost btn-sm" data-action="event-template-refresh">重新讀取</button></div>';
@@ -14558,7 +14591,7 @@ function renderBxhEventTemplateSettingsSection(readOnly){
   }else if(isStaffTier()){
     body+='<div class="hint" style="margin-top:10px;">工作人員可為本場套用公版；公版本體由管理員維護。</div>';
   }
-  body+='</div>';
+  body+='</div></details>';
   return body;
 }
 
@@ -14576,20 +14609,20 @@ function renderSettings(){
   const registrationChoice=registrationFormDraft?!!registrationFormDraft.registrationEnabled:!!state.meta.registrationEnabled;
   const ladderMode=d.ladderMode==="ranked"?"ranked":"general";
 
-  return `<section class="settings-compact-page">
+  const layoutRoom=String(state.id||"");
+  const openSections=captureSettingsLayoutOpen(layoutRoom);
+  return `<section class="settings-compact-page" data-settings-layout-room="${esc(layoutRoom)}">
   ${managedRegistrationSettingsNotice()}
   ${!state.cloudCode&&(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)?'<details class="settings-compact-help"><summary>ⓘ V3 說明</summary><p class="hint">V3 採先卡位後審核；支援個人及團體賽、備取與既有相容附魔模式，正取驗收範圍最多 192 人。</p></details>':''}
   ${settingsReadOnly?'<details class="settings-compact-help settings-readonly-banner"><summary>🔒 賽事已封存・設定與發布已停用</summary><p>請至賽事紀錄解除封存後編輯；系統關閉者僅最高管理員可恢復。</p></details>':''}
   <div class="settings-toolbar">
-    <div>
+    <div class="settings-toolbar-heading">
       <div class="settings-page-title">賽事設定</div>
       ${state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3?'<span class="badge badge-metal">V3 先卡位後審核</span>':''}
-      <details class="settings-compact-help settings-page-sub"><summary>ⓘ 設定說明</summary>所有欄位共用同一份草稿，切換選項不會清除已輸入內容。</details>
     </div>
-    <div class="btn-row">
-      <button class="btn btn-ghost btn-sm" data-action="switch-tab" data-tab="management">返回賽事管理</button>
-      ${!partnerSettings&&aiCreateBetaActorAllowed()?'<button class="btn btn-ghost btn-sm ai-create-assist-btn" data-action="ai-create-open">✨ AI 協助建立 <span style="opacity:.62">BETA</span></button>':""}
-      ${isPartnerOrganizerMode()?(window.BXHCommerce?.ticketPilot?.()?'<button class="btn btn-primary btn-sm" data-action="commerce-open-ticket-create">＋ 選券建房</button>':'<span class="hint">合作主辦建房目前僅開放指定票券試點</span>'):'<button class="btn btn-primary btn-sm" data-action="new-tournament-blank">＋ 新增賽事</button>'}
+    <div class="btn-row settings-toolbar-actions">
+      <button class="btn btn-ghost btn-sm" data-action="switch-tab" data-tab="management" hidden inert>返回賽事管理</button>
+      ${!partnerSettings&&aiCreateBetaActorAllowed()?'<button class="btn btn-ghost btn-sm ai-create-assist-btn" data-action="ai-create-open">AI協助</button>':""}
     </div>
   </div>
 
@@ -14602,30 +14635,67 @@ function renderSettings(){
   ${!partnerSettings?renderAiCreateSuggestionPanel():""}
   ${!partnerSettings?renderAiCreateReviewPanel():""}
 
-  ${partnerSettings?"":`<div class="settings-registration-compact"><span class="hint">報名方式</span><button class="btn btn-sm ${registrationChoice?"btn-primary":"btn-ghost"}" data-action="set-registration-enabled" data-value="true" ${state.bracketSize>0||onsiteRegistrationSettingsLocked()?'disabled':''}>線上報名</button></div>`}
-
-  <div class="settings-section-head">
-    <span class="settings-section-num">1</span>
-    <span class="settings-section-title">活動基本資料</span>
-    <span class="settings-section-desc">名稱、日期與場地</span>
+  <div class="settings-layout-nav" role="group" aria-label="快速前往設定區段">
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="basic"><span class="settings-nav-number">01</span><span class="settings-nav-label">活動資訊</span></button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="battle"><span class="settings-nav-number">02</span><span class="settings-nav-label">對戰</span></button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="registration"><span class="settings-nav-number">03</span><span class="settings-nav-label">報名</span></button>
   </div>
-  <div class="panel settings-flow-panel">
-    <div class="settings-mini-title">活動資訊</div>
+
+  ${settingsLayoutSectionStart("basic","01","活動資訊","名稱、日期、時間與場地",openSections)}
     <div class="field">
       <label>賽事類型</label>
       ${ladderModeLocked?`<div class="banner warn"><span>本場已有比賽結果或已完成封存，賽事類型已鎖定。</span></div>`:""}
-      <div class="settings-choice-row">
+      <div class="settings-choice-row review-mode-choice">
         ${partnerSettings?"":`<button class="scoring-mode-card ${ladderMode==="general"?"active":""}" data-action="set-ladder-mode" data-mode="general" ${ladderModeLocked?'disabled':''}>
-          <div class="smc-title">一般賽事</div><div class="smc-desc">交流／主題活動，不影響 BXH 天梯。</div>
+          <div class="smc-title">一般賽事</div><div class="smc-desc" hidden>交流／主題活動，不影響 BXH 天梯。</div>
         </button>`}
         <button class="scoring-mode-card ${ladderMode==="ranked"?"active":""}" data-action="set-ladder-mode" data-mode="ranked" ${ladderModeLocked?'disabled':''}>
-          <div class="smc-title">${isTester()?'測試積分賽事':'積分賽事'}</div><div class="smc-desc">${isTester()?'寫入獨立測試天梯，不影響正式 BXH 天梯。':'納入 BXH 天梯，完賽後自動結算積分。'}</div>
+          <div class="smc-title">${isTester()?'測試積分賽事':'積分賽事'}</div><div class="smc-desc" hidden>${isTester()?'寫入獨立測試天梯，不影響正式 BXH 天梯。':'納入 BXH 天梯，完賽後自動結算積分。'}</div>
         </button>
       </div>
+      <details class="settings-compact-help review-inline-help"><summary>賽事類型說明</summary><p class="hint">${partnerSettings?"":'一般賽事：交流／主題活動，不影響 BXH 天梯。'}${isTester()?'測試積分賽事：寫入獨立測試天梯，不影響正式 BXH 天梯。':'積分賽事：納入 BXH 天梯，完賽後自動結算積分。'}</p></details>
     </div>
     <div class="settings-basic-stack">
       <div class="field"><label>賽事名稱</label><input type="text" id="f-name" data-settings-draft="name" value="${esc(d.name)}"></div>
-      <div class="field"><label>活動日期</label><input type="date" id="f-date" data-settings-draft="date" value="${esc(d.date)}"></div>
+      <div class="field"><label for="f-date">活動日期</label><div class="review-native-picker"><input type="date" id="f-date" data-settings-draft="date" value="${esc(d.date)}"></div></div>
+    <div class="settings-time-flow settings-time-flow-left review-time-pair review-merged-time-block">
+      <div class="settings-time-row">
+        <div class="settings-time-index">B</div>
+        <div class="field">
+          <label>開賽時間</label>
+          <div class="settings-compact-datetime">
+            <div class="review-native-picker"><input type="time" step="60" id="f-start" data-settings-draft="startTime" aria-label="開賽時間" value="${esc(d.startTime)}"></div>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="settings-use-current-time" data-target="f-start" hidden inert>現在</button>
+          </div>
+        </div>
+      </div>
+      <div class="settings-time-row">
+        <div class="settings-time-index">A</div>
+        <div class="field">
+          <label>報到時間</label>
+          <div class="settings-compact-datetime">
+            <div class="review-native-picker"><input type="time" step="60" id="f-checkin" data-settings-draft="checkin" aria-label="報到時間" value="${esc(d.checkin)}"></div>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="settings-use-current-time" data-target="f-checkin" hidden inert>現在</button>
+          </div>
+        </div>
+      </div>
+      <div class="settings-time-connector"><span></span><b>↓</b></div>
+    </div>
+    ${registrationChoice?`
+      <div class="settings-time-checkin-rules review-merged-time-block">
+        ${checkinLocked?`<div class="banner warn"><span>${onsiteRosterLocked?'已啟用現場候補抽選，報到規則已鎖定；請至「人員管理 → 備取／現場抽籤」處理人員異動。':'賽事已開始或已有對戰結果，無法變更報到規則。'}</span></div>`:""}
+        <div class="review-two-col review-checkin-grid"><div class="field review-compact-choice"><label>報到規則</label><div class="btn-row">
+          <button class="btn ${d.checkinRequired?'btn-primary':'btn-ghost'}" data-action="set-checkin-required" data-value="true" ${checkinLocked?'disabled':''}>需要報到</button>
+          <button class="btn ${!d.checkinRequired?'btn-primary':'btn-ghost'}" data-action="set-checkin-required" data-value="false" ${checkinLocked?'disabled':''}>免報到</button>
+        </div></div>
+        ${d.checkinRequired?`<div class="field settings-lead-field"><label>報到提前時間</label><select id="f-checkin-lead" data-settings-draft="checkinLeadMinutes">
+          <option value="30" ${d.checkinLeadMinutes===30?'selected':''}>開始前 30 分鐘</option>
+          <option value="60" ${d.checkinLeadMinutes===60?'selected':''}>開始前 60 分鐘</option>
+        </select></div>`:""}
+        </div>
+      </div>
+    `:""}
+
       <div class="venue-settings-grid">
         <div class="field"><label>場地／店家名稱</label><input type="text" id="f-venue-name" data-settings-draft="venueName" value="${esc(d.venueName||"")}" placeholder="例如：北京麻辣鍋"></div>
         <div class="field"><label>活動地址</label><input type="text" id="f-venue-address" data-settings-draft="venueAddress" value="${esc(d.venueAddress||"")}" placeholder="例如：台南市南區健康路二段386號"></div>
@@ -14637,17 +14707,11 @@ function renderSettings(){
       </label>
     </div>
 
-  </div>
+  </div></details>
 
-  <div class="settings-section-head">
-    <span class="settings-section-num">2</span>
-    <span class="settings-section-title">對戰架構</span>
-    <span class="settings-section-desc">決定怎麼打、幾台、如何判定勝負</span>
-  </div>
-  <div class="panel settings-flow-panel">
+  ${settingsLayoutSectionStart("battle","02","對戰架構","對戰形式、賽制與裁判台",openSections)}
     <div class="settings-match-grid settings-match-grid-single">
       <div>
-        <div class="settings-mini-title">對戰架構</div>
         <div class="field"><label>對戰形式</label><select id="f-battle-mode" data-settings-draft="battleMode" ${onsiteRosterLocked?'disabled title="現場候補抽選期間，對戰形式已鎖定"':''}>
           <option value="individual" ${d.battleMode!=="team"?"selected":""}>個人戰</option>
           <option value="team" ${d.battleMode==="team"?"selected":""}>團體戰</option>
@@ -14662,8 +14726,8 @@ function renderSettings(){
           <option value="standard" ${d.playMode!=="enchantment"?"selected":""}>標準規則</option>
           <option value="enchantment" ${d.playMode==="enchantment"?"selected":""} ${isSuperAdmin()&&d.battleMode!=="team"&&d.formatType==="single"&&d.bronzeMatch!==true&&ladderMode!=="ranked"?'':'disabled'}>附魔之戰（正式站限管理者測試）</option>
         </select></div>
+        <div class="field settings-station-highlight review-station-compact"><label>裁判台／戰鬥台數量（請確認）</label><input type="number" min="1" max="32" id="f-stations" data-settings-draft="stations" data-settings-type="int" value="${d.stations}"></div>
         <details class="settings-compact-help"><summary>ⓘ 賽制說明</summary><p class="hint">對戰形式、賽事制度、戰鬥規則彼此獨立。團體戰可搭配單淘／雙敗／單循環；資料結構已預留未來「團體附魔戰」。目前附魔試行仍限定個人戰，待團體附魔裁判流程完成後再開放組合。</p></details>
-        <div class="field settings-station-highlight"><label>裁判台／戰鬥台數量（請確認）</label><input type="number" min="1" max="32" id="f-stations" data-settings-draft="stations" data-settings-type="int" value="${d.stations}"></div>
         <label class="settings-check-row">
           <input type="checkbox" id="f-bronze" data-settings-draft="bronzeMatch" data-settings-type="bool" ${d.bronzeMatch?'checked':''} ${(ladderMode==="ranked"&&d.formatType==="single")?'disabled':''}>
           <span>四強敗者加賽季軍賽（僅單淘汰）${(ladderMode==="ranked"&&d.formatType==="single")?'｜積分賽事必須啟用':''}</span>
@@ -14672,74 +14736,33 @@ function renderSettings(){
       </div>
     </div>
 
-  </div>
+  </div></details>
 
-  <div class="settings-section-head"><span class="settings-section-num">3</span><span class="settings-section-title">活動時間與報名</span></div>
-  <div class="panel settings-flow-panel">
-    <div class="settings-mini-title">活動時間</div>
-    <div class="settings-time-flow settings-time-flow-left">
-      <div class="settings-time-row">
-        <div class="settings-time-index">A</div>
-        <div class="field">
-          <label>報到時間</label>
-          <div class="settings-compact-datetime">
-            <input type="time" step="60" id="f-checkin" data-settings-draft="checkin" aria-label="報到時間" value="${esc(d.checkin)}">
-            <button type="button" class="btn btn-ghost btn-sm" data-action="settings-use-current-time" data-target="f-checkin">現在</button>
-          </div>
-        </div>
-      </div>
-      <div class="settings-time-connector"><span></span><b>↓</b></div>
-      <div class="settings-time-row">
-        <div class="settings-time-index">B</div>
-        <div class="field">
-          <label>開賽時間</label>
-          <div class="settings-compact-datetime">
-            <input type="time" step="60" id="f-start" data-settings-draft="startTime" aria-label="開賽時間" value="${esc(d.startTime)}">
-            <button type="button" class="btn btn-ghost btn-sm" data-action="settings-use-current-time" data-target="f-start">現在</button>
-          </div>
-        </div>
-      </div>
-    </div>
+  ${settingsLayoutSectionStart("registration","03","線上報名設定","組別、名額、費用與發布狀態",openSections)}
     ${registrationChoice?`
-      <div class="settings-time-checkin-rules">
-        <div class="settings-mini-title">報到規則</div>
-        ${checkinLocked?`<div class="banner warn"><span>${onsiteRosterLocked?'已啟用現場候補抽選，報到規則已鎖定；請至「人員管理 → 備取／現場抽籤」處理人員異動。':'賽事已開始或已有對戰結果，無法變更報到規則。'}</span></div>`:""}
-        <div class="btn-row">
-          <button class="btn ${d.checkinRequired?'btn-primary':'btn-ghost'}" data-action="set-checkin-required" data-value="true" ${checkinLocked?'disabled':''}>需要報到</button>
-          <button class="btn ${!d.checkinRequired?'btn-primary':'btn-ghost'}" data-action="set-checkin-required" data-value="false" ${checkinLocked?'disabled':''}>免報到</button>
-        </div>
-        ${d.checkinRequired?`<div class="field settings-lead-field"><label>報到提前時間</label><select id="f-checkin-lead" data-settings-draft="checkinLeadMinutes">
-          <option value="30" ${d.checkinLeadMinutes===30?'selected':''}>活動開始前 30 分鐘</option>
-          <option value="60" ${d.checkinLeadMinutes===60?'selected':''}>活動開始前 60 分鐘</option>
-        </select></div>`:""}
-      </div>
-    `:""}
-
-    <div class="settings-inner-divider"></div>
-    ${registrationChoice?`
-      <div class="settings-mini-title">線上報名設定</div>
-      <div class="settings-integrated-registration">${renderRegistrationSettingsPanel(false)}</div>
+      <div class="settings-integrated-registration">${renderRegistrationSettingsPanel(false,renderBxhEventTemplateSettingsSection(settingsReadOnly,openSections,true))}</div>
     `:`
       <div class="settings-mini-title">既有現場房間</div>
-      <p class="hint">${partnerSettings?'本場保留原有設定與名單。':'本場保留原有設定與名單。若要開放帳號報名，請選擇上方「線上報名」並完成設定。'}</p>
+      <p class="hint">${partnerSettings?'本場保留原有設定與名單。':'本場保留原有設定與名單。'}</p>
     `}
-  </div>
+    ${!registrationChoice?renderBxhEventTemplateSettingsSection(settingsReadOnly,openSections):""}
+    <details class="settings-compact-help settings-standard-options" hidden inert>
+      <summary>進階設定</summary>
+      <div class="settings-accordion-body">
+        <div class="hint">設定說明：所有欄位共用同一份草稿，切換選項不會清除已輸入內容。</div>
+      ${partnerSettings?"":`<div class="settings-registration-compact"><span class="hint">報名方式</span><button class="btn btn-sm ${registrationChoice?"btn-primary":"btn-ghost"}" data-action="set-registration-enabled" data-value="true" ${state.bracketSize>0||onsiteRegistrationSettingsLocked()?'disabled':''}>線上報名</button></div>`}
+      </div>
+    </details>
+  </div></details>
 
-  ${renderBxhEventTemplateSettingsSection(settingsReadOnly)}
-  ${settingsCloudFeedbackHtml()}
-  <div class="settings-save-bar">
-    <div>
-      <strong>${settingsCloudFeedback()?.status==='saving'?'雲端儲存中…':settingsCloudFeedback()?.status==='failed'?'雲端儲存尚未確認':settingsFormDraftDirty||registrationFormDraftDirty?'尚有未儲存設定':!state.cloudCode?(isPartnerOrganizerMode()?'本機草稿，尚未建立房號':'草稿已儲存，尚未發布'):'設定已儲存'}</strong>
-      <span>${isPartnerOrganizerMode()&&!state.cloudCode?'此頁設定僅儲存在目前裝置；選券建房後才會取得 PTN 房號。':'活動資料、時間、賽制與線上報名資料會一起儲存。'}</span>
-    </div>
-    <button class="btn btn-primary" data-action="save-meta" ${settingsReadOnly||onsiteRosterLocked||settingsCloudFeedback()?.status==='saving'?'disabled':''} ${onsiteRosterLocked?'aria-describedby="onsite-registration-lock-notice"':''}>${settingsReadOnly?'已完成・設定鎖定':onsiteRosterLocked?'候補抽選中・暫停儲存':'儲存賽事設定'}</button>
-    ${renderTournamentPublishAction(settingsReadOnly)}
-  </div>
-
-  <div class="panel" style="margin-top:14px;">
-    <div class="panel-title">賽事分享中心</div>
-    ${state.cloudCode?`<p class="hint">房間代碼 ${esc(state.cloudCode)}｜可產生活動入口、報名、觀賽、對戰表與賽事結果網址及 QR。</p><div class="btn-row"><button class="btn btn-primary" data-action="open-share-modal">開啟分享中心</button><button class="btn btn-ghost" data-action="cloud-copy-code">複製房間代碼</button></div>`:`<p class="hint">請先點選上方「完成架構並發布」，成功後即可產生分享網址與 QR。</p>`}
-  </div>
+  <details class="settings-compact-help settings-extra-tools" hidden inert>
+    <summary>其他工具</summary>
+    <div class="settings-accordion-body">
+  <details class="settings-compact-help settings-share-tools">
+    <summary>賽事分享中心（進階）</summary>
+    <div class="settings-accordion-body">
+    ${state.cloudCode?`<p class="hint">房間代碼 ${esc(state.cloudCode)}｜可產生活動入口、報名、觀賽、對戰表與賽事結果網址及 QR。</p><div class="btn-row"><button class="btn btn-primary" data-action="open-share-modal">開啟分享中心</button><button class="btn btn-ghost" data-action="cloud-copy-code">複製房間代碼</button></div>`:`<p class="hint">請先點選下方「完成架構並發布」，成功後即可產生分享網址與 QR。</p>`}
+  </div></details>
 
   <details class="settings-compact-help settings-danger settings-maintenance-tools">
     <summary>維護工具（進階）</summary>
@@ -14753,6 +14776,17 @@ function renderSettings(){
       <input type="file" id="import-file-input" accept="application/json" style="display:none;">
     </div></div>
   </details>
+    </div>
+  </details>
+  ${settingsCloudFeedbackHtml()}
+  <div class="settings-save-bar">
+    <div>
+      <strong>${settingsCloudFeedback()?.status==='saving'?'雲端儲存中…':settingsCloudFeedback()?.status==='failed'?'雲端儲存尚未確認':settingsFormDraftDirty||registrationFormDraftDirty?'尚有未儲存設定':!state.cloudCode?(isPartnerOrganizerMode()?'本機草稿，尚未建立房號':'草稿已儲存，尚未發布'):'設定已儲存'}</strong>
+      <span>${isPartnerOrganizerMode()&&!state.cloudCode?'此頁設定僅儲存在目前裝置；選券建房後才會取得 PTN 房號。':'活動資料、時間、賽制與線上報名資料會一起儲存。'}</span>
+    </div>
+    <button class="btn btn-primary" data-action="save-meta" ${settingsReadOnly||onsiteRosterLocked||settingsCloudFeedback()?.status==='saving'?'disabled':''} ${onsiteRosterLocked?'aria-describedby="onsite-registration-lock-notice"':''}>${settingsReadOnly?'已完成・設定鎖定':onsiteRosterLocked?'候補抽選中・暫停儲存':'儲存賽事設定'}</button>
+    ${renderTournamentPublishAction(settingsReadOnly)}
+  </div>
   </section>`;
 }
 function trophySvg(){
@@ -20281,14 +20315,14 @@ function courtForceExitConfirmation(change,m){
     }};
 }
 function renderNewTournamentRegistrationVersion(){
-  return `<fieldset style="min-width:0;margin:12px 0;padding:8px;border:1px solid var(--border,#454955);border-radius:9px">
-    <legend style="padding:0 4px;font-weight:700">報名流程版本</legend>
-    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px" aria-label="報名流程版本">
-      <button type="button" class="btn btn-primary" aria-pressed="true" style="min-width:0;min-height:44px;padding:5px 2px;white-space:normal;display:block;line-height:1.22"><strong>V1</strong><br>標準報名</button>
-      <button type="button" class="btn btn-ghost" disabled aria-pressed="false" style="min-width:0;min-height:44px;padding:5px 2px;white-space:normal;display:block;line-height:1.22"><strong>V2</strong><br>排隊報名</button>
-      <button type="button" class="btn btn-ghost" data-action="v3-create-open" ${isSuperAdmin()?'':'disabled'} aria-pressed="false" style="min-width:0;min-height:44px;padding:5px 2px;white-space:normal;display:block;line-height:1.22"><strong>V3</strong><br>先保留名額</button>
+  return `<fieldset class="settings-version-picker">
+    <legend>報名流程版本</legend>
+    <div class="settings-version-options" aria-label="報名流程版本">
+      <button type="button" class="btn btn-primary settings-version-card" aria-pressed="true"><strong>V1</strong><span>標準報名</span><span class="settings-version-status" aria-hidden="true">✓</span></button>
+      <button type="button" class="btn btn-ghost settings-version-card" disabled aria-pressed="false"><strong>V2</strong><span>排隊報名</span><span class="settings-version-status">未開放</span></button>
+      <button type="button" class="btn btn-ghost settings-version-card" data-action="v3-create-open" ${isSuperAdmin()?'':'disabled'} aria-pressed="false"><strong>V3</strong><span>先保留名額</span><span class="settings-version-status">${isSuperAdmin()?"›":"未開放"}</span></button>
     </div>
-    <p class="hint" style="margin:6px 0 0">${isSuperAdmin()?'V3 由最高管理員建立獨立草稿；V1 不變。':'目前僅開放 V1。'}</p>
+    <p class="hint">${isSuperAdmin()?'V3 由最高管理員建立獨立草稿；V1 不變。':'目前僅開放 V1。'}</p>
   </fieldset>`;
 }
 
@@ -21684,7 +21718,7 @@ function renderTournamentManagementTab(){
 
   if(savedNotice)locateSettingsSavedCard();
   return `${savedNotice?`<div class="banner" role="status">✓ 賽事設定已儲存｜${esc(savedNotice.code)}</div>`:""}<div class="panel">
-    <div class="panel-title"><span>賽事管理中心</span><div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="cloud-refresh-admin-list">重新整理</button>${window.BXHCommerce?.ticketPilot?.()?`<button class="btn btn-primary btn-sm" data-action="commerce-open-ticket-create">＋ 新增賽事</button>`:canCreateOfficialTournament()?`<button class="btn btn-primary btn-sm" data-action="cloud-admin-new-tournament">＋ 新增賽事</button>`:""}</div></div>
+    <div class="panel-title"><span>賽事管理中心</span><div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="cloud-refresh-admin-list">重新整理</button>${window.BXHCommerce?.ticketPilot?.()?`<button class="btn btn-primary btn-sm" data-action="commerce-open-ticket-create">＋ 新增賽事</button>`:canCreateOfficialTournament()?`<button class="btn btn-primary btn-sm" data-action="cloud-admin-new-tournament">＋ 新增賽事</button>`:isTester()&&!isPartnerOrganizerMode()?`<button class="btn btn-primary btn-sm" data-action="new-tournament-blank">＋ 新增測試賽事</button>`:""}</div></div>
     <div class="hint">每次僅載入 5 場賽事摘要；需要更多時再按下方按鈕。搜尋涵蓋賽事名稱、房號與地點。</div>
     ${lastManaged?`<div class="btn-row" style="margin:10px 0;"><button class="btn btn-primary" data-action="cloud-admin-open-tournament" data-code="${esc(lastManaged.code)}">返回上次管理｜${esc(lastManaged.code)}</button></div>`:''}
     ${filterBar}
@@ -22684,6 +22718,7 @@ function bindDynamicInputs(){
       initHalfHourTimePickers(document);
       initHalfHourDatetimePickers(document);
       freezeArchivedControls();
+      bindSettingsLayoutNavigation(document);
       bindAiCreatePosterInputs();
       const aiCreateSource=document.getElementById("ai-create-source-text");
       if(aiCreateSource){

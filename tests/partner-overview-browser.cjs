@@ -19,7 +19,10 @@ assert(start>=0&&end>start,'real management renderer not found');
 const controlsStart=core.indexOf('function adminTournamentListControlsHtml(');
 const controlsEnd=core.indexOf('function changeAdminTournamentListQuery(',controlsStart);
 assert(controlsStart>=0&&controlsEnd>controlsStart,'real summary controls not found');
-const renderSource=core.slice(start,end)+'\n'+core.slice(controlsStart,controlsEnd);
+const testerStart=core.indexOf('function isTester(){');
+const testerEnd=core.indexOf('\nfunction isTestTournament(',testerStart);
+assert(testerStart>=0&&testerEnd>testerStart,'real tester predicate not found');
+const renderSource=core.slice(testerStart,testerEnd)+'\n'+core.slice(start,end)+'\n'+core.slice(controlsStart,controlsEnd);
 const results=[];
 
 async function mount(page){
