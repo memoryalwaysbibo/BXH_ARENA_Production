@@ -14556,19 +14556,21 @@ function renderBxhEventTemplateSettingsSection(readOnly,openSections={}){
   const roomVersion=roomSnap?String(roomSnap.versionLabel||("v"+roomSnap.version)):"";
   const latestVersion=ui.template?String(ui.template.versionLabel||("v"+ui.template.version)):"";
   const outdated=!!(selected&&roomSnap&&ui.template&&Number(roomSnap.version)!==Number(ui.template.version));
-  let body="";
-  body+=settingsLayoutSectionStart("template","05","BXH 賽事公版","固定規則、注意事項與賽事定位",openSections);
+  const displayVersion=(roomVersion||latestVersion||"").replace(/^v/i,"V");
+  const summaryStatus=selected?"✅":"○";
+  let body='<details class="settings-compact-help settings-template-compact" data-settings-section="template" '+(openSections.template===true||ui.editing?'open':'')+'>';
+  body+='<summary><span class="settings-template-summary-label">'+summaryStatus+' 賽事公版'+(displayVersion?' '+esc(displayVersion):'')+(!selected?'（未套用）':'')+(!displayVersion?(ui.error?'（讀取失敗）':'（讀取中）'):'')+'</span><span class="settings-template-summary-toggle" aria-hidden="true"></span></summary><div class="settings-accordion-body">';
   body+='<label class="checkbox-row" style="align-items:flex-start;gap:10px;"><input type="checkbox" data-action="event-template-toggle" '+(selected?'checked':'')+' '+((readOnly||ui.loading||!!ui.error)?'disabled':'')+'><span><b>套用 BXH 賽事公版</b><br><span class="hint">勾選後，本場會保存當下公版快照；未來公版更新不會改動這場歷史內容。</span></span></label>';
   if(ui.loading) body+='<div class="hint" style="margin-top:10px;">正在讀取最新公版……</div>';
   if(ui.error) body+='<div class="banner warn" style="margin-top:10px;"><span>'+esc(ui.error)+'</span><button class="btn btn-ghost btn-sm" data-action="event-template-refresh">重新整理</button></div>';
   if(latest){
-    body+='<div class="grid grid-2" style="margin-top:12px;"><div class="stat-box"><div class="label">本場版本</div><div class="value small">'+esc(roomVersion||(selected?'等待建立快照':'未套用'))+'</div></div><div class="stat-box"><div class="label">目前最新公版</div><div class="value small">'+esc(latestVersion||roomVersion||'—')+'</div></div></div>';
+    body+='<div class="hint" style="margin-top:8px;">本場版本：'+esc(roomVersion||(selected?'等待建立快照':'未套用'))+' ｜ 目前最新：'+esc(latestVersion||roomVersion||'—')+'</div>';
     if(outdated) body+='<div class="banner warn" style="margin-top:10px;"><span>目前公版已有新版；本場仍保留 '+esc(roomVersion)+' 快照，不會自動改寫。</span></div>';
-    body+='<details class="settings-accordion" style="margin-top:12px;"><summary><span>查看公版內容</span><span class="hint">'+esc(latest.versionLabel||'')+'</span></summary><div class="settings-accordion-body">';
+    body+='<div class="settings-template-content" style="margin-top:12px;"><div class="hint" style="margin-bottom:8px;">公版內容 '+esc(latest.versionLabel||'')+'</div>';
     body+='<div class="field"><label>比賽規則</label><div class="hint" style="white-space:pre-line;color:var(--metal);">'+esc(latest.rules||'—')+'</div></div>';
     body+='<div class="field" style="margin-top:12px;"><label>注意事項</label><div class="hint" style="white-space:pre-line;color:var(--metal);">'+esc(latest.notices||'—')+'</div></div>';
     body+='<div class="field" style="margin-top:12px;"><label>BXH 賽事／法律定位</label><div class="hint" style="white-space:pre-line;color:var(--metal);">'+esc(latest.legalPositioning||'—')+'</div></div>';
-    body+='</div></details>';
+    body+='</div>';
   }
   if(isAdminTierOrAbove() && ui.canEdit && ui.template && !readOnly){
     body+='<div class="btn-row" style="margin-top:12px;"><button class="btn btn-ghost btn-sm" data-action="event-template-edit">'+(ui.editing?'正在編輯公版':'編輯公版（管理員）')+'</button><button class="btn btn-ghost btn-sm" data-action="event-template-refresh">重新讀取</button></div>';
@@ -14633,7 +14635,6 @@ function renderSettings(){
     <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="battle"><span class="settings-nav-number">02</span><span class="settings-nav-label">對戰</span></button>
     <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="time"><span class="settings-nav-number">03</span><span class="settings-nav-label">時間</span></button>
     <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="registration"><span class="settings-nav-number">04</span><span class="settings-nav-label">報名</span></button>
-    ${canUseBxhStandardTemplate()?'<button type="button" class="btn btn-ghost btn-sm" data-settings-jump="template"><span class="settings-nav-number">05</span><span class="settings-nav-label">公版</span></button>':""}
   </div>
 
   ${settingsLayoutSectionStart("basic","01","活動基本資料","名稱、日期與場地",openSections)}
@@ -14742,6 +14743,7 @@ function renderSettings(){
       <div class="settings-mini-title">既有現場房間</div>
       <p class="hint">${partnerSettings?'本場保留原有設定與名單。':'本場保留原有設定與名單。若要開放帳號報名，請展開下方「進階設定」並選擇「線上報名」。'}</p>
     `}
+    ${renderBxhEventTemplateSettingsSection(settingsReadOnly,openSections)}
     <details class="settings-compact-help settings-standard-options">
       <summary>進階設定</summary>
       <div class="settings-accordion-body">
@@ -14750,9 +14752,6 @@ function renderSettings(){
       </div>
     </details>
   </div></details>
-
-  ${renderBxhEventTemplateSettingsSection(settingsReadOnly,openSections)}
-
 
   <details class="settings-compact-help settings-share-tools">
     <summary>賽事分享中心（進階）</summary>

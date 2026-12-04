@@ -1199,3 +1199,21 @@ body .celebration-overlay{z-index:3000!important;}
 .settings-compact-page .settings-standard-options .settings-registration-compact .btn{
   font-size:12px;
 }
+
+/* The standard template is a one-line disclosure inside registration.
+   Show the real selected room version; edit controls stay inside. */
+.settings-compact-page .settings-template-compact{
+  border:1px solid var(--border);border-radius:8px;padding:0 10px;margin:8px 0;
+}
+.settings-compact-page .settings-template-compact>summary{
+  list-style:none;display:flex;align-items:center;justify-content:space-between;
+  gap:8px;padding:8px 0;min-height:44px;font-size:13px;font-weight:700;color:var(--ivory);
+}
+.settings-compact-page .settings-template-compact>summary::-webkit-details-marker{display:none}
+.settings-compact-page .settings-template-summary-label{min-width:0}
+.settings-compact-page .settings-template-summary-toggle::before{content:"展開 ▾";font-size:11px;white-space:nowrap;color:var(--metal)}
+.settings-compact-page .settings-template-compact[open] .settings-template-summary-toggle::before{content:"隱藏 ▴"}
+.settings-compact-page .settings-template-compact>.settings-accordion-body{padding:6px 0 12px;border-top:1px solid var(--border)}
+@media(max-width:360px){
+  .settings-compact-page .settings-layout-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+}

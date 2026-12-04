@@ -25,7 +25,14 @@ test('settings modules, original fields and sticky actions fit the viewport',asy
   await standard.locator('summary').click();
   await expect(standard.locator('[data-action="set-registration-enabled"]')).toBeVisible();
   await standard.locator('summary').click();
-  await expect(page.locator('[data-settings-jump]')).toHaveCount(5);
+  await expect(page.locator('[data-settings-jump]')).toHaveCount(4);
+  await expect(page.locator('[data-settings-jump="template"]')).toHaveCount(0);
+  const template=page.locator('.settings-template-compact');
+  await expect(template).not.toHaveAttribute('open','');
+  await expect(template.locator('[data-action="event-template-toggle"]')).toBeHidden();
+  await template.locator('summary').click();
+  await expect(template.locator('[data-action="event-template-toggle"]')).toBeVisible();
+  await template.locator('summary').click();
   await expect(page.locator('[data-settings-jump="share"]')).toHaveCount(0);
   const share=page.locator('.settings-share-tools');
   await expect(share.locator('[data-action="open-share-modal"]')).toBeHidden();
