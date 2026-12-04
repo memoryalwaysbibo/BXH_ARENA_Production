@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {createTicketRoomHandler,createPtnStatusHandler,createTicketRoomStateHandler,createTicketStationsHandler}=require('../backend/ticket-room-create.cjs');
+const {createTicketLobbyListingHandler,createTicketRoomHandler,createPtnStatusHandler,createTicketRoomStateHandler,createTicketStationsHandler}=require('../backend/ticket-room-create.cjs');
 const {ticketGateForCode,authorizeTicketManager}=require('../backend/ticket-host.cjs');
 
 test('a second paid ticket creates an independent PTN room and retries cannot consume it twice',async()=>{
@@ -59,7 +59,7 @@ test('published vouchers create independent PTN gates for two eligible organizer
   const code='PTN-NEW00'+index;
   const create=createTicketRoomHandler({db,clock:()=>now,newPartnerCode:()=>code});
   const request={auth:{uid},app:{},data:{action:'create-ticket-room',ticketId:id,
-   operationId:'purchase-'+index,name:'合作積分賽',location:'台南',stations:capacity==='32'?4:1,
+   operationId:'purchase-'+index,...(index===0?{lobbyListed:false}:{}),name:'合作積分賽',location:'台南',stations:capacity==='32'?4:1,
    registrationOpenAt:now-1000,registrationCloseAt:now+3600000,startAt:now+7200000}};
   const first=await create(request),replay=await create(request);
   assert.equal(first.code,code);assert.equal(replay.replayed,true);
@@ -67,10 +67,27 @@ test('published vouchers create independent PTN gates for two eligible organizer
   assert.equal(gate.ownerUid,uid);
   assert.equal(gate.roomId,first.roomId);
   assert.equal(rows.get('tournaments/'+code).ptnSettlementVersion,1);
+  for(const path of ['tournaments/','publicTournaments/']){const doc=rows.get(path+code);assert.equal(doc.lobbyListed,index===0?false:undefined);assert.equal(doc.visibility,'public');assert.equal(doc.registrationVisibility,'public');}
   assert.equal(rows.get('commerceTickets/'+id).status,'reserved');
   assert.equal((await createPtnStatusHandler({db,clock:()=>now})({auth:{uid},app:{},data:{action:'ticket-ptn-status'}})).code,code);
   if(capacity==='32'){
    const waiting=await createTicketRoomStateHandler({db,clock:()=>now})({auth:{uid},app:{},data:{action:'ticket-room-state',code}});
+   assert.equal(waiting.lobbyListed,false);
+   const lobbyRoomPath='tournaments/'+code,publicPath='publicTournaments/'+code,ticketPath='commerceTickets/'+id;
+   const oldRoom=structuredClone(rows.get(lobbyRoomPath)),oldPublic=structuredClone(rows.get(publicPath)),oldTicket=structuredClone(rows.get(ticketPath));
+   const change=createTicketLobbyListingHandler({db,clock:()=>now});
+   const confirmed=await change({auth:{uid},app:{},data:{action:'ticket-room-lobby-listing',code,roomId:first.roomId,operationId:'lobby-listing-01',lobbyListed:true}});
+   assert.equal(confirmed.lobbyListed,true);
+   assert.deepEqual(rows.get(lobbyRoomPath),{...oldRoom,lobbyListed:true});
+   assert.deepEqual(rows.get(publicPath),{...oldPublic,lobbyListed:true});
+   assert.deepEqual(rows.get(ticketPath),oldTicket);
+   assert.equal((await createTicketRoomStateHandler({db,clock:()=>now})({auth:{uid},app:{},data:{action:'ticket-room-state',code}})).lobbyListed,true);
+   const request=(operationId,lobbyListed)=>({auth:{uid},app:{},data:{action:'ticket-room-lobby-listing',code,roomId:first.roomId,operationId,lobbyListed}});
+   await change(request('lobby-listing-02',false));
+   assert.equal((await change(request('lobby-listing-01',true))).replayed,true);
+   for(const path of [lobbyRoomPath,publicPath])assert.equal(rows.get(path).lobbyListed,false);
+   assert.deepEqual(rows.get(ticketPath),oldTicket);
+   await change(request('lobby-listing-03',true));
    assert.equal(waiting.phase,'waiting');assert.equal(waiting.stations,4);assert.equal(waiting.bracket,undefined);
    assert.equal(waiting.refereeSeatView,null);
    const roomPath='tournaments/'+code, original=rows.get(roomPath);

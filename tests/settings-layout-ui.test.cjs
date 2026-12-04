@@ -146,3 +146,11 @@ test('merged schedule, native inputs, paired registration fields and template re
  c.settingsFormDraft.checkinRequired=false;assert.doesNotMatch(c.renderSettings(),/id="f-checkin-lead"/);
  c.onsiteRegistrationSettingsLocked=()=>true;assert.match(c.renderSettings(),/id="reg-waitlist-capacity" disabled/);
 });
+
+test('lobby listing is a single ON/OFF control in activity settings, off selected when saved false',()=>{
+ const c=setup({lobbyListingOfficialExistingEnabled:()=>true});
+ c.state.lobbyListed=false;const html=c.renderSettings();
+ assert.equal((html.match(/data-action="set-v3-lobby-listed"/g)||[]).length,2);
+ assert.match(html,/大廳顯示/);assert.match(html,/btn-primary" data-action="set-v3-lobby-listed" data-value="false"/);
+ assert.equal((setup().renderSettings().match(/data-action="set-v3-lobby-listed"/g)||[]).length,0);
+});

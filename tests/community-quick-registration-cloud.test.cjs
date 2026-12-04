@@ -794,3 +794,31 @@ test('callable failure retains only known room-create reasons and clears them on
  h.ctx.window.__BXH_LAST_ROOM_CREATE_REASON='unsupported-mode';h.ctx.fnx.httpsCallable=real;
  assert.equal(await h.api.createRoom(data),'BXH-IDLE01');assert.equal(h.ctx.window.__BXH_LAST_ROOM_CREATE_REASON,null);
 });
+
+test('gated trusted official creation carries hidden listing in both payloads',async()=>{
+ const h=harness(),calls=[];
+ h.ctx.window.BXH_LOBBY_LISTING_V1=true;
+ h.ctx.generateRoomCode=()=> 'BXH-AUTOL';
+ h.ctx.userProfile={role:'staff',active:true,displayName:'Local Host'};
+ h.ctx.AUTO_SEAT_ROOM_CREATE_ROLLOUT=true;
+ h.ctx.functionsHandle={};
+ h.ctx.fnx={httpsCallable:()=>async payload=>{calls.push(payload);return {data:{ok:true,code:payload.code}};}};
+ const data=state({eventAuthority:'official',communityQuickRegistration:false,stations:2,battleMode:'individual',playMode:'standard'});
+ data.lobbyListed=false;
+ assert.equal(await h.api.createRoom(data),'BXH-AUTOL');
+ assert.equal(calls[0].privatePayload.lobbyListed,false);
+ assert.equal(calls[0].publicPayload.lobbyListed,false);
+ assert.equal(calls[0].privatePayload.visibility,'public');
+ assert.equal(calls[0].publicPayload.visibility,'public');
+ assert.equal(h.writes.length,0);
+});
+test('gated hidden room creation cannot silently use unsupported legacy route',async()=>{
+ const h=harness();
+ h.ctx.window.BXH_LOBBY_LISTING_V1=true;
+ h.ctx.AUTO_SEAT_ROOM_CREATE_ROLLOUT=false;
+ h.ctx.userProfile={role:'staff',active:true,displayName:'Local Host'};
+ const data=state({eventAuthority:'official',communityQuickRegistration:false,stations:2,battleMode:'individual',playMode:'standard'});
+ data.lobbyListed=false;
+ assert.equal(await h.api.createRoom(data),null);
+ assert.equal(h.writes.length,0);
+});

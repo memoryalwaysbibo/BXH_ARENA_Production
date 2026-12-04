@@ -14,7 +14,7 @@ const {registrationQueueOwnsRoom}=require('./legacy-writer.cjs');
 const {advance:advanceQrCheckinFence}=require('../../qr-checkin/backend/qr-checkin-fence.cjs');
 
 const fields=new Set(['action','code','ticketId','operationId','name','location','stations',
- 'registrationOpenAt','registrationCloseAt','startAt']);
+ 'registrationOpenAt','registrationCloseAt','startAt','lobbyListed']);
 const roomIdPattern=/^[A-Za-z0-9_-]{8,100}$/;
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const ptnReleasePath='systemSettings/commerceTicketPtnPilotV1';
@@ -30,18 +30,18 @@ function requestData(input){
  const {code,ticketId,operationId,stations,registrationOpenAt,registrationCloseAt,startAt}=input;
  const name=typeof input.name==='string'?input.name.trim():'';
  const location=typeof input.location==='string'?input.location.trim():'';
- if(!name||name.length>80||location.length>160||(input.location!=null&&typeof input.location!=='string')||
+ if((input.lobbyListed!==undefined&&typeof input.lobbyListed!=='boolean')||!name||name.length>80||location.length>160||(input.location!=null&&typeof input.location!=='string')||
     !Number.isInteger(stations)||stations<1||stations>12||
     ![registrationOpenAt,registrationCloseAt,startAt].every(at=>Number.isSafeInteger(at)&&at>0)||
     !(registrationOpenAt<registrationCloseAt&&registrationCloseAt<=startAt))throw Error('invalid-operation');
- return {code,ticketId,operationId,name,location,stations,registrationOpenAt,registrationCloseAt,startAt};
+ return {code,ticketId,operationId,name,location,stations,registrationOpenAt,registrationCloseAt,startAt,...(input.lobbyListed===false?{lobbyListed:false}:{})};
 }
 
 function roomDocuments({input,capacity,owner,grant,roomId,now}){
  const {code,ticketId,name,location,stations,registrationOpenAt,registrationCloseAt,startAt}=input;
  const common={name,location,capacity,eventAuthority:'ticket',ladderMode:'ranked',formatType:'single',
   battleMode:'individual',tournamentPhase:'waiting',archiveStatus:'ongoing',createdByRole:'partner_organizer',
-  visibility:'public',registrationVisibility:'public',publishedAt:now,registrationEnabled:true,
+  visibility:'public',registrationVisibility:'public',...(input.lobbyListed===false?{lobbyListed:false}:{}),publishedAt:now,registrationEnabled:true,
   registrationOpenAt,registrationCloseAt,cancellationDeadline:registrationCloseAt,startAt,
   registrationStatus:registrationOpenAt<=now?'open':'upcoming',
   confirmedCount:0,waitlistEnabled:false,waitlistCount:0,waitlistCapacity:0,updatedAt:now,bracketSize:0};
@@ -320,12 +320,47 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
     capacity:room.capacity,confirmedCount:room.confirmedCount,phase:room.tournamentPhase,startAt:room.startAt,
     stations:Number.isInteger(state.meta?.stations)&&state.meta.stations>=1&&state.meta.stations<=12?state.meta.stations:null,
     registrationOpenAt:room.registrationOpenAt,registrationCloseAt:room.registrationCloseAt,
-    registrationEnabled:room.registrationEnabled,updatedAt:room.updatedAt,
+    registrationEnabled:room.registrationEnabled,lobbyListed:room.lobbyListed!==false,updatedAt:room.updatedAt,
     drawId:state.bracketDraw?.id??null,drawReady:state.bracketDraw?.rosterRevision===rosterRevision,rosterRevision,eligibleCount,
     ...(ticketStatus?{ticketStatus}:{}),...(refereeSeatControl?{refereeSeatControl}:{}),...(courtControl?{courtControl}:{}),...(bracketVisible?{matches,bracket,
      championName:names.get(state.championId)||null}:{}),
     participants:state.players.filter(player=>player.source==='online'&&player.registrationId)
      .map(player=>({name:player.name,...(room.tournamentPhase==='waiting'?{registrationId:player.registrationId}:{})}))};
+  });
+ };
+}
+// Independent discovery setting; does not modify event schedules, ticket balances or roster state.
+function createTicketLobbyListingHandler({db,clock=Date.now}){
+ return async request=>{
+  const uid=request.auth?.uid,data=request.data;
+  if(!uid)throw Error('auth-required');
+  if(!request.app)throw Error('permission-denied');
+  if(!data||Object.keys(data).some(key=>!['action','code','roomId','lobbyListed','operationId'].includes(key))||
+    data.action!=='ticket-room-lobby-listing'||!isPartnerRoomCode(data.code)||
+    typeof data.roomId!=='string'||!roomIdPattern.test(data.roomId)||
+    typeof data.operationId!=='string'||!roomIdPattern.test(data.operationId)||
+    typeof data.lobbyListed!=='boolean')throw Error('invalid-operation');
+  const {code,roomId,lobbyListed}=data;
+  const roomRef=db.doc('tournaments/'+code),publicRef=db.doc('publicTournaments/'+code);
+  const receipt=roomRef.collection('operationLog').doc('ticket-lobby-'+digest([uid,data.operationId])),requestHash=digest(data);
+  return db.runTransaction(async tx=>{
+   const [actor,gateSnap,roomSnap,publicSnap,receiptSnap]=await tx.getAll(db.doc('users/'+uid),db.doc(ticketLifecyclePath(code)),roomRef,publicRef,receipt);
+   const gate=await resolveTicketGate(db,code,tx,gateSnap.data()),room=roomSnap.data(),pub=publicSnap.data();
+   const authority=await authorizeTicketManager(tx,db,{uid,user:actor.data(),room,gate,code,now:clock()});
+   if(gate.bindingEnabled!==true||gate.enabled!==true||pub?.ticketRoomVersion!==1||gate.roomId!==roomId)throw Error('permission-denied');
+   const state=JSON.parse(room.data),publicState=JSON.parse(pub.bracketView);
+   if(state.id!==roomId||publicState.id!==roomId)throw Error('ticket-binding-invalid');
+   if(room.tournamentPhase!=='waiting'||state.startedAt||state.meta?.eventCancelled||[room,state].some(doc=>doc.systemClosed||doc.eventCancelled||doc.deletionStatus||['completed','archived'].includes(doc.archiveStatus)))throw Error('tournament-started');
+   const ticket=(await tx.get(db.doc('commerceTickets/'+room.ticketAccessV1.ticketId))).data();
+   if(ticket?.ownerUid!==authority.ownerUid||ticket.status!=='reserved'||ticket.boundRoomCode!==code||ticket.boundRoomId!==roomId)throw Error('ticket-binding-invalid');
+   if(receiptSnap.exists){
+    if(receiptSnap.data().requestHash!==requestHash||receiptSnap.data().roomId!==roomId)throw Error('operation-conflict');
+    return {ok:true,code,roomId,lobbyListed,replayed:true};
+   }
+   tx.update(roomRef,{lobbyListed});
+   tx.update(publicRef,{lobbyListed});
+   tx.create(receipt,{requestHash,roomId,lobbyListed});
+   return {ok:true,code,roomId,lobbyListed};
   });
  };
 }
@@ -567,4 +602,4 @@ function createTicketRemoveHandler({db,queue,enabled,clock=Date.now}){
    action:'cancel',intent:'ticket-host'}},(tx,user,operation,room)=>authorizeTicketRemoval(tx,db,user,operation,room,clock()));
  };
 }
-module.exports={createTicketRoomHandler,createPtnStatusHandler,createTicketRoomStateHandler,createTicketScheduleHandler,createTicketStationsHandler,createTicketRemoveHandler,createTicketDelegateHandler,createTicketDelegateSearchHandler};
+module.exports={createTicketLobbyListingHandler,createTicketRoomHandler,createPtnStatusHandler,createTicketRoomStateHandler,createTicketScheduleHandler,createTicketStationsHandler,createTicketRemoveHandler,createTicketDelegateHandler,createTicketDelegateSearchHandler};

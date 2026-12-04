@@ -3998,6 +3998,7 @@ let accountMgmtQuery = "";
 let registrationFormDraft = null;
 let registrationFormDraftDirty = false;
 let registrationVisibilitySaving = false;
+let lobbyListingSaving = false;
 
 /* v13.20.0 — unified tournament settings draft.
    All visible fields in the main "賽事設定" workflow are backed by this
@@ -10264,6 +10265,74 @@ function openV3SchedulePreview(){
   }});
 }
 let v3SharedPublishBusy=false;
+// Candidate gate remains off until independent listing writers/readers are released.
+function lobbyListingV3Enabled(){return window.BXH_LOBBY_LISTING_V1===true&&isV3ManagementRoom();}
+// Official V1 drafts use the existing trusted individual-room creation path.
+function lobbyListingOfficialDraftEnabled(){
+  return window.BXH_LOBBY_LISTING_V1===true&&!isV3ManagementRoom()&&!state.cloudCode
+    &&canCreateOfficialTournament()&&!isPartnerOrganizerMode()
+    &&state.meta?.eventAuthority==="official"&&state.meta?.battleMode!=="team"
+    &&state.meta?.playMode!=="enchantment"&&!state.startedAt
+    &&state.archiveStatus!=="completed"&&state.archiveStatus!=="archived";
+}
+function setOfficialDraftLobbyListing(next){
+  if(!lobbyListingOfficialDraftEnabled()||typeof next!=="boolean")return false;
+  state.lobbyListed=next;
+  return true;
+}
+function lobbyListingOfficialExistingEnabled(){
+  return window.BXH_LOBBY_LISTING_V1===true&&!isV3ManagementRoom()&&!!state.cloudCode
+    &&state.meta?.eventAuthority==="official"&&!isPartnerOrganizerMode()
+    &&(isAdminTierOrAbove()||(canCreateOfficialTournament()&&isCurrentOfficialTournamentCreator()))
+    &&!state.startedAt&&!state.meta?.eventCancelled&&!state.systemClosure?.closedAt
+    &&!["completed","archived"].includes(state.archiveStatus);
+}
+async function setOfficialExistingLobbyListing(next){
+  if(!lobbyListingOfficialExistingEnabled()||typeof next!=="boolean"||lobbyListingSaving)return false;
+  const room=state,code=room.cloudCode,roomId=room.id,actor=currentAuthUid();
+  if(!actor||!roomId)return false;
+  lobbyListingSaving=true;render();
+  try{
+    const response=await window.engagementService.setOfficialLobbyListing({code,roomId,lobbyListed:next,operationId:crypto.randomUUID()});
+    if(response?.ok!==true||response.code!==code||response.roomId!==roomId||response.lobbyListed!==next)throw Error("unconfirmed");
+    if(state!==room||actor!==currentAuthUid()||room.cloudCode!==code)return false;
+    const readback=await window.cloudSync.joinRoom(code,{serverOnly:true});
+    if(state!==room||actor!==currentAuthUid()||room.cloudCode!==code)return false;
+    if(!readback?.ok||readback.data?.id!==roomId||readback.data?.lobbyListed!==next)throw Error("unconfirmed");
+    room.lobbyListed=next;publicTournamentsCache=null;publicTournamentsLastSignature="";
+    try{window.BXHLobbyFastCache?.clear();}catch{}
+    showToast(next?"大廳已開啟顯示":"大廳已關閉顯示");return true;
+  }catch(error){if(state===room&&actor===currentAuthUid())showToast("大廳顯示狀態尚未確認，請重新整理房間後再確認",true);return false;}
+  finally{lobbyListingSaving=false;render();}
+}
+function canEditLobbyListingV3(){return lobbyListingV3Enabled()&&!state.startedAt&&state.archiveStatus!=="completed"&&state.archiveStatus!=="archived"&&!state.meta?.eventCancelled&&!state.systemClosure?.closedAt;}
+async function setV3LobbyListing(next){
+  if(!canEditLobbyListingV3()||typeof next!=="boolean"||lobbyListingSaving)return false;
+  const room=state,code=room.cloudCode,actor=currentAuthUid();
+  if(!code){
+    if(!isSuperAdmin())return false;
+    room.lobbyListed=next;
+    return true;
+  }
+  lobbyListingSaving=true;
+  render();
+  try{
+    const response=await window.engagementService.registrationV3Operation({code,action:"setLobbyListed",lobbyListed:next});
+    if(response?.ok!==true||response.code!==code||response.lobbyListed!==next)throw Error("unconfirmed");
+    if(state!==room||actor!==currentAuthUid()||room.cloudCode!==code)return false;
+    const readback=await window.cloudSync.joinRoom(code,{serverOnly:true});
+    if(state!==room||actor!==currentAuthUid()||room.cloudCode!==code)return false;
+    if(!readback?.ok||readback.data?.lobbyListed!==next)throw Error("unconfirmed");
+    room.lobbyListed=next;
+    publicTournamentsCache=null;publicTournamentsLastSignature="";
+    try{window.BXHLobbyFastCache?.clear();}catch{}
+    showToast(next?"大廳已開啟顯示":"大廳已關閉顯示");
+    return true;
+  }catch(error){
+    if(state===room&&actor===currentAuthUid())showToast("大廳顯示狀態尚未確認，請重新整理房間後再確認",true);
+    return false;
+  }finally{lobbyListingSaving=false;render();}
+}
 async function publishV3SharedDraft(){
   const flow=arguments[0];
   if(v3SharedPublishBusy||!isSuperAdmin())return {ok:false,message:"目前帳號不可建立 V3 房間，或建房已在進行。"};
@@ -10276,7 +10345,7 @@ async function publishV3SharedDraft(){
   try{
     await saveRecord(draft);
     if(flow?.cancelRequested)return {ok:true};
-    const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime||"",registrationVisibility:m.registrationVisibility??"public",capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch,participantNameMode:m.participantNameMode,teamSize:m.teamSize,waitlistCapacity:m.waitlistCapacity??0,venue:venueForEventState(draft)});
+    const created=await window.engagementService.createRegistrationRoomV3({name:m.name,location:m.location,eventDate:m.date,startAt:m.startTime||"",registrationVisibility:m.registrationVisibility??"public",...(lobbyListingV3Enabled()&&draft.lobbyListed===false?{lobbyListed:false}:{}),capacity:m.registrationCapacity,stations:m.stations,registrationOpenAt:m.registrationOpenAt,registrationCloseAt:m.registrationCloseAt,cancellationDeadline:m.cancellationDeadline,registrationFee:m.registrationFee??null,eventDescription:m.eventDescription||"",registrationNotes:m.registrationNotes||"",checkin:m.checkin||"",checkinRequired:!!m.checkinRequired,checkinLeadMinutes:m.checkinLeadMinutes===30?30:60,ladderMode:m.ladderMode,formatType:m.formatType,battleMode:m.battleMode,playMode:m.playMode,bronzeMatch:!!m.bronzeMatch,participantNameMode:m.participantNameMode,teamSize:m.teamSize,waitlistCapacity:m.waitlistCapacity??0,venue:venueForEventState(draft)});
     if(created?.ok!==true||!created.code)throw Error("registration-operation-unconfirmed");
     if(flow)flow.code=created.code;
     if(state!==draft||actor!==currentAuthUid())return {ok:false,uncertain:true,code:created.code,message:"房間或帳號已切換，請確認原房號。"};
@@ -14642,6 +14711,9 @@ function renderSettings(){
   </div>
 
   ${settingsLayoutSectionStart("basic","01","活動資訊","名稱、日期、時間與場地",openSections)}
+    ${(lobbyListingV3Enabled()||lobbyListingOfficialDraftEnabled()||lobbyListingOfficialExistingEnabled())?`<div class="field"><label>大廳顯示</label><div class="settings-choice-row">
+      <button class="btn btn-sm ${state.lobbyListed!==false?"btn-primary":"btn-ghost"}" data-action="set-v3-lobby-listed" data-value="true" ${(!canEditLobbyListingV3()&&!lobbyListingOfficialDraftEnabled()&&!lobbyListingOfficialExistingEnabled())||lobbyListingSaving?"disabled":""}>ON</button>
+      <button class="btn btn-sm ${state.lobbyListed===false?"btn-primary":"btn-ghost"}" data-action="set-v3-lobby-listed" data-value="false" ${(!canEditLobbyListingV3()&&!lobbyListingOfficialDraftEnabled()&&!lobbyListingOfficialExistingEnabled())||lobbyListingSaving?"disabled":""}>OFF</button></div></div>`:""}
     <div class="field">
       <label>賽事類型</label>
       ${ladderModeLocked?`<div class="banner warn"><span>本場已有比賽結果或已完成封存，賽事類型已鎖定。</span></div>`:""}
@@ -16965,6 +17037,7 @@ function findEventsSummaryLine(t){
   // needing a separate "is this test data" flag.
   const isValid = t.visibility==='public'
     && t.registrationVisibility!=='private'
+    && t.lobbyListed!==false
     && !!t.publishedAt
     && pd.archiveStatus!=='completed';
   const effectiveStatus = getEffectiveRegistrationStatus(t);
@@ -17076,7 +17149,7 @@ function lobbySummary(raw){
     waitlistCapacity:raw.waitlistCapacity||0, waitlistCount:raw.waitlistCount||0,
     closeAt:normalizeDateTime(raw.registrationCloseAt), openAt:normalizeDateTime(raw.registrationOpenAt),
     cancellationDeadline:normalizeDateTime(raw.cancellationDeadline), targetGroup:raw.targetGroup||m.targetGroup||"open",
-    eventCancelled:!!raw.eventCancelled, publishedAt:raw.publishedAt, visibility:raw.visibility,
+    eventCancelled:!!raw.eventCancelled, publishedAt:raw.publishedAt, visibility:raw.visibility, lobbyListed:raw.lobbyListed!==false,
     startMs:lobbyEventStartMs(raw), formatType:raw.formatType||m.formatType||"single",
     battleMode:(raw.battleMode||m.battleMode)==="team"?"team":"individual", teamSize:Math.max(3,Number(raw.teamSize||m.teamSize)||3),
     fee:raw.fee, checkInAt:raw.checkInAt||m.checkin||"", eventDescription:raw.eventDescription||"",
@@ -17091,7 +17164,7 @@ function lobbyLists(rawList){
   const unique = new Map();
   (rawList||[]).forEach(r=>{ if(r&&r.code&&!unique.has(r.code)) unique.set(r.code,r); });
   const all=[...unique.values()]
-    .filter(r=>r.visibility==="public" && (!!r.publishedAt || r.eventAuthority==="community"))
+    .filter(r=>r.visibility==="public" && r.lobbyListed!==false && (!!r.publishedAt || r.eventAuthority==="community"))
     .map(lobbySummary)
     .filter(lobbyMatchesActiveFilters);
   const live=all.filter(t=>t.phase==="live").sort(lobbyNewestFirst);
@@ -26830,6 +26903,18 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     // configuration must never be sent ahead of the explicit save/publish.
     registrationFormDraftDirty=true;
     render();
+    return;
+  }
+  if(action==="set-v3-lobby-listed"){
+    syncSettingsDraftFromDom();syncRegistrationDraftFromDom();
+    const value=target.getAttribute("data-value");
+    if(value==="true"||value==="false"){
+      if(lobbyListingOfficialDraftEnabled()){
+        if(setOfficialDraftLobbyListing(value==="true"))void saveRecord(state);
+        render();
+      }else if(lobbyListingOfficialExistingEnabled())void setOfficialExistingLobbyListing(value==="true").then(()=>render());
+      else void setV3LobbyListing(value==="true").then(()=>render());
+    }
     return;
   }
   if(action==="set-registration-draft-visibility"){

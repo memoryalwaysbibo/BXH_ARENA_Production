@@ -7,7 +7,7 @@ const {createTicketExpansionHandler}=require('./ticket-expansion.cjs');
 const {createApi}=require('./api.cjs');
 const {createManagementApi}=require('./management.cjs');
 const {createStartHandler,createDrawHandler,createTicketForfeitHandler,createTicketScoreHandler}=require('./lifecycle.cjs');
-const {createTicketRoomHandler,createPtnStatusHandler,createTicketRoomStateHandler,createTicketScheduleHandler,createTicketStationsHandler,createTicketRemoveHandler,createTicketDelegateHandler,createTicketDelegateSearchHandler}=require('./ticket-room-create.cjs');
+const {createTicketLobbyListingHandler,createTicketRoomHandler,createPtnStatusHandler,createTicketRoomStateHandler,createTicketScheduleHandler,createTicketStationsHandler,createTicketRemoveHandler,createTicketDelegateHandler,createTicketDelegateSearchHandler}=require('./ticket-room-create.cjs');
 const {createTicketRefereeHandler}=require('./ticket-referee-seat.cjs');
 const {isPartnerRoomCode,validRegistrationRoomCode,ticketLifecyclePath,resolveTicketGate}=require('./ticket-host.cjs');
 function createBindings({db,FieldValue,createFamilyRegistration,rosterFactory,promotionFactory,authorizeManagement,stagedOnly=false,enabled=async()=>false,workersEnabled=async()=>false,startEnabled,drawEnabled,pilotRoom=null,retiredRoom=null,retiredRooms=[],ticketPilot=async()=>null}){
@@ -69,6 +69,7 @@ function createBindings({db,FieldValue,createFamilyRegistration,rosterFactory,pr
   'ticket-ptn-status':createPtnStatusHandler({db}),
   'ticket-room-state':createTicketRoomStateHandler({db,enabled:startEnabled}),
   'ticket-room-schedule':createTicketScheduleHandler({db}),
+  'ticket-room-lobby-listing':createTicketLobbyListingHandler({db}),
   'ticket-room-stations':createTicketStationsHandler({db,enabled:startEnabled}),
   'ticket-room-referee':createTicketRefereeHandler({db,enabled:startEnabled}),
   'ticket-room-delegate':createTicketDelegateHandler({db}),
