@@ -45,9 +45,22 @@ assert(['chromium','webkit'].includes(engine));
  const names=()=>page.locator('tbody tr:visible .people-col-name').evaluateAll(nodes=>nodes.map(n=>(n.querySelector('.people-attendance-name')||n).textContent));
  assert.deepEqual((await names()).map(s=>s.trim()),['謝一','王一']);
  const original=await page.evaluate(()=>JSON.stringify(state));
+ assert.deepEqual(await page.locator('.people-subnav button').evaluateAll(nodes=>nodes.map(n=>n.dataset.section)),['confirmed','pending','checked','waitlist','tools','bracket','staff']);
+ for(const width of [320,375,390,430,760,1200]){
+  await page.setViewportSize({width,height:844});
+  const counts=await page.locator('.people-nav-count').evaluateAll(nodes=>nodes.map(n=>({x:n.offsetLeft,y:n.offsetTop,w:n.offsetWidth,h:n.offsetHeight})));
+  assert.equal(counts.length,4);assert(counts.every(n=>n.y===counts[0].y&&n.h===counts[0].h));
+  assert(counts.every((n,i)=>i===0||n.x>=counts[i-1].x+counts[i-1].w));
+  const tools=await page.locator('.people-nav-tool').evaluateAll(nodes=>nodes.map(n=>({y:n.offsetTop,h:n.offsetHeight})));
+  assert(tools.every(n=>n.y===tools[0].y&&n.h===tools[0].h));
+  const q=await page.locator('#people-roster-query').boundingBox(),sort=await page.locator('#people-roster-sort').boundingBox();
+  assert(q&&sort&&Math.abs(q.height-sort.height)<1&&Math.abs(q.y-sort.y)<1&&q.x+q.width<=sort.x+1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+ }
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(()=>{Object.assign(state.meta,{eventAuthority:'official',refereeSeatsV1:{version:1}});renderPreservingScroll();});
  assert.deepEqual(await page.locator('.people-subnav button').evaluateAll(nodes=>nodes.map(n=>n.dataset.section)),['confirmed','pending','checked','waitlist','tools','bracket']);
- assert.equal(await page.locator('.people-subnav').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),3);
- await page.setViewportSize({width:1200,height:900});assert.equal(await page.locator('.people-subnav').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),3);await page.setViewportSize({width:390,height:844});
+ await page.evaluate(()=>{delete state.meta.eventAuthority;delete state.meta.refereeSeatsV1;renderPreservingScroll();});
  await page.evaluate(()=>{peopleRosterSection='checked';renderPreservingScroll();});
  assert.deepEqual((await names()).map(s=>s.trim()),['陳一']);
  assert.deepEqual(await page.evaluate(()=>eligiblePlayers().map(p=>p.id)),['chen']);

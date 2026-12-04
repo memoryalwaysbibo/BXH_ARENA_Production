@@ -387,3 +387,51 @@
   .people-checkin-toggle{padding:4px 6px;font-size:10px;gap:4px;}
   .people-more-menu>summary{width:30px;height:29px;font-size:18px;}
 }
+
+/* People management V5: presentation only; existing actions and skin tokens. */
+.people-management-page{min-width:0;max-width:100%;}
+.people-management-page .people-page-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;}
+.people-management-page .people-page-heading h2{font-size:20px;font-weight:800;color:var(--white);margin:0;min-width:0;}
+.people-management-page .people-page-heading .btn{min-height:44px;font-size:12px;padding:6px 10px;white-space:normal;}
+.people-management-page .people-subnav{grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;margin-bottom:10px;}
+.people-management-page .people-subnav .btn{min-width:0;margin:0;box-sizing:border-box;white-space:normal;line-height:1.25;overflow-wrap:anywhere;}
+.people-management-page .people-subnav .people-nav-count{grid-column:span 3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:68px;padding:6px 3px;}
+.people-management-page .people-subnav .people-nav-count strong{font-size:clamp(11px,3.2vw,14px);color:inherit;}
+.people-management-page .people-subnav .people-nav-count span{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;}
+.people-management-page .people-subnav .people-nav-tool{grid-column:span 6;min-height:44px;padding:6px 4px;}
+.people-management-page .people-subnav.has-staff-tools .people-nav-tool{grid-column:span 4;}
+.people-management-page .people-roster-card,
+.people-management-page .people-tools-panels>.panel,
+.people-management-page .people-bracket-card{padding:12px;min-width:0;box-sizing:border-box;}
+.people-management-page .people-roster-card .panel-title{margin-bottom:4px;}
+.people-management-page .people-roster-card .people-section-summary{flex-wrap:wrap;gap:6px;}
+.people-management-page .people-roster-card .people-section-summary .hint{display:block;font-size:12px;}
+.people-management-page .people-inline-help{font-size:12px;color:var(--metal);margin:0 0 6px;}
+.people-management-page .people-inline-help summary{cursor:pointer;padding:5px 0;}
+.people-management-page .people-inline-help p{margin:5px 0;}
+.people-management-page .people-roster-tools{margin:8px 0 4px;min-width:0;}
+.people-management-page .people-roster-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end;}
+.people-management-page .people-roster-filter-grid .field{min-width:0;margin:0;}
+.people-management-page .people-roster-filter-grid label{font-size:11px;line-height:1.4;}
+.people-management-page #people-roster-query,
+.people-management-page #people-roster-sort{width:100%;min-width:0;max-width:100%;box-sizing:border-box;height:44px;min-height:44px;margin:0;font-size:16px;}
+.people-management-page .people-roster-search-wrap{position:relative;min-width:0;}
+.people-management-page #people-roster-query{padding-right:44px;}
+.people-management-page #people-roster-query::-webkit-search-cancel-button{-webkit-appearance:none;}
+.people-management-page .people-roster-clear{position:absolute;right:0;top:0;width:44px;height:44px;border:0;background:transparent;color:var(--metal);font-size:21px;cursor:pointer;}
+.people-management-page .people-roster-clear:focus-visible{outline:2px solid var(--accent-color);outline-offset:-3px;}
+.people-management-page .people-roster-filter-count{text-align:right;padding:3px 0;}
+.people-management-page .people-roster-filter-count .hint{font-size:11px;margin:0;}
+.people-management-page .people-roster-card .empty-state{padding:24px 8px;min-height:0;}
+.people-management-page .people-export-actions{margin:0;gap:5px;}
+.people-management-page .people-export-actions .btn{min-height:44px;padding:5px 8px;}
+.people-management-page .people-sync-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+.people-management-page .people-sync-actions .btn{min-width:0;white-space:normal;min-height:44px;padding:6px;}
+.people-management-page .people-test-roster summary{cursor:pointer;}
+.people-management-page .people-bracket-facts{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px;}
+.people-management-page .people-bracket-facts .stat-box{min-width:0;padding:8px 6px;overflow-wrap:anywhere;}
+.people-management-page .people-bracket-facts .stat-box .label{font-size:11px;}
+.people-management-page .people-bracket-facts .stat-box .value{font-size:clamp(12px,3.7vw,16px);white-space:normal;}
+.people-management-page .people-bracket-actions{display:flex;align-items:stretch;flex-wrap:wrap;gap:6px;margin:0;}
+.people-management-page .people-bracket-actions>.btn{flex:1 1 28%;min-height:44px;min-width:0;white-space:normal;padding:6px 4px;font-size:clamp(11px,3.4vw,14px);}
+.people-management-page .people-bracket-actions>.badge{align-self:center;}

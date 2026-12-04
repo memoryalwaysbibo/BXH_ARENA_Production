@@ -103,14 +103,25 @@ test('new rooms persist automatic waitlist fill by default without overwriting s
  }
 });
 
-test('roster exposes draw navigation and a direct shortcut only to eligible managers',()=>{
+test('roster uses one draw navigation entry and retains staff controls for nonstandard rooms',()=>{
  const ctx=vm.createContext({state:{id:'room',cloudCode:'BXH-ROOM',meta:{registrationAutoFillEnabled:true},players:[]},peopleRosterSection:'confirmed',peopleRosterBusy:false,adminRosterCode:'BXH-ROOM',adminRegistrationsError:'',adminRegistrationsCache:[],adminRegistrationsLoading:false,firebaseUser:{uid:'manager'},window:{},esc:x=>String(x??''),
   peopleRosterMutationLocked:()=>false,peopleRegistrationSelectionManaged:()=>false,canManageRegistrationRoster:()=>true,isCommunityQuickRegistration:()=>false,
   peopleOnlineWaitlistRows:()=>[],peopleLocalWaitlist:()=>[],peopleRegistrationIdOf:r=>r.registrationId,
   peopleOnsiteWaitlistAvailable:()=>true,peopleOnsiteWaitlistManaged:()=>false,
   renderStaffAssignmentPanel:()=>'',renderRefereeStationAssignmentPanel:()=>'',bracketCommitStatusHtml:()=>'',bracketDrawButtonHtml:()=>'',bracketCommitBlocked:()=>false,entryRosterValid:()=>true,renderEntrySelection:()=>'',BATTLE_MODE_LABELS:{},FORMAT_LABELS:{}});
  for(const name of ['canOfferAdminCheckin','adminCheckinButtonHtml','adminCheckinPendingHtml','renderPeopleManagement'])vm.runInContext(fn(core,name),ctx);
- assert.match(ctx.renderPeopleManagement(),/前往備取／抽籤/);
+ const assertDrawNavigation=()=>{const html=ctx.renderPeopleManagement();assert.equal((html.match(/data-section="waitlist"/g)||[]).length,1);assert.match(html,/data-section="waitlist"><strong>備取／抽籤<\/strong>/);assert.doesNotMatch(html,/前往備取／抽籤/);};
+ assertDrawNavigation();
+ ctx.state.onsiteWaitlistFinalized=true;assertDrawNavigation();
+ assert.match(ctx.renderPeopleManagement(),/data-section="staff"/);
+ Object.assign(ctx.state.meta,{eventAuthority:'official',refereeSeatsV1:{version:1},battleMode:'individual',playMode:'standard'});
+ assert.doesNotMatch(ctx.renderPeopleManagement(),/data-section="staff"/);
+ for(const change of [{battleMode:'team'},{playMode:'enchantment'},{eventAuthority:'community'},{refereeSeatsV1:undefined}]){
+  const prior={...ctx.state.meta};Object.assign(ctx.state.meta,change);assert.match(ctx.renderPeopleManagement(),/data-section="staff"/);ctx.state.meta=prior;
+ }
+ for(const change of [{createdByRole:'partner_organizer'},{partnerOrganizationCode:'PTN'},{testMode:true}]){
+  Object.assign(ctx.state,change);assert.match(ctx.renderPeopleManagement(),/data-section="staff"/);for(const key of Object.keys(change))delete ctx.state[key];
+ }
  ctx.peopleRosterSection='waitlist';assert.doesNotMatch(ctx.renderPeopleManagement(),/前往備取／抽籤/);
  ctx.peopleRosterSection='confirmed';ctx.peopleOnsiteWaitlistAvailable=()=>false;assert.doesNotMatch(ctx.renderPeopleManagement(),/前往備取／抽籤|備取／抽籤/);
 });
