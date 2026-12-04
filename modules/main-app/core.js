@@ -15885,10 +15885,44 @@ function renderManagedAccountClassification(user,draft){
   return '<option value="'+role+'" '+(choice===role?'selected':'')+' '+(disabled?'disabled':'')+'>'+esc(role==='partner_organizer'?'合作主辦（PTN）':roleDisplayLabel(role))+'</option>';
  }).join('')+'</select></div>';
 }
+const reviewedPtnResetBusy=new Set();
+function canReviewPtnReset(user){
+ return window.BXH_PTN_SINGLE_RESET_V1===true&&isSuperAdmin()&&ptnAccountEligible(user)&&!!(user.partnerContractOrderCode||user.partnerOrganizer!=null&&!ptnManagedAssignment(user));
+}
+async function reviewPtnReset(uid,button){
+ const actor=currentAuthUid(),user=(accountMgmtUsers||[]).find(x=>x.uid===uid);
+ if(!actor||!canReviewPtnReset(user))return;
+ const key=actor+':'+uid;
+ if(reviewedPtnResetBusy.has(key))return;
+ const identity=JSON.stringify([user.partnerOrganizer??null,user.partnerContractOrderCode??null]);
+ const current=()=>{const u=(accountMgmtUsers||[]).find(x=>x.uid===uid);return actor===currentAuthUid()&&canReviewPtnReset(u)&&JSON.stringify([u.partnerOrganizer??null,u.partnerContractOrderCode??null])===identity;};
+ const call=action=>window.engagementService.tournamentOperation('ptnAdminReset',{action,targetUid:uid});
+ reviewedPtnResetBusy.add(key);if(button)button.disabled=true;
+ try{
+  const result=await call('preview');
+  if(!current())return;
+  if(result?.ok!==true||!/^PTN-[A-Z0-9]{6}$/.test(result.code))throw Error('preview-unconfirmed');
+  if(result.completed===true){showToast('指定測試房已重置，票券預留已解除；歷史授權仍保留，等待轉換。');return;}
+  if(!Number.isSafeInteger(result.confirmedCount)||result.confirmedCount<0)throw Error('preview-unconfirmed');
+  openModal({type:'generic',title:'確認重置指定測試房',message:'帳號：'+accountPrimaryName(user)+'\n房號：'+result.code+'\n正取紀錄：'+result.confirmedCount+' 筆（保留歷史）\n將取消此測試房並解除預留票券；付款及其他賽事紀錄不變。',confirmLabel:'確認重置',onConfirm:async()=>{
+   if(!current()||reviewedPtnResetBusy.has(key)){showToast('帳號或管理員身分已變更，請重新核對。',true);return;}
+   reviewedPtnResetBusy.add(key);
+   try{
+    const done=await call('reset');
+    if(actor!==currentAuthUid())return;
+    if(done?.ok!==true||done.completed!==true||done.code!==result.code)throw Error('reset-unconfirmed');
+    showToast('測試房已重置，票券預留已解除；歷史授權仍保留，等待轉換。');
+   }catch(error){if(actor===currentAuthUid())showToast('重置結果尚未確認，請先重新檢查，勿重複提交。',true);}
+   finally{reviewedPtnResetBusy.delete(key);}
+  }});
+ }catch(error){if(actor===currentAuthUid())showToast('此帳號目前沒有可執行的單次重置授權，或狀態已變更；原授權保留。',true);}
+ finally{reviewedPtnResetBusy.delete(key);if(button)button.disabled=false;}
+}
+
 function renderPtnClassificationFields(user,draft){
  const uid=esc(user.uid),g=ptnManagedAssignment(user),choice=draft.classification??ptnAccountClassification(user);
  const legacy=!!user.partnerContractOrderCode||user.partnerOrganizer!=null&&!g;
- const note=!ptnAccountEligible(user)?'<p class="hint">僅可指派已啟用的正式玩家。</p>':legacy?'<p class="hint">既有合作授權保留；需完成歷史資料核對才能轉為新指派。</p>':
+ const note=!ptnAccountEligible(user)?'<p class="hint">僅可指派已啟用的正式玩家。</p>':legacy?'<p class="hint">既有合作授權保留；需完成歷史資料核對才能轉為新指派。</p>'+(canReviewPtnReset(user)?'<button type="button" class="btn btn-ghost btn-sm" data-action="ptn-review-reset" data-uid="'+uid+'">檢查可重置的測試房</button>':''):
   '<div class="grid grid-2"><div class="field"><label>合作方名稱</label><input class="ptn-assign-name" data-uid="'+uid+'" maxlength="80" value="'+esc(draft.ptnName??(g?.organizationName||accountPrimaryName(user)||''))+'"></div>'+
   '<div class="field"><label>授權有效期限（台灣時間）</label><input type="date" class="ptn-assign-expiry" data-uid="'+uid+'" value="'+esc(draft.ptnExpiry??ptnAssignmentDate(g))+'"></div></div>'+
   '<p class="hint">儲存後開通合作主辦環境；建房仍須使用啟動券。</p>';
@@ -25481,6 +25515,10 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       showToast('合約與附件已送達玩家站內信');
     }catch(error){showToast('站內信寄送未確認：'+String(error.message||error),true);}
     finally{target.disabled=false;render();}})();return;
+  }
+  if(action==="ptn-review-reset"){
+    void reviewPtnReset(target.getAttribute("data-uid")||"",target);
+    return;
   }
   if(action==="save-managed-account"){
     if(!isSuperAdmin()){showToast("只有最高管理員可修改帳號設定",true);return;}
