@@ -1105,3 +1105,27 @@ test('expansion UI walks prepaid purchase, bank report, admin receipt and owner 
  assert.equal(calls.filter(p=>p.action==='ticket-room-expand').length,1);
  assert.equal(new Set(calls.filter(p=>p.operationId).map(p=>p.operationId)).size,4);
 });
+
+test('PTN V3 selection requires server capability and preserves ticket-derived capacity',async()=>{
+ const t=setup({partner:true});t.sandbox.activeTab='management';t.sandbox.window.BXH_PTN_TICKET_SALE=true;
+ const operations=[];let allowed=false;
+ t.sandbox.window.engagementService.ticketRoomOperation=async payload=>{operations.push(JSON.parse(JSON.stringify(payload)));if(payload.action==='ticket-ptn-status')return {ok:true,code:null,canCreate:true,...(allowed?{registrationV3Available:true}:{})};return {ok:true,code:'PTN-V3QA01',roomId:'room-id'};};
+ await t.ui.handle('commerce-open-ticket-create',{});await t.ui.load('ticket-ptn-status');const c=t.ui.context();c.tickets=[{id:'paid-ticket',status:'available',capacity:32,expiresAt:null}];await t.ui.handle('commerce-ticket-bind',{dataset:{id:'paid-ticket'}});
+ assert.doesNotMatch(t.ui.ticketCreationPage(),/name="registrationFlowVersion"/);
+ t.sandbox.FormData=function(form){return Object.entries(form.values);};const form={dataset:{commerceForm:'ticket-room'},values:{name:'V3驗收',location:'台南',stations:'2',registrationOpenAt:'2026-12-04T09:00',registrationCloseAt:'2026-12-04T10:00',startAt:'2026-12-04T11:00',registrationFlowVersion:'3',waitlistCapacity:'2'}};
+ await t.listeners.submit({target:{closest:()=>form},preventDefault(){}});assert.equal(operations.filter(o=>o.action==='create-ticket-room').length,0);
+ allowed=true;await t.ui.load('ticket-ptn-status');assert.match(t.ui.ticketCreationPage(),/name="registrationFlowVersion"/);
+ c.ticketDraft.registrationFlowVersion='3';assert.match(t.ui.ticketCreationPage(),/name="waitlistCapacity"/);assert.match(t.ui.ticketCreationPage(),/正取上限 32 人/);
+ await t.listeners.submit({target:{closest:()=>form},preventDefault(){}});const sent=operations.find(o=>o.action==='create-ticket-room');assert.equal(sent.ticketId,'paid-ticket');assert.equal(sent.registrationFlowVersion,3);assert.equal(sent.waitlistCapacity,2);assert.equal('capacity' in sent,false);
+});
+
+test('PTN V3 management uses its own room bound review, confirmation, cancellation and sync calls without V2 removal',async()=>{
+ const t=setup({partner:true}),code='PTN-V3QA01',roomId='room-v3',operations=[],v3=[];let pending=true,confirmed=false;
+ t.sandbox.activeTab='management';t.sandbox.window.BXH_PTN_TICKET_SALE=true;
+ t.sandbox.window.engagementService.ticketRoomOperation=async p=>{operations.push(p);return p.action==='ticket-ptn-status'?{ok:true,code}:{ok:true,code,roomId,registrationFlowVersion:3,phase:'waiting',name:'V3 candidate',capacity:32,confirmedCount:confirmed?1:0,eligibleCount:confirmed?1:0,pendingReviewCount:pending?1:0,availableCount:31,ticketStatus:'reserved',registrationOpenAt:Date.now()-1000,registrationCloseAt:Date.now()+100000,startAt:Date.now()+200000,participants:confirmed?[{name:'選手甲',registrationId:'player-a',attemptId:'attempt-a'}]:[]};};
+ t.sandbox.window.engagementService.registrationV3Operation=async p=>{v3.push({...p});if(p.action==='approve'){pending=false;confirmed=true;}if(p.action==='cancel')confirmed=false;return p.action==='reviewPage'?{ok:true,rows:pending?[{uid:'player-a',attemptId:'attempt-a',sequence:1,displayName:'選手甲'}]:[],summary:{pendingReviewCount:pending?1:0,confirmedCount:confirmed?1:0,availableCount:31},nextSequence:null}:{ok:true};};
+ await t.ui.handle('commerce-refresh-owned-ptn');await t.ui.handle('commerce-open-owned-ptn');assert.match(t.ui.ticketManagedTab('registrations'),/V3 待審核名單/);
+ await t.ui.handle('commerce-ptn-v3-review',{});assert.match(t.ui.ticketManagedTab('registrations'),/選手甲/);
+ await t.ui.handle('commerce-ptn-v3-approve',{dataset:{id:'player-a'}});assert.equal(v3.find(p=>p.action==='approve').expectedAttemptId,'attempt-a');assert.match(t.ui.ticketManagedTab('registrations'),/正取名單（1 \/ 32）/);
+ await t.ui.handle('commerce-ticket-remove',{dataset:{id:'player-a'}});assert.equal(v3.find(p=>p.action==='cancel').expectedAttemptId,'attempt-a');assert.equal(operations.filter(p=>p.action==='ticket-room-remove').length,0);assert(v3.every(p=>p.code===code));
+});
