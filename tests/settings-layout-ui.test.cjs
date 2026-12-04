@@ -77,7 +77,7 @@ test('compact header excludes creation and routine configuration; routine contro
 });
 
 test('tournament management retains official, PTN and tester creation entry without expanding role permissions',()=>{
-  const c=setup({hasAdminAccess:()=>true,adminTournamentListLoaded:true,adminTournamentListBusy:false,adminTournamentListError:null,adminTournamentListItems:[],adminTournamentListSearch:'',scheduleAdminTournamentListRefresh:()=>{},firebaseUser:null,document:{querySelectorAll:()=>[]},currentSettingsSavedNotice:()=>null,readManagedRoomRecord:()=>null,adminTournamentListControlsHtml:()=>'',adminTournamentListPaginationHtml:()=>'',userProfile:{role:'super_admin',active:true}});
+  const c=setup({hasAdminAccess:()=>true,adminTournamentListLoaded:true,adminTournamentListBusy:false,adminTournamentListError:null,adminTournamentListItems:[],adminTournamentListSearch:'',adminTournamentListFilter:'all',scheduleAdminTournamentListRefresh:()=>{},firebaseUser:null,document:{querySelectorAll:()=>[]},currentSettingsSavedNotice:()=>null,readManagedRoomRecord:()=>null,adminTournamentListControlsHtml:()=>'',adminTournamentListPaginationHtml:()=>'',userProfile:{role:'super_admin',active:true}});
   vm.runInContext(fn('renderTournamentManagementTab'),c);
   const admin=c.renderTournamentManagementTab();
   assert.match(admin,/data-action="cloud-admin-new-tournament">＋ 新增賽事/);

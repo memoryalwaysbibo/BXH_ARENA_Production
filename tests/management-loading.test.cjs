@@ -17,7 +17,7 @@ function setup(query=async()=>page()){
  firebaseUser:{uid:'owner'},userProfile:{role:'admin',active:true},currentRole:'admin',activeMode:'admin',appPhase:'app',activeTab:'management',document:{hidden:false,addEventListener(){}},state:{cloudCode:null},pendingModal:null,
  currentAuthUid:()=>s.firebaseUser?.uid||'',hasAdminAccess:()=>!!s.firebaseUser&&s.currentRole==='admin',isAdminTierOrAbove:()=>['admin','super_admin'].includes(s.userProfile?.role),isPartnerOrganizerMode:()=>s.activeMode==='partner_organizer',isEventStaffMode:()=>s.activeMode==='event_staff',partnerOrganizerGrant:()=>s.userProfile?.partnerOrganizer||{},cloudAvailable:()=>true,canCreateOfficialTournament:()=>false,
  registrationStatusLabel:status=>({open:'報名中',full:'額滿',scheduled:'即將開放',closed:'已關閉'})[status]||status,esc:value=>String(value??''),
- window:{cloudSync:{connect:async()=>true,queryAdminTournamentSummaries:request=>{calls.push(JSON.parse(JSON.stringify(request)));return query(request);},queryAdminTournaments:()=>{throw Error('full tournament downloads forbidden');},repairTournamentLifecycle:()=>{throw Error('list must not repair room state');},enrichAdminTournamentCreatorNames:()=>{throw Error('optional user-profile reads forbidden');}}},
+ window:{cloudSync:{connect:async()=>true,queryAdminTournamentSummaries:request=>{calls.push(JSON.parse(JSON.stringify(request)));return Promise.resolve(query(request)).then(result=>({viewVersion:6,roomType:request.roomType??null,...result}));},queryAdminTournaments:()=>{throw Error('full tournament downloads forbidden');},repairTournamentLifecycle:()=>{throw Error('list must not repair room state');},enrichAdminTournamentCreatorNames:()=>{throw Error('optional user-profile reads forbidden');}}},
  render(){s.reconcileAdminTournamentListContext();}};
  vm.createContext(s);vm.runInContext(entryUtils,s);s.isValidRoomCode=s.window.BXHTournamentEntryUtils.isValidRoomCode;
  vm.runInContext(source,s);const evaluate=code=>vm.runInContext(code,s);s.reconcileAdminTournamentListContext();
@@ -105,8 +105,8 @@ test('connection timeout ends loading without requesting summaries',async()=>{
 });
 test('primary controls use status tabs and search rather than owner tabs; draft and community remain available',async()=>{
  const t=setup();await t.load();const controls=t.s.adminTournamentListControlsHtml();
- for(const label of ['報名中','即將開放','開賽中','已結束','報名已關閉','草稿','一般房間','搜尋賽事名稱、房號或地點'])assert.match(controls,new RegExp(label));
- assert.doesNotMatch(controls,/我的賽事|其他賽事|全部賽事/);assert.match(controls,/報名中 <b>10<\/b>/);
+ for(const label of ['報名中','即將開放','開賽中','已結束','已關閉','草稿','一般房間','搜尋賽事名稱、房號或地點'])assert.match(controls,new RegExp(label));
+ assert.doesNotMatch(controls,/我的賽事|其他賽事|全部賽事/);assert.match(controls,/<span>報名中<\/span><b>10<\/b>/);
 });
 test('active staff can request the community-room scope from client controls',async()=>{
  const t=setup();Object.assign(t.s.userProfile,{role:'staff',active:true});await t.load();
@@ -193,7 +193,7 @@ function rig(){
 }
 test('confirmed save returns to management, pins room and resets filters before refreshing summaries',async()=>{
  const {s,calls,save}=rig();assert.equal(await save(),true);assert.equal(s.activeTab,'management');assert.equal(calls.pins,1);
- assert.deepEqual(JSON.parse(JSON.stringify(calls.queries)),[{status:'all',kind:'official',search:''}]);
+ assert.deepEqual(JSON.parse(JSON.stringify(calls.queries)),[{status:'all',kind:'official',roomType:'general',focusCode:'BXH-ABC123',search:''}]);
  assert.equal(s.tournamentSettingsSavedNotice.code,'BXH-ABC123');assert.equal(s.adminTournamentListOpen,false);assert.equal(s.viewingRecordId,null);
 });
 test('save stays on settings until acceptance; failure does not navigate or refresh',async()=>{
@@ -233,3 +233,14 @@ test('a delayed location callback cannot scroll another account or mode',async()
 });
 
 }
+
+test('V6 room-type toggle requests a fresh first page and ignores obsolete responses',async()=>{
+ const t=setup();await t.load();assert.equal(t.calls[0].viewVersion,6);assert.equal(t.calls[0].roomType,'ranked');
+ const pending=deferred();t.query(()=>pending.promise);const old=t.load({append:true});await tick();
+ t.query(async()=>page(50,1,false));await t.s.changeAdminTournamentListQuery({roomType:'general'});
+ assert.equal(t.calls.at(-1).roomType,'general');assert.equal(t.calls.at(-1).cursor,null);assert.match(t.view(),/aria-pressed="true"[^>]*data-action="admin-tournament-room-type"/);
+ pending.resolve(page(5));await old;assert.deepEqual(t.state().items.map(x=>x.name),['Room 50']);
+});
+test('legacy summary response fails closed without showing unfiltered counts',async()=>{
+ const t=setup(async()=>({...page(),viewVersion:null}));await t.load();assert.equal(t.state().items.length,0);assert.match(t.view(),/服務版本尚未更新/);
+});
