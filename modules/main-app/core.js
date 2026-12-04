@@ -10146,7 +10146,8 @@ function v3PublishError(e,stage,code){
   "invalid-room-settings":"賽事設定未通過後端驗證，請核對日期、開賽與報名時間、場地及名額。",
   "app-check-unavailable":"網站驗證尚未完成，請重新整理並稍後再試；草稿已保留。",
   "app-check-required":"網站驗證尚未完成，請重新整理並稍後再試。",
-  "super-admin-required":"V3 建房目前限最高管理員，請確認登入帳號。",
+  "super-admin-required":"V3 建房後端仍限最高管理員，請確認版本。",
+  "official-creator-required":"目前帳號沒有正式賽事建房權限。",
   "registration-v3-disabled":"V3 後端尚未啟用，請聯絡管理員。",
   "registration-v3-service-error":"V3 後端處理失敗，請保留草稿並聯絡管理員。",
   "registration-operation-unconfirmed":"尚未確認雲端操作結果，請保留草稿並重新整理確認。",
@@ -10335,7 +10336,7 @@ async function setV3LobbyListing(next){
 }
 async function publishV3SharedDraft(){
   const flow=arguments[0];
-  if(v3SharedPublishBusy||!isSuperAdmin())return {ok:false,message:"目前帳號不可建立 V3 房間，或建房已在進行。"};
+  if(v3SharedPublishBusy||!canCreateOfficialTournament())return {ok:false,message:"目前帳號不可建立 V3 房間，或建房已在進行。"};
   if(state.players?.length||state.matches?.length){const message="V3 新房不得帶入既有出賽名單或對戰表。";showToast(message,true);return {ok:false,message};}
   const draft=state,actor=currentAuthUid(),m=draft.meta;
   const issues=v3SharedDraftErrors(m);
@@ -20393,9 +20394,9 @@ function renderNewTournamentRegistrationVersion(){
     <div class="settings-version-options" aria-label="報名流程版本">
       <button type="button" class="btn btn-primary settings-version-card" aria-pressed="true"><strong>V1</strong><span>標準報名</span><span class="settings-version-status" aria-hidden="true">✓</span></button>
       <button type="button" class="btn btn-ghost settings-version-card" disabled aria-pressed="false"><strong>V2</strong><span>排隊報名</span><span class="settings-version-status">未開放</span></button>
-      <button type="button" class="btn btn-ghost settings-version-card" data-action="v3-create-open" ${isSuperAdmin()?'':'disabled'} aria-pressed="false"><strong>V3</strong><span>先保留名額</span><span class="settings-version-status">${isSuperAdmin()?"›":"未開放"}</span></button>
+      <button type="button" class="btn btn-ghost settings-version-card" data-action="v3-create-open" ${canCreateOfficialTournament()?'':'disabled'} aria-pressed="false"><strong>V3</strong><span>先保留名額</span><span class="settings-version-status">${canCreateOfficialTournament()?"›":"未授權"}</span></button>
     </div>
-    <p class="hint">${isSuperAdmin()?'V3 由最高管理員建立獨立草稿；V1 不變。':'目前僅開放 V1。'}</p>
+    <p class="hint">${canCreateOfficialTournament()?'V3 由具正式建房權限的帳號建立獨立草稿；V1 不變。':'目前帳號未取得正式 V3 建房權限。'}</p>
   </fieldset>`;
 }
 
@@ -25893,7 +25894,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="v3-create-open"){
-    if(!isSuperAdmin()||!canCreateOfficialTournament())return;
+    if(!canCreateOfficialTournament())return;
     closeModal();
     doNewTournament(false,3);
     return;
@@ -26404,7 +26405,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   function doNewTournament(copySettings,registrationVersion=1){
-    if(registrationVersion===3&&!isSuperAdmin())return;
+    if(registrationVersion===3&&!canCreateOfficialTournament())return;
     if(isPartnerOrganizerMode()){
       showToast("合作主辦請從賽事管理選券建房；空白草稿不會建立房號。",true);
       return;
