@@ -121,7 +121,7 @@
         fx = {
           doc: fsMod.doc, setDoc: fsMod.setDoc, getDoc: fsMod.getDoc, getDocFromServer: fsMod.getDocFromServer, deleteDoc: fsMod.deleteDoc,
           onSnapshot: fsMod.onSnapshot, serverTimestamp: fsMod.serverTimestamp,
-          collection: fsMod.collection, query: fsMod.query, where: fsMod.where, startAfter: fsMod.startAfter, getDocs: fsMod.getDocs, updateDoc: fsMod.updateDoc,
+          collection: fsMod.collection, query: fsMod.query, where: fsMod.where, startAfter: fsMod.startAfter, getDocs: fsMod.getDocs, getDocsFromServer: fsMod.getDocsFromServer, updateDoc: fsMod.updateDoc,
           runTransaction: fsMod.runTransaction, writeBatch: fsMod.writeBatch, deleteField: fsMod.deleteField,
           increment: fsMod.increment, collectionGroup: fsMod.collectionGroup, orderBy: fsMod.orderBy, limit: fsMod.limit, getCountFromServer: fsMod.getCountFromServer, or: fsMod.or
         };
@@ -1276,6 +1276,52 @@
     state.onsiteWaitlistRuntimeRevision=revision+1;
     return {...qrFence,onsiteWaitlistRuntimeRevision:revision+1};
   }
+  // Guard the existing authorized write; no new endpoint or role permission.
+  // Client transactions can observe both room docs, but cannot atomically query
+  // the registrations collection. A server-side query fence remains required.
+  function v1RosterCommitScope(remoteDoc,remoteState,code){
+    const values=[remoteDoc,remoteState,remoteState?.meta].filter(Boolean);
+    return !( ["BXH-BZ2JW6","BXH-XJ7WJ5","BXH-XXDNAH","BXH-TKFB6E3F94"].includes(code)||
+       remoteDoc.eventAuthority!=="official"||
+       values.some(x=>![undefined,null,1].includes(x.registrationFlowVersion)||![undefined,null,1].includes(x.registrationQueueVersion)||
+        x.battleMode==="team"||x.ticketRoomVersion||x.onsiteWaitlistServerOwned||x.onsiteWaitlistDrawEnabled||x.onsiteWaitlistDraw?.enabled||
+        x.registrationOnsiteWaitlistEnabled||x.registrationSelection||x.entrySelection?.mode==="registration"||
+        x.testMode===true||x.partnerOrganizationCode||x.partnerContractOrderCode||
+        ["tester","partner_organizer"].includes(x.createdByRole)||
+        (x.eventAuthority&&x.eventAuthority!=="official")||
+        Object.hasOwn(x,"scoreStorage")||Object.hasOwn(x,"scoreBucketProjection")));
+  }
+  function assertV1RosterCommit(remoteDoc,remoteState,publicDoc,incoming,code){
+    if(!v1RosterCommitScope(remoteDoc,remoteState,code))return;
+    if(remoteDoc.registrationRosterSyncBackendEnabled!==true&&publicDoc?.registrationRosterSyncBackendEnabled!==true)return;
+    const fail=()=>{throw Object.assign(Error("roster-content-mismatch"),{code:"roster-content-mismatch"});};
+    if(!publicDoc||!v1RosterCommitScope(publicDoc,null,code)||remoteDoc.registrationRosterSyncBackendEnabled!==true||publicDoc.registrationRosterSyncBackendEnabled!==true||
+       remoteDoc.registrationEnabled!==true||publicDoc.registrationEnabled!==true)fail();
+    let mirror;
+    try{mirror=JSON.parse(publicDoc.bracketView);}catch{fail();}
+    // The root and JSON projection must agree on ownership. A conflicting
+    // mirror must not be accepted as V1 merely because its revision matches.
+    if(!mirror||typeof mirror!=="object"||Array.isArray(mirror)||!v1RosterCommitScope(publicDoc,mirror,code))fail();
+    if([remoteDoc,remoteState,publicDoc].some(x=>x?.qrCheckinManaged===true)&&
+       (![remoteDoc,remoteState,publicDoc].every(x=>x?.qrCheckinManaged===true&&Number.isSafeInteger(x.qrCheckinRevision)&&x.qrCheckinRevision===remoteDoc.qrCheckinRevision)))fail();
+    const revision=remoteState?.registrationRosterRevision??0;
+    if(!Number.isSafeInteger(revision)||revision<0||revision!==(mirror?.registrationRosterRevision??0)||
+      revision!==(incoming.registrationRosterRevision??0))fail();
+    const a=remoteState?.players,b=mirror?.players,c=incoming.players,w=remoteState?.waitlistPlayers??[],iw=incoming.waitlistPlayers??[];
+    if(![a,b,c,w,iw].every(Array.isArray))fail();
+    const view=list=>list.map(p=>[p.id,p.name||"",p.checkedIn===true]);
+    const full=list=>list.map(p=>[p.id,p.name||"",p.checkedIn===true,p.source||"",p.registrationId||"",p.registrationUid||"",p.familyPlayerId||""]);
+    const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+    const online=p=>p.source==="online"||(!p.source&&!!(p.registrationId||p.registrationUid||p.familyPlayerId));
+    if([...a,...w,...b,...c,...iw].some(p=>!p||typeof p.id!=="string"||!p.id))fail();
+    if(new Set([...a,...w].map(p=>p.id)).size!==a.length+w.length||
+       !same(view(a),view(b))||!same(full(a),full(c))||!same(full(w),full(iw)))fail();
+    for(const [field,list] of [["confirmedCount",a],["waitlistCount",w]]){
+      const count=list.filter(online).length;
+      if(remoteDoc[field]!==count||publicDoc[field]!==count)fail();
+    }
+  }
+
   function buildPublicMirrorFields(state){
     // Explicit, hand-picked whitelist — NEVER a spread of the full private
     // state. This is the content that ends up INSIDE the "bracketView" JSON
@@ -1792,11 +1838,110 @@
       };
     },
 
-    async addLocalRosterPlayers(code,names){
-      const queued=await window.engagementService.registrationManagementOperation({action:"addLocal",code,names});
-      if(!queued)return null;
-      const latest=await this.joinRoom(code,{serverOnly:true});
-      return latest.ok?{...queued,state:latest.data}:queued;
+    async addLocalRosterPlayers(code,names,context=null){
+      const pendingKey=context?.roomId&&context?.uid?"bxh.v1DirectOnsite."+JSON.stringify([context.uid,code,context.roomId]):null;
+      const hasPending=pendingKey&&localStorage.getItem(pendingKey)!==null;
+      const queued=hasPending?null:await window.engagementService.registrationManagementOperation({action:"addLocal",code,names});
+      if(queued){
+        const latest=await this.joinRoom(code,{serverOnly:true});
+        return latest.ok?{...queued,state:latest.data}:queued;
+      }
+      // Only the opt-in V1 route uses this existing direct Firestore
+      // management transport. All writes still pass the original Rules.
+      if(!context?.roomId||!context?.uid)return null;
+      const route=await this.getPublicTournamentFull(code,{serverOnly:true});
+      if(!route)throw Error("room-context-changed");
+      if(!hasPending&&(route.registrationRosterSyncBackendEnabled!==true||!v1RosterCommitScope(route,null,code)))return null;
+      // Captured active Rules reject this legitimate direct QR-managed write.
+      // Do not fall back to an optimistic whole-state write or another role.
+      if(!hasPending&&route.qrCheckinManaged===true)throw Error("roster-qr-direct-not-verified");
+      const uid=context.uid,roomId=context.roomId,actor=()=>currentUserUidForWrites()===uid;
+      if(!actor())throw Error("room-context-changed");
+      if(!Array.isArray(names)||!names.length||names.length>320||names.some(n=>typeof n!=="string"||!n.trim()||n.length>100||/[\r\n\x00]/.test(n)))throw Error("invalid-operation");
+      const normalized=names.map(n=>n.trim());
+      const key="bxh.v1DirectOnsite."+JSON.stringify([uid,code,roomId]);
+      const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(normalized)));
+      const fingerprint=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+      if(!actor())throw Error("room-context-changed");
+      const raw=localStorage.getItem(key),pending=raw?JSON.parse(raw):null;
+      if(pending&&pending.fingerprint!==fingerprint)throw Error("registration-management-pending");
+      const op=pending?.operationId||crypto.randomUUID();
+      if(!/^[a-f0-9-]{36}$/.test(op))throw Error("registration-management-pending");
+      const ids=normalized.map((_,i)=>"guest_"+op+"_"+i);
+      const verify=async()=>{
+        const proof=await this.readAdminRosterFromServer({code});
+        if(!actor()||!proof?.ok||proof.data?.id!==roomId)throw Error("registration-management-pending");
+        const confirmed=ids.every((id,i)=>{
+          const p=proof.data.players?.find(x=>x.id===id),q=proof.publicData?.players?.find(x=>x.id===id);
+          return p?.source==="onsite"&&p.name===normalized[i]&&q?.name===p.name&&q.checkedIn===p.checkedIn;
+        });
+        const visible=players=>Array.isArray(players)?JSON.stringify(players.map(p=>[p.id,p.name||"",p.checkedIn===true])):null;
+        if(!confirmed||proof.data.registrationRosterRevision!==proof.publicData?.registrationRosterRevision||
+           visible(proof.data.players)!==visible(proof.publicData?.players))throw Error("registration-management-pending");
+        if(localStorage.getItem(key)===JSON.stringify({operationId:op,fingerprint}))localStorage.removeItem(key);
+        return {ok:true,addedCount:ids.length,checkedIn:ids.every(id=>proof.data.players.find(p=>p.id===id).checkedIn===true),state:proof.data};
+      };
+      // Unknown responses never repeat a direct write. The next action only
+      // checks the original stable IDs, even after reload. This is deliberately
+      // weaker than a trusted durable backend receipt and must not claim one.
+      if(pending)return verify();
+      const rows=await this.listRegistrationsForAdmin(code,{serverOnly:true,activeOnly:true});
+      if(!actor()||rows.length>400)throw Error("roster-content-mismatch");
+      const rowKey=p=>p.familyPlayerId?"family:"+p.familyPlayerId:"self:"+(p.registrationId||p.registrationUid||"");
+      const active=status=>rows.filter(r=>r.status===status).map(r=>JSON.stringify([rowKey(r),String(r.displayName||r.publicName||r.realName||"").trim()])).sort();
+      const projected=players=>players.filter(p=>p.source==="online"||(!p.source&&!!(p.registrationId||p.registrationUid||p.familyPlayerId))).map(p=>JSON.stringify([rowKey(p),p.name])).sort();
+      // Another local operation may have been created while the server read
+      // was pending. Never overwrite that pending record.
+      if(localStorage.getItem(key)!==null)throw Error("registration-management-pending");
+      localStorage.setItem(key,JSON.stringify({operationId:op,fingerprint}));
+      const tr=fx.doc(dbHandle,"tournaments",code),pr=fx.doc(dbHandle,"publicTournaments",code);
+      try{
+        await fx.runTransaction(dbHandle,async tx=>{
+          if(!actor())throw Error("room-context-changed");
+          const [a,b]=await Promise.all([tx.get(tr),tx.get(pr)]);
+          if(!a.exists()||!b.exists())throw Error("room-context-changed");
+          const room=a.data(),pub=b.data(),state=JSON.parse(room.data),mirror=JSON.parse(pub.bracketView);
+          if(state.id!==roomId||room.registrationRosterSyncBackendEnabled!==true||pub.registrationRosterSyncBackendEnabled!==true||
+             !v1RosterCommitScope(room,state,code)||!v1RosterCommitScope(pub,mirror,code)||
+             room.tournamentPhase!=="waiting"||pub.tournamentPhase!=="waiting"||state.startedAt||state.bracketSize||state.matches?.length||
+             room.systemClosed||pub.systemClosed||state.rosterLocked||state.meta?.eventCancelled||room.eventCancelled||pub.eventCancelled)throw Error("bracket-locked");
+          if([room,state,pub].some(x=>x.qrCheckinManaged===true))throw Error("roster-qr-direct-not-verified");
+          assertV1RosterCommit(room,state,pub,state,code);
+          if(JSON.stringify(projected(state.players))!==JSON.stringify(active("confirmed"))||
+             JSON.stringify(projected(state.waitlistPlayers||[]))!==JSON.stringify(active("waitlist")))throw Error("roster-content-mismatch");
+          const cap=room.capacity;
+          if(!Number.isSafeInteger(cap)||cap<=0||cap!==pub.capacity||state.players.length+ids.length>cap)throw Error("capacity-full");
+          if(ids.some(id=>[...state.players,...(state.waitlistPlayers||[])].some(p=>p.id===id)))throw Error("registration-management-pending");
+          const checkedIn=state.meta?.checkinRequired!==true;
+          state.players=state.players.concat(ids.map((id,i)=>({id,name:normalized[i],checkedIn,source:"onsite",participantType:"onsite_guest",accountLinked:false,playerUid:null,playerId:null,ladderEligible:false,activityEligible:false})));
+          const revision=state.registrationRosterRevision??0;
+          if(!Number.isSafeInteger(revision)||revision>=Number.MAX_SAFE_INTEGER)throw Error("roster-content-mismatch");
+          state.registrationRosterRevision=revision+1;
+          mirror.registrationRosterRevision=state.registrationRosterRevision;
+          state.testDataDismissed=true;
+          const status=room.registrationStatus;
+          if(status!==pub.registrationStatus||!["open","full","closed","scheduled"].includes(status))throw Error("roster-content-mismatch");
+          const nextStatus=["open","full"].includes(status)?(state.players.length>=cap?"full":"open"):status;
+          state.meta={...state.meta,registrationStatus:nextStatus};
+          mirror.meta={...mirror.meta,registrationStatus:nextStatus};
+          const now=Math.max(Date.now(),Number(room.updatedAt||0)+1,Number(pub.updatedAt||0)+1);
+          state.updatedAt=mirror.updatedAt=now;
+          const fence=advanceOnsiteWriteFence(room,state);
+          mirror.players=state.players.map(p=>({id:p.id,name:p.name,checkedIn:p.checkedIn===true}));
+          tx.update(tr,{...fence,data:JSON.stringify(state),registrationStatus:nextStatus,updatedAt:now});
+          tx.update(pr,{...fence,bracketView:JSON.stringify(mirror),registrationStatus:nextStatus,updatedAt:now});
+        });
+      }catch(e){
+        // A definitive transaction rejection is not an unknown acknowledgement.
+        // Clear only the exact local operation and only on known no-commit errors.
+        const definitive=["permission-denied","firestore/permission-denied","room-context-changed","bracket-locked","capacity-full","roster-content-mismatch","qr-checkin-state-stale","roster-qr-direct-not-verified"].includes(String(e?.code||e?.message));
+        if(definitive){
+          if(localStorage.getItem(key)===JSON.stringify({operationId:op,fingerprint}))localStorage.removeItem(key);
+          throw e;
+        }
+        throw Object.assign(Error("registration-management-pending"),{code:"registration-management-pending"});
+      }
+      return verify();
     },
 
     async promoteLocalWaitlistRoster(code,waitId,options={}){
@@ -2901,8 +3046,9 @@
 
     // 完整公開鏡像讀取，供賽事詳細頁使用（仍然只有公開安全欄位，因為
     // publicTournaments 這個集合本身就不含私人資料）。
-    async getPublicTournamentFull(code){
-      const snap = await fx.getDoc(fx.doc(dbHandle, "publicTournaments", code));
+    async getPublicTournamentFull(code,options={}){
+      const ref=fx.doc(dbHandle, "publicTournaments", code);
+      const snap = options.serverOnly===true?await fx.getDocFromServer(ref):await fx.getDoc(ref);
       if(!snap.exists()) return null;
       const d=snap.data();
       let parsedData=null;
@@ -2941,9 +3087,10 @@
     async readStaffRegistrationRoster(code){
       return callEngagementFunction('readStaffRegistrationRoster',{code:String(code||'').trim().toUpperCase()},30000);
     },
-    async listRegistrationsForAdmin(code){
-      const q = fx.collection(dbHandle, "tournaments", code, "registrations");
-      const snap = await fx.getDocs(q);
+    async listRegistrationsForAdmin(code,options={}){
+      const ref = fx.collection(dbHandle, "tournaments", code, "registrations");
+      const q=options.activeOnly===true?fx.query(ref,fx.where("status","in",["confirmed","waitlist"]),fx.limit(401)):ref;
+      const snap = options.serverOnly===true?await fx.getDocsFromServer(q):await fx.getDocs(q);
       const results = [];
       snap.forEach(docSnap => { results.push(Object.assign({registrationId:docSnap.id},docSnap.data())); });
       return results;
@@ -3761,6 +3908,14 @@ if(testerSession){
             let remoteState=null;
             try{ remoteState=typeof remoteDoc.data==="string"?JSON.parse(remoteDoc.data):remoteDoc.data; }catch(e){}
             if(options.bracketCommit&&(!remoteState?.id||remoteState.id!==data.id))throw new Error('bracket-room-changed');
+            // Both reads precede any writes. Firestore re-runs this validation
+            // if either authoritative room document changes before commit.
+            if(remoteDoc.registrationEnabled===true&&remoteDoc.registrationRosterSyncBackendEnabled===true&&
+               v1RosterCommitScope(remoteDoc,remoteState,normalized)&&
+               (options.bracketCommit||(!remoteState?.startedAt&&data.startedAt))){
+              const rosterPeer=await tx.get(fx.doc(dbHandle,"publicTournaments",normalized));
+              assertV1RosterCommit(remoteDoc,remoteState,rosterPeer.exists()?rosterPeer.data():null,data,normalized);
+            }
             // Room ownership is established on creation, never by a later editor.
             // Use the server document as the source of truth, not the caller's
             // possibly stale local room or current signed-in user's display name.
