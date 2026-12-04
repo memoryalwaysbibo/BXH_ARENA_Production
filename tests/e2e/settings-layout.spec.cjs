@@ -12,7 +12,7 @@ test('settings modules, original fields and sticky actions fit the viewport',asy
   const name=page.locator('#f-name');
   await expect(name).toHaveValue('測試賽');
   await name.fill('未儲存的新名稱');
-  await basic.locator('summary').click();
+  await basic.locator(':scope > summary.settings-section-head').click();
   await expect(basic).not.toHaveAttribute('open','');
   await expect(name).toHaveValue('未儲存的新名稱');
   await page.locator('[data-settings-jump="basic"]').click();
