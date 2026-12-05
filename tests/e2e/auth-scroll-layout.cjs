@@ -36,7 +36,7 @@ function render(count,loading=false){
    await page.setContent('<!doctype html><html data-bxh-theme="'+theme+'"><head><meta charset="utf-8"><style>'+css+'</style></head><body>'+render(count)+'</body></html>');
    await page.evaluate(()=>document.getAnimations().forEach(a=>Number.isFinite(a.effect.getComputedTiming().endTime)?a.finish():a.cancel()));
    // Demonstrate the original failure using the old flex-shrink value.
-   if(theme==='three-gods'&&width===934&&count===1){
+   if(theme==='three-gods'&&width===1280&&height===600&&count===5){
     const legacy=await page.addStyleTag({content:'.auth-content{flex-shrink:1!important}'});
     const oldTop=await page.locator('.tournament-detail-brand').evaluate(el=>el.getBoundingClientRect().top);
     const scrollTop=await page.locator('.auth-scroll').evaluate(el=>el.getBoundingClientRect().top);
@@ -45,13 +45,16 @@ function render(count,loading=false){
     await legacy.evaluate(el=>el.remove());
    }
    const bounds=await page.evaluate(()=>{
-    const scroll=document.querySelector('.auth-scroll'),brand=document.querySelector('.tournament-detail-brand'),title=document.querySelector('.tournament-action-panel .panel-title');
-    return {scrollTop:scroll.scrollTop,viewportTop:scroll.getBoundingClientRect().top,brandTop:brand.getBoundingClientRect().top,titleTop:title.getBoundingClientRect().top};
+    const scroll=document.querySelector('.auth-scroll'),brand=document.querySelector('.tournament-detail-brand'),title=document.querySelector('.tournament-v12-title .panel-title'),action=document.querySelector('.tournament-v12-action');
+    const viewport=scroll.getBoundingClientRect(),panels=[...document.querySelectorAll('.tournament-v12-detail .tournament-detail-panel')];
+    if(!title||!action||panels.length<3)throw new Error('V12 registration structure missing');
+    return {scrollTop:scroll.scrollTop,viewportTop:viewport.top,brandTop:brand.getBoundingClientRect().top,titleTop:title.getBoundingClientRect().top,actionHeight:action.getBoundingClientRect().height,panelsInside:panels.every(panel=>{const r=panel.getBoundingClientRect();return r.left>=viewport.left-1&&r.right<=viewport.right+1})};
    });
    assert.equal(bounds.scrollTop,0);assert(bounds.brandTop>=bounds.viewportTop,JSON.stringify({theme,width,height,count,...bounds}));
    assert(bounds.titleTop>=bounds.viewportTop,'registration title clipped');
+   assert(bounds.actionHeight>0,'registration action missing');assert(bounds.panelsInside,JSON.stringify({theme,width,height,count,...bounds}));
    await page.locator('.auth-scroll').evaluate(el=>{el.scrollTop=el.scrollHeight});
-   const bottom=await page.evaluate(()=>{const s=document.querySelector('.auth-scroll'),last=document.querySelector('.auth-content').lastElementChild;return {bottom:last.getBoundingClientRect().bottom,viewport:s.getBoundingClientRect().bottom,overflow:s.scrollWidth-s.clientWidth}});
+   const bottom=await page.evaluate(()=>{const s=document.querySelector('.auth-scroll'),last=document.querySelector('.tournament-v12-detail').lastElementChild;return {bottom:last.getBoundingClientRect().bottom,viewport:s.getBoundingClientRect().bottom,overflow:s.scrollWidth-s.clientWidth}});
    assert(bottom.bottom<=bottom.viewport+1,'last panel unreachable');assert(bottom.overflow<=1,'horizontal overflow');
    if(theme==='three-gods'&&count===1&&[934,305].includes(width)&&process.env.BXH_LAYOUT_SCREENSHOTS){
     await page.locator('.auth-scroll').evaluate(el=>{el.scrollTop=0});
