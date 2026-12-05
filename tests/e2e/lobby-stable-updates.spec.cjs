@@ -915,3 +915,28 @@ test('R1 terminal lobby stream keeps fallback until a new server snapshot', asyn
   });
   expect(await page.evaluate(() => lobbyFixture.writes)).toEqual([]);
 });
+
+test('entrance hides only redundant public links and preserves live nodes on unchanged renders',async({page})=>{
+ await openLobby(page);
+ await page.evaluate(()=>{appPhase='landing';render();});
+ await expect(page.locator('[data-catalog-entry="public"]')).toHaveCount(0);
+ await expect(page.locator('[data-action="raffle-public"]')).toHaveCount(0);
+ for(const action of ['select-role-admin','select-role-player','select-role-guest','open-qr-scanner','force-refresh-version'])await expect(page.locator('#app [data-action="'+action+'"]')).toHaveCount(1);
+ const result=await page.evaluate(()=>{
+   const shell=document.querySelector('#app .auth-shell'),bg=shell.querySelector('.auth-bg-layer'),card=shell.querySelector('.role-card-player');
+   for(let n=0;n<5;n++)render();
+   return {shell:shell===document.querySelector('#app .auth-shell'),bg:bg===document.querySelector('#app .auth-bg-layer'),card:card===document.querySelector('#app .role-card-player')};
+ });
+ expect(result).toEqual({shell:true,bg:true,card:true});
+ await page.evaluate(()=>{appPhase='player-home';render();});
+ expect(await page.evaluate(()=>{const node=document.querySelector('#app .auth-shell');render();return node===document.querySelector('#app .auth-shell')})).toBe(true);
+ await page.evaluate(()=>{appPhase='admin-login';render();});
+ await page.locator('#auth-username').fill('fixture@example.invalid');
+ await page.locator('#auth-password').fill('synthetic-password');
+ await page.locator('#auth-password').focus();
+ expect(await page.evaluate(()=>{const node=document.querySelector('#auth-password');render();return node===document.querySelector('#auth-password')&&document.activeElement===node})).toBe(true);
+ await expect(page.locator('#auth-username')).toHaveValue('fixture@example.invalid');
+ await expect(page.locator('#auth-password')).toHaveValue('synthetic-password');
+ await page.evaluate(()=>{appPhase='landing';render();});
+ await expect(page.locator('[data-action="select-role-admin"]')).toBeVisible();
+});
