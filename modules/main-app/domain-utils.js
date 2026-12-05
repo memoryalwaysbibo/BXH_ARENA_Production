@@ -88,6 +88,16 @@ function communityLocalParticipantCount(st){
 function communityRegistrationParticipantCount(t){
   const source=communityRegistrationSource(t);
   const confirmed=Math.max(0,Number(source.confirmedCount)||0);
+  // R2 summaries do not contain the public bracket roster until detail is
+  // expanded. The server supplies a separately attested PTN occupancy count;
+  // confirmedCount continues to mean online registration rows.
+  if(source.__r2Summary===true&&source.eventAuthority==="ticket"&&/^PTN-[A-Z0-9]{6}$/.test(source.code||"")&&
+     source.ptnOnsiteGuestVersion===1&&source.ticketRoomVersion===1&&source.registrationQueueVersion===2&&
+     Number.isSafeInteger(source.capacity)&&source.capacity>=32&&source.capacity<=192&&
+     Number.isSafeInteger(source.confirmedCount)&&source.confirmedCount>=0&&
+     Number.isSafeInteger(source.ptnOnsiteCount)&&source.ptnOnsiteCount>=0&&
+     Number.isSafeInteger(source.ptnOccupiedCount)&&source.ptnOccupiedCount===source.confirmedCount+source.ptnOnsiteCount&&
+     source.ptnOccupiedCount<=source.capacity)return source.ptnOccupiedCount;
   if(!isCommunityQuickRegistration(source)){
     const meta=communityRegistrationMeta(source);
     if((source.battleMode||meta.battleMode)==="team")return confirmed;
