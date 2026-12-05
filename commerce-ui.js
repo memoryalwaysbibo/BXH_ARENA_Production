@@ -697,6 +697,51 @@ function adminPage(){
  return `<section class="commerce"><h2>商城管理</h2><nav class="btn-row">${[['orders','訂單與對帳'],['products','商品管理'],['config','收款設定']].map(([id,l])=>`<button class="btn ${c.adminZone===id?'btn-primary':'btn-ghost'}" data-action="commerce-admin-zone" data-id="${id}">${l}</button>`).join('')}</nav>${notices(c)}<button class="btn btn-ghost" data-action="commerce-admin-refresh">重新整理</button>${c.loading?'<p role="status">讀取中……</p>':''}${c.adminZone==='config'?configForm(c):c.adminZone==='products'?`${productForm(c)}<div class="commerce-orders">${(c.products||[]).map(p=>`<button class="panel commerce-order" data-action="commerce-edit-product" data-id="${esc(p.id)}"><strong>${esc(p.name)}</strong><span>${money(p.priceTwd)}｜${esc(({draft:'草稿',published:'上架',disabled:'下架'})[p.status])}</span></button>`).join('')}</div>${c.productsCursor?'<button class="btn btn-ghost" data-action="commerce-products-more">載入更多商品</button>':''}`:orderList(c,true)}</section>`;
 }
 async function readOrder(id){const c=context();if(c.loading||c.busy)return;const generation=++c.generation;c.loading=true;c.error='';render();try{const r=await call({action:'order-detail',orderId:id});if(c===context()&&generation===c.generation)c.order=r.order;}catch(e){if(c===context()&&generation===c.generation)c.error=errorMessage(e);}finally{if(c===context()&&generation===c.generation){c.loading=false;render();}}}
+// Only a versioned server preview enables this new PTN confirmation; old rooms
+// keep their existing confirmation. The server rechecks the expected charge.
+function ptnStartPreview(room){
+ const p=room?.startConfirmationV1;
+ const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+ if(!isPtnCode(room?.code)||typeof room.roomId!=='string'||!room.roomId||p?.version!==1||room.ticketStatus!=='reserved'||room.drawReady!==true||
+    !int(room.rosterRevision,0,Number.MAX_SAFE_INTEGER)||typeof room.drawId!=='string'||!room.drawId||
+    !int(room.startAt,1,Number.MAX_SAFE_INTEGER)||!int(room.stations,1,12)||
+    ![32,64,96,128,160].includes(p.baseCapacity)||!int(p.reserved,0,192-p.baseCapacity)||
+    room.capacity!==p.baseCapacity+p.reserved||!int(room.eligibleCount,2,room.capacity)||
+    p.eligibleCount!==room.eligibleCount||p.activationCharge!==1||
+    p.expansionCharge!==Math.max(0,room.eligibleCount-p.baseCapacity)||p.expansionRelease!==p.reserved-p.expansionCharge||
+    p.battleMode!=='individual'||p.formatType!=='single'||p.playMode!=='standard')return null;
+ return {baseCapacity:p.baseCapacity,reserved:p.reserved,eligibleCount:p.eligibleCount,activationCharge:1,
+  expansionCharge:p.expansionCharge,expansionRelease:p.expansionRelease,stations:room.stations,startAt:room.startAt,
+  code:room.code,roomId:room.roomId,rosterRevision:room.rosterRevision,drawId:room.drawId};
+}
+function openPtnStartConfirmation(c,room){
+ const preview=ptnStartPreview(room);
+ if(!preview||typeof openModal!=='function'){c.error='無法確認本次票券扣用資料，請重新整理賽事。';render();return;}
+ const early=preview.startAt>Date.now(),generation=c.generation,view=c.view,tab=typeof activeTab==='undefined'?null:activeTab;
+ const stat=(label,value)=>`<div class="stat-box"><div class="label">${esc(label)}</div><div class="value small">${esc(value)}</div></div>`;
+ const body=`<div class="commerce-ptn-start-confirm"><p class="hint">${esc(room.name||'PTN 合作賽事')}｜${esc(preview.code)}</p>
+ <p class="badge badge-metal">抽籤已完成</p>
+ ${early?`<div class="banner warn" role="status"><div><b>尚未到預定開賽時間</b><p>預定開賽：${esc(date(preview.startAt))}（台灣時間）<br>確認後將提前開始賽事。</p></div></div>`:''}
+ <div class="grid grid-2">${stat('參賽人數',preview.eligibleCount+' 人')}${stat('戰鬥台',preview.stations+' 台')}${stat('對戰形式','個人戰')}${stat('賽事制度','單淘汰賽')}</div>
+ <p>戰鬥規則：標準規則</p>
+ <div class="panel"><div class="panel-title">票券使用確認</div><dl class="commerce-facts">
+ <dt>啟動券基本容量</dt><dd>${preview.baseCapacity} 人</dd><dt>賽事啟動券</dt><dd>1 張</dd>
+ <dt>預留擴充券</dt><dd>${preview.reserved} 張</dd><dt>本次正式扣除擴充券</dt><dd><strong>${preview.expansionCharge} 張</strong></dd>
+ <dt>解除預留並返還</dt><dd>${preview.expansionRelease} 張</dd></dl></div>
+ <div class="banner warn"><div>確認後將正式扣用上述票券，開始賽事。參賽名單、報名及取消報名功能將鎖定。</div></div></div>`;
+ openModal({type:'generic',title:'正式開賽確認',messageIsHtml:true,message:body,focusCancel:true,cancelLabel:'返回檢查',confirmLabel:early?'確認提前開賽':'確認正式開賽',danger:false,
+  onConfirm:()=>{
+   const live=c.ticketRoom,latest=ptnStartPreview(live);
+   // A stale modal cannot submit against a switched room/account/draw or changed summary.
+   if(c!==context()||c.generation!==generation||c.view!==view||(typeof activeTab==='undefined'?null:activeTab)!==tab||
+      c.busy||c.loading||c.pending||!canOperateTicketRoom(c)||!c.ticketRoomOpen||live?.phase!=='waiting'||
+      live?.code!==ticketRoomCode(c)||!latest||JSON.stringify(latest)!==JSON.stringify(preview)){
+    if(c===context()){c.error='賽事資料已有異動，請重新確認開賽。';render();}return;
+   }
+   return mutate({action:'ticket-room-start',code:preview.code,roomId:preview.roomId,rosterRevision:preview.rosterRevision,drawId:preview.drawId,
+    confirmEarlyStart:early,expectedExpansionCharge:preview.expansionCharge});
+  }});
+}
 async function handle(action,target){
  const c=context(),adminMode=typeof activeTab!=='undefined'&&activeTab==='commerce-admin'&&isSuperAdmin();
  if(c.busy||c.loading)return;
@@ -829,6 +874,7 @@ async function handle(action,target){
  if(['commerce-ticket-draw','commerce-ticket-start'].includes(action)&&canOperateTicketRoom(c)&&c.ticketRoomOpen&&!c.pending){
   const room=c.ticketRoom,start=action==='commerce-ticket-start';
   if(!room||room.code!==ticketRoomCode(c)||room.phase!=='waiting'||room.eligibleCount<2||start&&(!room.drawId||room.drawReady===false))return;
+  if(start&&isPtnCode(room.code)&&Object.hasOwn(room,'startConfirmationV1'))return openPtnStartConfirmation(c,room);
   const confirmEarlyStart=start&&Number(room.startAt)>Date.now();
   if(start&&!confirm(confirmEarlyStart?'尚未到預定時間。確定提前開賽並扣用啟動券？':'確定正式開賽並扣用啟動券？'))return;
   if(!start&&room.drawId&&!confirm('確定重新抽籤？'))return;
