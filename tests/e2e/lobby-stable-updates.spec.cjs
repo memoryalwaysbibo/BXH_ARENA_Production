@@ -240,7 +240,9 @@ test('public updates and unrelated render calls retain card, roster, focus and s
     focus: document.activeElement === lobbyFixture.button,
     scrollDelta: Math.abs(scrollY - lobbyFixture.scroll),
   }))).toEqual({ card: true, roster: true, button: true, open: true, focus: true, scrollDelta: 0 });
-  await expect(card(page).locator('.lobby-v12-stats')).toContainText('3/32');
+  await expect(card(page).locator('.lobby-v12-stats')).toHaveCount(2);
+  await expect(card(page).locator('.lobby-v12-stats [data-value="confirmed"] strong')).toHaveText('3/32');
+  await expect(card(page).locator('.lobby-v121-timing')).toContainText('賽事動態');
 });
 
 test('pointer down survives an intervening update and opens the intended detail once', async ({ page }) => {
