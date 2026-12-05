@@ -941,3 +941,30 @@ test('V12.1 compact card keeps two aligned actions and local countdown without n
  expect(Math.abs(detail.height-next.height)).toBeLessThan(2);
  expect(Math.abs(detail.width-next.width)).toBeLessThan(2);
 });
+
+test('V12.1.1 six card labels retain readable weight and color across existing skins',async({page})=>{
+ await openLobby(page);
+ const target=card(page),labels=target.locator('.lobby-v12-stats>*>span');
+ await expect(labels).toHaveCount(6);
+ const skins=['gold','blue','red','green','directive','three-gods','hunter','akatsuki','clow','zeon','gundam'];
+ const original=await page.evaluate(()=>document.documentElement.getAttribute('data-bxh-theme'));
+ try{
+  for(const skin of skins){
+   await page.evaluate(value=>document.documentElement.setAttribute('data-bxh-theme',value),skin);
+   const samples=await labels.evaluateAll(nodes=>nodes.map(node=>{
+    const s=getComputedStyle(node);
+    return {color:s.color,weight:s.fontWeight,size:s.fontSize,opacity:s.opacity};
+   }));
+   expect(samples.length,skin).toBe(6);
+   for(const sample of samples){
+    expect(sample.color,skin).toBe('rgb(208, 210, 212)');
+    expect(Number(sample.weight),skin).toBeGreaterThanOrEqual(500);
+    expect(['9px','10px'],skin).toContain(sample.size);
+    expect(sample.opacity,skin).toBe('1');
+   }
+  }
+ }finally{await page.evaluate(value=>{if(value===null)document.documentElement.removeAttribute('data-bxh-theme');else document.documentElement.setAttribute('data-bxh-theme',value)},original);}
+ await expandCard(page);
+ await expect(labels).toHaveCount(6);
+ await expect(labels.first()).toHaveCSS('color','rgb(208, 210, 212)');
+});
