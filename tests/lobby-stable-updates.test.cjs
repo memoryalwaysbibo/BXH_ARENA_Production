@@ -802,7 +802,11 @@ test('V12 compact card has one registration entry and direct, independently keye
   const summary=card.slice(0,card.indexOf('</summary>'));
   assert.match(summary,/Fixture event/);
   assert.match(summary,/活動日期<\/span><strong>06\/01/);
-  assert.match(summary,/報名費用<\/span><strong>200元/);
+  assert.doesNotMatch(summary,/報名費用/);
+  assert.match(card.slice(card.indexOf("</summary>")),/報名費｜200 元/);
+  assert.match(summary,/報名日期/);
+  assert.match(summary,/報名時間/);
+  assert.match(summary,/賽事動態/);
   assert.match(summary,/data-value="confirmed"[^>]*><span>正取名額<\/span><strong>2\/64/);
   assert.match(summary,/data-value="waitlist"[^>]*><span>備取名額<\/span><strong>1\/8/);
   assert.equal((card.match(/data-action="view-public-tournament"/g)||[]).length,1);
@@ -857,4 +861,37 @@ test('boundary detail refresh retains prior view, commits only fresh matching co
   pending=h.run('loadTournamentDetail(tournamentDetailCode,{preserveView:true})');
   await microtasks();h.context.tournamentDetailCode='BXH-FIXTURE-B';resolve({name:'late'});await pending;
   assert.equal(h.context.tournamentDetailData.name,'after');
+});
+
+test('V12.1 personal state and cancellation remain independent of signup closure',()=>{
+ const h=harness(), item=row({registrationCloseAt:1799999999999});
+ h.context.myRegistrationsCache=[{tournamentCode:item.code,status:'confirmed',registrationFlowVersion:3,attemptId:'attempt-fixture'}];
+ h.apply([item],{source:fresh([item])});
+ const actions=()=>h.actions(h.summary(item),true);
+ assert.match(actions(),/已報名（正取）/);
+ assert.match(actions(),/查看報名/);
+ assert.match(actions(),/data-attempt-id="attempt-fixture"/);
+ assert.doesNotMatch(actions(),/報名截止/);
+ h.context.myRegistrationsCache=[{tournamentCode:item.code,status:'waitlist'}];
+ item.cancellationDeadline=1799999999999;
+ assert.match(actions(),/已報名（備取）/);
+ assert.match(actions(),/報名截止/);
+ assert.doesNotMatch(actions(),/cancel-my-registration/);
+ assert.doesNotMatch(h.actions(h.summary(item),false),/已報名|cancel-my-registration/);
+});
+test('V12.1 compact timing and pre-entry use the existing local clock',()=>{
+ const h=harness(), item=row({registrationOpenAt:1800003300000,registrationStatus:'scheduled'});
+ h.apply([item],{source:fresh([item])});
+ assert.match(h.actions(h.summary(item),true),/>前往報名</);
+ assert.doesNotMatch(h.actions(h.summary(item),false),/>前往報名</);
+ const card=()=>h.run('lobbyCard(lobbySummary(publicTournamentsCache[0]),"waiting",true)');
+ assert.match(card(),/55:00/);
+ assert.match(card(),/data-lobby-compact-countdown="1"/);
+ h.advance(3000000);
+ assert.match(card(),/05:00/);
+ assert.match(card(),/data-urgency="soon"/);
+ h.advance(240000);
+ assert.match(card(),/01:00/);
+ assert.match(card(),/data-urgency="urgent"/);
+ assert.equal(h.queries.length,0);
 });

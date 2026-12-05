@@ -380,7 +380,7 @@ test('capacity and cutoff updates immediately withdraw signup wording', async ({
   });
   await settle(page);
   await expect(card(page).locator('.lobby-card-actions')).toContainText('已額滿');
-  await expect(action(page)).toHaveText('查看賽事資訊');
+  await expect(action(page)).toHaveText('查看賽事');
   await page.evaluate(() => {
     const rows = structuredClone(lobbyFixture.rows);
     rows[0].registrationCloseAt = Date.now() - 1;
@@ -388,7 +388,7 @@ test('capacity and cutoff updates immediately withdraw signup wording', async ({
   });
   await settle(page);
   await expect(card(page).locator('.lobby-card-actions')).toContainText('報名截止');
-  await expect(action(page)).toHaveText('查看賽事資訊');
+  await expect(action(page)).toHaveText('查看賽事');
 });
 
 test('old query and stopped subscription cannot repaint a later lobby visit', async ({ page }) => {
@@ -601,7 +601,7 @@ test('local cutoff withdraws signup wording while the fresh query remains pendin
   await settle(page);
   await expect.poll(() => page.evaluate(() => lobbyFixture.publicQueries.length)).toBeGreaterThan(0);
   await expect(card(page).locator('.lobby-card-actions')).toContainText('報名截止');
-  await expect(action(page)).toHaveText('查看賽事資訊');
+  await expect(action(page)).toHaveText('查看賽事');
   expect(await page.evaluate(() => lobbyFixture.readState().cache === null)).toBe(false);
 });
 
@@ -914,4 +914,28 @@ test('R1 terminal lobby stream keeps fallback until a new server snapshot', asyn
     active: 1, total: initial.total + 1, queries: initial.queries + 1, timer: false, count: 12,
   });
   expect(await page.evaluate(() => lobbyFixture.writes)).toEqual([]);
+});
+
+test('V12.1 compact card keeps two aligned actions and local countdown without new queries', async ({page})=>{
+ await page.clock.install();
+ await openLobby(page);
+ await page.evaluate(()=>{
+   const rows=structuredClone(lobbyFixture.rows);
+   rows[0].registrationOpenAt=Date.now()+3300000;
+   rows[0].registrationStatus='scheduled';
+   lobbyFixture.publish(rows);
+ });
+ await settle(page);
+ const target=card(page);
+ await expect(target.locator('.lobby-v121-timing')).toContainText('賽事動態');
+ await expect(action(page)).toHaveText('前往報名');
+ const before=await page.evaluate(()=>lobbyFixture.publicQueries.length);
+ await page.clock.fastForward(5000);
+ await settle(page);
+ expect(await page.evaluate(()=>lobbyFixture.publicQueries.length)).toBe(before);
+ const detail=await target.locator('.lobby-expand-label').boundingBox();
+ const next=await action(page).boundingBox();
+ expect(Math.abs(detail.y-next.y)).toBeLessThan(2);
+ expect(Math.abs(detail.height-next.height)).toBeLessThan(2);
+ expect(Math.abs(detail.width-next.width)).toBeLessThan(2);
 });
