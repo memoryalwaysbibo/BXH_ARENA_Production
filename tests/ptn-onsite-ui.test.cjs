@@ -22,7 +22,7 @@ function setup(){
   onsiteGuests:[{id:'guest-1',name:'<訪客>',checkedIn:true}],onsiteCount:1,occupiedCount:3};
  c.ticketRoom=room;
  const submit=names=>listeners.submit({target:{closest:()=>({dataset:{commerceForm:'ticket-guest-add'},values:{names}})},preventDefault(){}});
- return {ui,c,room,calls,submit,storage,setFailed:v=>failed=v,setMalformed:v=>malformed=v,setConfirm:v=>confirmValue=v,setPartner:v=>partner=v,setUid:v=>{uid=v;epoch++}};
+ return {ui,c,room,calls,submit,storage,listeners,setFailed:v=>failed=v,setMalformed:v=>malformed=v,setConfirm:v=>confirmValue=v,setPartner:v=>partner=v,setUid:v=>{uid=v;epoch++}};
 }
 test('mixed roster displays both online and onsite with escaped local names and total occupancy',()=>{
  const t=setup(),html=t.ui.ticketManagedTab('people');
@@ -66,4 +66,27 @@ test('unconfirmed write keeps original operation for retry and does not duplicat
 test('account switch discards local guest draft and pending state of previous account',async()=>{
  const t=setup();t.setFailed(true);await t.submit('新一');assert.ok(t.c.pending);t.setUid('new-user');
  assert.equal(t.ui.context().pending,null);assert.equal(t.ui.context().guestDraft,undefined);
+});
+
+test('full onsite roster offers expansion in the same tools panel with zero stock, but never allows add',async()=>{
+ const t=setup();t.room.participants=Array.from({length:31},(_,i)=>({name:'p'+i,registrationId:'r'+i}));t.room.confirmedCount=31;t.room.occupiedCount=32;
+ Object.assign(t.room,{canAssignDelegate:true,expansionEnabled:true,expansionMaxCapacity:192});
+ t.c.expansionBalance=0;await t.ui.handle('commerce-ticket-people-section',{dataset:{id:'tools'}});
+ const html=t.ui.ticketManagedTab('people');
+ assert.match(html,/正取名額已滿（32 \/ 32 人）/);
+ assert.match(html,/<button class="btn btn-primary" disabled>新增現場選手/);
+ assert.match(html,/我的擴充券：0 張/);assert.match(html,/前往商城購買擴充券/);
+ assert.match(html,/<button class="btn btn-primary" disabled>使用擴充券/);
+ await t.submit('第33人');assert.equal(t.calls.length,0);
+ t.listeners.click({target:{closest:s=>s==='[data-ptn-expansion-shop]'?{disabled:false}:null}});
+ assert.equal(t.c.category,'room_expansion');assert.equal(t.c.productId,'');
+ t.c.expansionBalance=2;assert.match(t.ui.ticketManagedTab('people'),/<button class="btn btn-primary" >使用擴充券/);
+});
+test('full roster does not suggest buying expansion when capability is closed or max capacity reached',async()=>{
+ const t=setup();await t.ui.handle('commerce-ticket-people-section',{dataset:{id:'tools'}});
+ t.room.participants=Array.from({length:31},(_,i)=>({name:'p'+i}));t.room.confirmedCount=31;t.room.occupiedCount=32;
+ let html=t.ui.ticketManagedTab('people');assert.match(html,/目前未開放擴充/);assert.doesNotMatch(html,/前往商城購買擴充券/);
+ Object.assign(t.room,{capacity:192,confirmedCount:191,occupiedCount:192,expansionEnabled:true,expansionMaxCapacity:192,canAssignDelegate:true});
+ t.room.participants=Array.from({length:191},(_,i)=>({name:'p'+i}));
+ html=t.ui.ticketManagedTab('people');assert.match(html,/已達可擴充上限/);assert.doesNotMatch(html,/前往商城購買擴充券/);
 });
