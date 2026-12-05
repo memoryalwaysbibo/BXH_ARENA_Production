@@ -4418,7 +4418,7 @@ button.btn-primary,
 [data-lobby-root] .lobby-v12-meta .badge,[data-lobby-root] .lobby-v12-meta .room-status,[data-lobby-root] .lobby-v12-meta .lobby-authority{padding:2px 3px!important}
 [data-lobby-root] .lobby-v12-meta .lobby-host,[data-lobby-root] .lobby-v12-copy{color:var(--metal-dim);padding:0!important}
 [data-lobby-root] .lobby-v12-copy{border:0;background:transparent;cursor:pointer;user-select:text}
-[data-lobby-root] .lobby-v12-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;text-align:center;border-block:1px solid var(--border,rgba(255,255,255,.12));padding:6px 0;margin:6px 0 8px}
+[data-lobby-root] .lobby-v12-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;text-align:center;border-block:1px solid var(--border,rgba(255,255,255,.12));padding:2px 0;margin:3px 0}
 [data-lobby-root] .lobby-v12-stats>*{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:inherit;color:var(--white,#f3f5f8);border:0;border-radius:0;background:transparent;box-shadow:none;padding:3px 2px;min-height:44px}
 [data-lobby-root] .lobby-v12-stats>*+*{border-inline-start:1px solid var(--border,rgba(255,255,255,.12))}
 [data-lobby-root] .lobby-v12-stats span{font-size:10px;color:var(--metal-dim);white-space:nowrap}
@@ -4481,3 +4481,24 @@ button.btn-primary,
 .tournament-v12-detail .tournament-v12-primary-row>.btn:only-child{grid-column:1/-1}
 .tournament-v12-detail .tournament-v12-action [data-action="v3-join"]{height:52px;min-height:52px;width:100%}
 .tournament-v12-detail .venue-detail-value,.tournament-v12-detail .tournament-v12-profile .value{white-space:normal!important;overflow-wrap:anywhere!important;word-break:break-word!important}
+
+/* V12.1: compact lobby only; no change to detail-page or entrance controls. */
+[data-lobby-root] .lobby-v12-card>summary{padding:8px 10px!important}
+[data-lobby-root] .lobby-v12-stats>*{gap:1px;padding:1px 2px;min-height:36px}
+[data-lobby-root] .lobby-v121-timing{border-top:0;margin-top:0;padding-top:0}
+[data-lobby-root] .lobby-v121-dynamic{font-size:clamp(10px,3.4vw,15px);white-space:normal;overflow-wrap:anywhere}
+[data-lobby-root] .lobby-v121-dynamic[data-urgency="soon"]{color:var(--lobby-warning,#ffb454)}
+[data-lobby-root] .lobby-v121-dynamic[data-urgency="urgent"],[data-lobby-root] .lobby-v121-dynamic[data-urgency="danger"]{color:var(--lobby-danger,#ff7070)}
+[data-lobby-root] .lobby-v121-dynamic[data-urgency="success"]{color:var(--lobby-success,#81c995)}
+[data-lobby-root] .lobby-v121-dynamic[data-urgency="active"]{color:var(--gold,#d3b064)}
+[data-lobby-root] .lobby-v121-dynamic[data-urgency="muted"]{color:var(--metal-dim,#b4b8ba)}
+[data-lobby-root] .lobby-v12-actions{align-items:stretch;gap:3px 6px}
+[data-lobby-root] .lobby-v12-actions .lobby-card-actions{display:contents!important}
+[data-lobby-root] .lobby-v12-actions>.lobby-expand-label{grid-column:1;grid-row:2}
+[data-lobby-root] .lobby-v12-actions .lobby-card-actions>[data-action]:not([data-action="cancel-my-registration"]){grid-column:2;grid-row:2}
+[data-lobby-root] .lobby-v12-actions:not(:has(.fe-status-chip,[data-action="cancel-my-registration"]))>.lobby-expand-label,
+[data-lobby-root] .lobby-v12-actions:not(:has(.fe-status-chip,[data-action="cancel-my-registration"])) .lobby-card-actions>[data-action]{grid-row:1}
+[data-lobby-root] .lobby-v12-actions .fe-status-chip{grid-column:1;grid-row:1;justify-self:start;align-self:center;border:0!important;background:none!important;box-shadow:none!important;padding:0!important;margin:0!important;font-size:12px!important;line-height:1.4;color:var(--gold,#d3b064)!important;white-space:normal}
+[data-lobby-root] .lobby-v12-actions .fe-status-chip.status-closed{grid-column:2;justify-self:end}
+[data-lobby-root] .lobby-v12-actions .lobby-card-actions>[data-action="cancel-my-registration"]{grid-column:2;grid-row:1;justify-self:end;align-self:center;width:auto!important;min-height:24px;height:auto;padding:2px 0!important;background:none!important;border:0!important;box-shadow:none!important;color:var(--lobby-danger,#ff7070)!important}
+[data-lobby-root] .lobby-v12-actions>.lobby-expand-label,[data-lobby-root] .lobby-v12-actions .lobby-card-actions>[data-action]:not([data-action="cancel-my-registration"]){display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;min-width:0;min-height:44px;height:100%;box-sizing:border-box;background:transparent!important;border:1px solid var(--border,rgba(255,255,255,.22))!important;box-shadow:none!important;color:var(--white,#f3f5f8)!important;text-align:center}
