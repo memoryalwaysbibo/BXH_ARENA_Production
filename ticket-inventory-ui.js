@@ -106,12 +106,64 @@
       (c.reading?'<p role="status">正在讀取收據……</p>':'')+'</section>';
   }
 
+  const canReview = () => typeof activeTab !== 'undefined' && activeTab === 'account-items' &&
+    typeof isSuperAdmin === 'function' && isSuperAdmin();
+
+  function disputePanel(c) {
+    if (!canReview()) { delete c.review; return ''; }
+    if (!c.review) return '<button type="button" class="btn btn-ghost" data-charge-review="open">PTN 扣券爭議查閱</button>';
+    const v=c.review, r=v.receipt;
+    const fields=r ? [
+      ['PTN 房號',r.room],['開賽時間',activityDate.format(r.at)],['收據編號',r.id],['票券編號',r.ticketId],
+      ['持券帳號',r.ownerUid],['開賽操作者',r.actorUid],['開房券','核銷 '+r.activationUsed+' 張'],
+      ['基本名額',r.baseCapacity+' 人'],['開賽人數',r.eligibleCount+' 人'],['實扣擴充券',r.charged+' 張'],
+      ['釋放未用預留',r.released+' 張'],['擴充券結餘',r.balance===null?'收據未載':r.balance+' 張']
+    ] : [];
+    return '<section class="panel"><div class="panel-title"><h3>PTN 扣券爭議查閱</h3><button type="button" class="btn btn-ghost" data-charge-review="close">關閉查閱</button></div>'+
+      '<form data-charge-review-form><label>PTN 房號<input name="room" required maxlength="10" placeholder="PTN-ABC123" value="'+esc(v.room||'')+'"></label>'+
+      '<button class="btn btn-primary" '+(v.loading?'disabled':'')+'>查閱開賽收據</button></form><p class="hint">每次查閱都會記錄帳號、時間與房號。</p>'+
+      (v.loading?'<p role="status">正在查閱……</p>':'')+(v.error?'<p role="alert">'+esc(v.error)+'</p>':'')+
+      (v.empty?'<p>此房號查無可核對的開賽收據。</p>':'')+
+      (r?'<dl>'+fields.map(([k,val])=>'<dt>'+k+'</dt><dd>'+esc(String(val))+'</dd>').join('')+'</dl>':'')+
+      (v.cursor?'<button type="button" class="btn btn-ghost" data-charge-review="older">查閱上一筆收據</button>':'')+'</section>';
+  }
+
+  async function reviewCharge(c,room,cursor=null) {
+    const v=c.review;
+    if (!canReview() || !v || v.loading) return;
+    Object.assign(v,{room,loading:true,receipt:null,empty:false,error:'',cursor:null});
+    try {
+      if (!/^PTN-[A-Z0-9]{6}$/.test(room)) throw Error('invalid-room');
+      render();
+      const result=await window.engagementService.commerce({action:'admin-ptn-charge-review',room,cursor});
+      if (context()!==c || c.review!==v || !canReview()) return;
+      const r=result?.receipt;
+      if (!result?.ok || (r!==null && (!r || r.room!==room || !number(r.at) || r.at>8640000000000000 ||
+          ![r.id,r.ticketId,r.ownerUid,r.actorUid].every(k=>typeof k==='string') ||
+          ![r.baseCapacity,r.activationUsed,r.eligibleCount,r.charged,r.released].every(number) ||
+          !(r.balance===null || number(r.balance))))) throw Error('invalid-response');
+      Object.assign(v,{receipt:r,cursor:result.nextCursor,empty:r===null});
+    } catch(e) {
+      v.error=e.message==='invalid-room'?'請輸入 PTN- 加六碼英數字。':'查閱未完成，請重新查詢。';
+    } finally {
+      v.loading=false;
+      if(context()===c && c.review===v && canReview()) render();
+    }
+  }
+
+  document.addEventListener('submit',event=>{
+    if (!event.target.matches?.('[data-charge-review-form]')) return;
+    event.preventDefault();
+    void reviewCharge(context(),String(new FormData(event.target).get('room')||'').trim().toUpperCase());
+  });
+
   function page() {
     const c = context();
     if (!c.uid) return '';
     if (!c.stock && !c.loading && !c.failed) void refresh();
-    if (c.failed) return '<p role="status">票券庫存暫時無法讀取。<button class="btn btn-ghost btn-sm" data-wallet-retry>重試</button></p>' + historyPanel(c);
-    if (!c.stock) return '<p role="status">正在讀取票券……</p>';
+    const dispute=disputePanel(c);
+    if (c.failed) return '<p role="status">票券庫存暫時無法讀取。<button class="btn btn-ghost btn-sm" data-wallet-retry>重試</button></p>' + historyPanel(c) + dispute;
+    if (!c.stock) return '<p role="status">正在讀取票券……</p>'+dispute;
     const cards = [];
     for (const [key, product] of products) {
       const count = c.stock.get(key);
@@ -121,12 +173,19 @@
         product.image + '" alt="' + product.name + '" loading="lazy"><b>' + count + ' 張</b></button>');
     }
     return '<div class="account-tickets">' + cards.join('') + '</div>' +
-      historyPanel(c);
+      historyPanel(c)+dispute;
   }
 
   document.addEventListener('click', event => {
-    const target = event.target.closest?.('[data-wallet-product],[data-wallet-retry],[data-wallet-read],[data-wallet-history]');
+    const target = event.target.closest?.('[data-wallet-product],[data-wallet-retry],[data-wallet-read],[data-wallet-history],[data-charge-review]');
     if (!target) return;
+    if(target.hasAttribute('data-charge-review')){
+      if(!canReview())return;
+      const c=context(),action=target.dataset.chargeReview;
+      if(action==='older' && c.review?.cursor){void reviewCharge(c,c.review.room,c.review.cursor);return;}
+      if(action==='open')c.review={};else if(action==='close')delete c.review;
+      render();return;
+    }
     if (target.hasAttribute('data-wallet-retry')) { void refresh(); return; }
     const c = context();
     if (target.hasAttribute('data-wallet-read')) { void readHistory(c.history !== null && !!c.cursor); return; }

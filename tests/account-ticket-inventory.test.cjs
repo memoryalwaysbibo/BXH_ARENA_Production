@@ -7,16 +7,17 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../ticket-inventory-ui.js'), 'utf8');
 
 function setup(commerce) {
-  const state = {uid:'owner',epoch:0};
+  const state = {uid:'owner',epoch:0,superAdmin:false,tab:'account-items'};
   const window = {engagementService:{commerce}};
-  let click;
+  let click,submit;
   vm.runInNewContext(source, {
-    window, currentAuthUid:()=>state.uid, get engagementSessionEpoch(){return state.epoch;},
-    document:{addEventListener(event,fn){if(event==='click')click=fn;}}, render(){},
+    window, get activeTab(){return state.tab;}, isSuperAdmin:()=>state.superAdmin,
+    FormData: class {constructor(form){this.form=form;}get(){return this.form.room;}}, currentAuthUid:()=>state.uid, get engagementSessionEpoch(){return state.epoch;},
+    document:{addEventListener(event,fn){if(event==='click')click=fn;if(event==='submit')submit=fn;}}, render(){},
     esc: str=>str.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   });
-  return {state,wallet:window.BXHAccountTickets,click(attr){
-    click({target:{closest(){return {hasAttribute:name=>name===attr,dataset:{}};}}});
+  return {state,wallet:window.BXHAccountTickets,submitRoom(room){submit({target:{matches:()=>true,room},preventDefault(){}});},click(attr,data={}){
+    click({target:{closest(){return {hasAttribute:name=>name===attr,dataset:data};}}});
   }};
 }
 
@@ -70,4 +71,34 @@ test('spent-out account can view real receipt rows, page them and preserve a mis
   click('data-wallet-read');await new Promise(setImmediate);
   assert.equal(calls.length,2);assert.equal((wallet.page().match(/<td data-label="房號">/g)||[]).length,1);
   assert.doesNotMatch(wallet.page(),/載入更多收據/);
+});
+
+test('only super admin in the management wallet may explicitly look up a room charge',async()=>{
+  const reports=[];
+  const t=setup(async input=>{
+    if(input.action==='my-tickets')return {ok:true,tickets:[]};
+    if(input.action==='my-expansion-balance')return {ok:true,quantity:0};
+    reports.push(input);
+    return {ok:true,nextCursor:null,receipt:{id:'receipt-A',room:input.room,at:1700000000000,ticketId:'ticket-A',
+      ownerUid:'owner',actorUid:'<actor>',baseCapacity:32,eligibleCount:33,activationUsed:1,charged:1,released:1,balance:null}};
+  });
+  await t.wallet.refresh();assert.doesNotMatch(t.wallet.page(),/扣券爭議查閱/);
+  t.state.superAdmin=true;t.state.tab='profile';assert.doesNotMatch(t.wallet.page(),/扣券爭議查閱/);
+  t.state.tab='account-items';assert.match(t.wallet.page(),/扣券爭議查閱/);
+  t.click('data-charge-review',{chargeReview:'open'});
+  t.submitRoom('BXH-ABC123');await new Promise(setImmediate);assert.equal(reports.length,0);
+  t.submitRoom(' ptn-abc123 ');await new Promise(setImmediate);
+  assert.equal(reports.length,1);assert.equal(reports[0].room,'PTN-ABC123');
+  assert.match(t.wallet.page(),/實扣擴充券/);assert.match(t.wallet.page(),/收據未載/);assert.match(t.wallet.page(),/&lt;actor&gt;/);
+  t.click('data-charge-review',{chargeReview:'close'});assert.doesNotMatch(t.wallet.page(),/receipt-A/);
+});
+
+test('closing a dispute before the response discards the receipt',async()=>{
+  let finish;
+  const t=setup(input=>input.action==='admin-ptn-charge-review'?new Promise(resolve=>{finish=resolve;}):
+    input.action==='my-tickets'?{ok:true,tickets:[]}:{ok:true,quantity:0});
+  t.state.superAdmin=true;await t.wallet.refresh();
+  t.click('data-charge-review',{chargeReview:'open'});t.submitRoom('PTN-ABC123');
+  t.click('data-charge-review',{chargeReview:'close'});finish({ok:true,receipt:null,nextCursor:null});await new Promise(setImmediate);
+  assert.doesNotMatch(t.wallet.page(),/查無可核對|每次查閱/);
 });
