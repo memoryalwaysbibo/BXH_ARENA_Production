@@ -5,6 +5,7 @@ on:
       - 'modules/main-app/homepage-r2.js'
       - 'modules/main-app/core.js'
       - 'tests/homepage-r2-browser-measurement.test.cjs'
+      - 'tests/homepage-r2-browser-measurement-filter-race.test.cjs'
       - '.github/workflows/homepage-r2-browser-measurement-candidate.yml'
 permissions:
   contents: read
@@ -18,4 +19,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --check modules/main-app/core.js && node --test tests/homepage-r2-browser-measurement.test.cjs
+      - run: node --check modules/main-app/core.js && node --test tests/homepage-r2-browser-measurement.test.cjs tests/homepage-r2-browser-measurement-filter-race.test.cjs

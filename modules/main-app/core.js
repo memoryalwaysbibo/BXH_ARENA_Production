@@ -24650,6 +24650,8 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     };
     findEventsFiltersOpen = false;
     if(homepageR2Controller)useR1HomepageForContext("filter");
+    // A user filter can end an attempt before the controller exists; a late connect result must not count as an automatic fallback.
+    else if(!homepageR2Eligible())window.BXHHomepageR2?.measurement?.finish("filter");
     renderPreservingScroll();
     return;
   }
@@ -24658,6 +24660,8 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       keyword: document.getElementById("fe-quick-search")?.value.trim() || ""
     });
     if(homepageR2Controller)useR1HomepageForContext("filter");
+    // A user filter can end an attempt before the controller exists; a late connect result must not count as an automatic fallback.
+    else if(!homepageR2Eligible())window.BXHHomepageR2?.measurement?.finish("filter");
     renderPreservingScroll();
     return;
   }
