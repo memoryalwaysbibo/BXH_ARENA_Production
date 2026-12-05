@@ -102,3 +102,48 @@ test('closing a dispute before the response discards the receipt',async()=>{
   t.click('data-charge-review',{chargeReview:'close'});finish({ok:true,receipt:null,nextCursor:null});await new Promise(setImmediate);
   assert.doesNotMatch(t.wallet.page(),/查無可核對|每次查閱/);
 });
+
+test('a fresh dispute lookup waits for provider verification before invoking commerceService',async()=>{
+  const runtime=fs.readFileSync(path.join(__dirname,'../modules/cloud/cloud-runtime.js'),'utf8');
+  const start=runtime.indexOf('  async function callEngagementFunction(');
+  assert.ok(start>=0);
+  const end=runtime.indexOf('\n  }',start);
+  assert.ok(end>start);
+  const calls=[];
+  let verify;
+  const ctx=vm.createContext({
+    firebaseUser:{uid:'super'},engagementSessionEpoch:1,authReady:true,authHandle:{currentUser:{uid:'super'}},
+    functionsHandle:{},ENGAGEMENT_CALL_TIMEOUT_MS:60000,tryInitFirebase:async()=>true,withTimeout:p=>p,
+    ensureHunterClashAppCheck:()=>verify(),
+    fnx:{httpsCallable:(_service,name)=>async payload=>{calls.push([name,payload.action]);return {data:{ok:true}};}}
+  });
+  vm.runInContext(runtime.slice(start,end+4),ctx);
+  const review=()=>ctx.callEngagementFunction('commerceService',{action:'admin-ptn-charge-review',room:'PTN-ABC123'});
+  let finish;
+  verify=()=>new Promise(resolve=>{finish=resolve;});
+  const pending=review();await new Promise(setImmediate);
+  assert.deepEqual(calls,[]);finish();await pending;
+  assert.deepEqual(calls,[['commerceService','admin-ptn-charge-review']]);
+  verify=async()=>{throw Error('fixture-provider-unavailable');};
+  await assert.rejects(review(),e=>e.details?.reason==='app-check-unavailable');
+  assert.equal(calls.length,1);
+  verify=async()=>{ctx.engagementSessionEpoch++;ctx.firebaseUser={uid:'other'};};
+  await assert.rejects(review(),/stale-session/);assert.equal(calls.length,1);
+  verify=()=>{throw Error('unexpected verification');};
+  await ctx.callEngagementFunction('commerceService',{action:'my-ticket-activity'});
+  assert.deepEqual(calls.at(-1),['commerceService','my-ticket-activity']);
+});
+
+test('dispute panel shows a verification-specific message and clears a failed result',async()=>{
+  const t=setup(input=>{
+    if(input.action==='admin-ptn-charge-review'){
+      const e=Error('verification failed');e.details={reason:'app-check-unavailable'};throw e;
+    }
+    return input.action==='my-tickets'?{ok:true,tickets:[]}:{ok:true,quantity:0};
+  });
+  t.state.superAdmin=true;await t.wallet.refresh();
+  t.click('data-charge-review',{chargeReview:'open'});t.submitRoom('PTN-ABC123');
+  await new Promise(setImmediate);
+  assert.match(t.wallet.page(),/網站驗證未完成，請重新查閱/);
+  assert.doesNotMatch(t.wallet.page(),/查無可核對|持券帳號/);
+});

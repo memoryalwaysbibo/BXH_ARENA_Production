@@ -144,7 +144,10 @@
           !(r.balance===null || number(r.balance))))) throw Error('invalid-response');
       Object.assign(v,{receipt:r,cursor:result.nextCursor,empty:r===null});
     } catch(e) {
-      v.error=e.message==='invalid-room'?'請輸入 PTN- 加六碼英數字。':'查閱未完成，請重新查詢。';
+      if (e.message==='invalid-room') v.error='請輸入 PTN- 加六碼英數字。';
+      else if (e.details?.reason==='app-check-unavailable' || e.message?.includes('app-check-required'))
+        v.error='網站驗證未完成，請重新查閱。';
+      else v.error='查閱未完成，請重新查詢。';
     } finally {
       v.loading=false;
       if(context()===c && c.review===v && canReview()) render();
