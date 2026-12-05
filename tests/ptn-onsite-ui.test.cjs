@@ -2,12 +2,13 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,fs.existsSync(path.join(__dirname,'commerce-ui.js'))?'commerce-ui.js':'../commerce-ui.js'),'utf8');
 function setup(){
- const calls=[],listeners={},storage=new Map(),modals=[],confirms=[];let uid='host',epoch=1,partner=true,confirmValue=true,failed=false,malformed=false;
+ const calls=[],listeners={},storage=new Map(),modals=[],confirms=[];let uid='host',epoch=1,partner=true,confirmValue=true,failed=false,malformed=false,reply=null;
  const code='PTN-GUEST1',roomId='fixture-room';
  const sandbox={window:{engagementService:{ticketRoomOperation:async p=>{
   calls.push(JSON.parse(JSON.stringify(p)));
+  if(reply)return reply(p);
   if(failed)throw Error('network-request-failed');
-  if(p.action==='ticket-room-start')return {ok:true,code:p.code,roomId:p.roomId};
+  if(p.action==='ticket-room-start')return {ok:true,code:p.code,roomId:p.roomId,...(p.expectedExpansionCharge===undefined?{}:{expansion:{charged:p.expectedExpansionCharge,released:room.startConfirmationV1.expansionRelease,capacity:room.startConfirmationV1.baseCapacity+p.expectedExpansionCharge}})};
   return malformed?{ok:true}:{ok:true,code:p.code,roomId:p.roomId,rosterRevision:p.rosterRevision+1,changed:p.action==='ticket-room-guest-remove'?[p.guestId]:p.names.map((_,i)=>'g'+i)};
  }}},currentAuthUid:()=>uid,get engagementSessionEpoch(){return epoch;},isSuperAdmin:()=>false,isPartnerOrganizerMode:()=>partner,activeTab:'people',
  render(){},setTimeout(){},URL,Date,crypto:{randomUUID:()=> 'operation-test-123'},confirm:message=>{confirms.push(message);return confirmValue;},openModal:config=>modals.push(config),
@@ -23,7 +24,7 @@ function setup(){
   onsiteGuests:[{id:'guest-1',name:'<訪客>',checkedIn:true}],onsiteCount:1,occupiedCount:3};
  c.ticketRoom=room;
  const submit=names=>listeners.submit({target:{closest:()=>({dataset:{commerceForm:'ticket-guest-add'},values:{names}})},preventDefault(){}});
- return {ui,c,room,calls,submit,storage,modals,confirms,sandbox,setFailed:v=>failed=v,setMalformed:v=>malformed=v,setConfirm:v=>confirmValue=v,setPartner:v=>partner=v,setUid:v=>{uid=v;epoch++}};
+ return {ui,c,room,calls,submit,storage,modals,confirms,sandbox,setReply:v=>reply=v,setFailed:v=>failed=v,setMalformed:v=>malformed=v,setConfirm:v=>confirmValue=v,setPartner:v=>partner=v,setUid:v=>{uid=v;epoch++}};
 }
 test('mixed roster displays both online and onsite with escaped local names and total occupancy',()=>{
  const t=setup(),html=t.ui.ticketManagedTab('people');
@@ -101,4 +102,31 @@ test('stale confirmation cannot start after roster, draw, room, tab or account c
  for(const change of [t=>t.room.rosterRevision++,t=>t.room.drawId='draw-2',t=>t.room.roomId='new-room',t=>t.sandbox.activeTab='settings',t=>t.setUid('other'),t=>t.setPartner(false),t=>t.room.startConfirmationV1.expansionRelease=1]){
   const t=startFixture();await t.ui.handle('commerce-ticket-start',{});change(t);await t.modals[0].onConfirm();assert.equal(t.calls.length,0);
  }
+});
+
+function fullFixture({available=2,maxCapacity=192,canAutoReserve=true}={}){
+ const t=setup();t.room.participants=Array.from({length:31},(_,i)=>({name:'p'+i,registrationId:'r'+i}));t.room.confirmedCount=31;t.room.occupiedCount=32;
+ t.room.expansionReservationControl={version:1,canAutoReserve,available:canAutoReserve?available:null,reserved:0,baseCapacity:32,maxCapacity};
+ return t;
+}
+test('full room with inventory sends ordinary guest add automatically; no purchase or confirmation',async()=>{
+ const t=fullFixture();await t.ui.handle('commerce-ticket-people-section',{dataset:{id:'tools'}});
+ assert.match(t.ui.ticketManagedTab('people'),/可用 2 張/);assert.doesNotMatch(t.ui.ticketManagedTab('people'),/前往商城購買擴充券/);
+ t.setReply(p=>({ok:true,code:p.code,roomId:p.roomId,rosterRevision:p.rosterRevision+1,changed:['g2','g3'],expansion:{newlyReserved:2,reserved:2,capacity:34}}));
+ await t.submit('第33人\n第34人');assert.equal(t.calls.length,1);assert.equal(t.calls[0].action,'ticket-room-guest-add');assert.equal(t.modals.length,0);assert.equal(t.confirms.length,0);assert.match(t.c.success,/自動預留 2 張/);
+});
+test('zero or insufficient stock prompts purchase, no mutation, preserves input and routes category only on confirmation',async()=>{
+ for(const available of [0,1]){const t=fullFixture({available});await t.ui.handle('commerce-ticket-people-section',{dataset:{id:'tools'}});
+  await t.submit('第33人\n第34人');assert.equal(t.calls.length,0);assert.equal(t.modals.length,1);assert.match(t.modals[0].message,available===0?/擴充券 0 張/:/目前可用 1 張/);assert.equal(t.c.guestDraft.names,'第33人\n第34人');
+  assert.match(t.ui.ticketManagedTab('people'),/前往商城購買擴充券/);assert.notEqual(t.c.category,'room_expansion');
+  await t.modals[0].onConfirm();assert.equal(t.c.category,'room_expansion');assert.equal(t.calls.length,0);
+ }
+});
+test('capacity ceiling or delegate cannot trigger auto reserve or purchase',async()=>{
+ const t=fullFixture({maxCapacity:32,canAutoReserve:false});await t.submit('第33人');assert.equal(t.calls.length,0);assert.equal(t.modals.length,0);assert.match(t.c.error,/上限/);
+ const u=fullFixture({canAutoReserve:false});await u.submit('第33人');assert.equal(u.calls.length,0);assert.equal(u.modals.length,0);
+});
+test('authoritative stock race refreshes once and opens precise shortage modal',async()=>{
+ const t=fullFixture();t.setReply(p=>{if(p.action==='ticket-room-guest-add')throw Error('insufficient-expansion-tickets');if(p.action==='ticket-room-state')return {...t.room,expansionReservationControl:{...t.room.expansionReservationControl,available:0}};throw Error('unexpected')});
+ await t.submit('第33人');assert.deepEqual(t.calls.map(p=>p.action),['ticket-room-guest-add','ticket-room-state']);assert.equal(t.c.pending,null);assert.equal(t.modals.length,1);assert.match(t.modals[0].message,/擴充券 0 張/);
 });
