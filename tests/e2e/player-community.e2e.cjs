@@ -92,11 +92,16 @@ async function confirmSameContentLobbyWatch(page, request, run) {
     }, {cache,server1})).toBe(true);
     await write({ confirmedCount: integer(2) }, { 'updateMask.fieldPaths': 'confirmedCount' });
     await index('server', server1, 2);
-    const capacity = card.locator('.lobby-detail-grid').getByText('名額｜2 / 16', { exact: true });
+    const capacity = card.locator('.lobby-v12-stats [data-value="confirmed"] strong');
     const sectionToggle = page.locator('[data-lobby-section="registration"] > .lobby-collapse-toggle');
     if (await sectionToggle.getAttribute('aria-expanded') === 'false') await sectionToggle.click();
-    if (!await card.evaluate(el => el.open)) await card.locator(':scope > summary').click();
+    // The authoritative Watch count must reach the always-visible compact card.
+    await expect(capacity).toHaveText('2/16');
     await expect(capacity).toBeVisible();
+    // V12 adds independent actions inside summary; use the explicit details target.
+    if (!await card.evaluate(el => el.open)) await card.locator('.lobby-expand-label').click();
+    await expect(card.locator('.lobby-card-detail')).toBeVisible();
+    await expect(card.locator('.lobby-detail-grid').getByText('名額｜2 / 16', { exact: true })).toBeVisible();
   } finally {
     await page.evaluate(async () => {
       const v = window.__r1WatchWebE2E;
