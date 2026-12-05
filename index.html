@@ -210,9 +210,11 @@
 .account-tickets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
 .account-ticket{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:12px}
 .account-ticket img{min-width:0;width:76%;max-height:150px;object-fit:contain}
+.account-ticket-history{width:100%;border-collapse:collapse}.account-ticket-history th,.account-ticket-history td{padding:.5em;text-align:start;overflow-wrap:anywhere}.account-ticket-history tr{border-bottom:1px solid currentColor}
+@media(max-width:760px){.account-ticket-history thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.account-ticket-history tr{display:block;padding:.5em}.account-ticket-history td{display:grid;grid-template-columns:6em 1fr;padding:.15em}.account-ticket-history td:before{content:attr(data-label);opacity:.8}}
 .account-ticket b{white-space:nowrap}.account-ticket[aria-pressed="true"]{outline:2px solid currentColor}
 </style>
-<script src="ticket-inventory-ui.js?v=20261206.1"></script>
+<script src="ticket-inventory-ui.js?v=20261206.2"></script>
 <script src="inventory-ui.js?v=13.31.7"></script>
 <script src="inventory-catalog-ui.js?v=3"></script>
 <script src="court-call-ui.js?v=14.2.34-next-fallback"></script>
