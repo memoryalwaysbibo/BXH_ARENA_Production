@@ -4448,7 +4448,7 @@ button.btn-primary,
 @media(max-width:350px){[data-lobby-root] .lobby-v12-stats strong{font-size:13px}[data-lobby-root] .lobby-v12-stats span{font-size:9px}}
 /* Details share the existing theme styles; enforce compact sizing, never native
    date input intrinsic widths or absolute-positioned controls. */
-.tournament-v12-detail{min-width:0}
+.tournament-v12-detail{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
 .tournament-v12-detail .tournament-v12-back{min-height:44px;margin-bottom:8px}
 .tournament-v12-detail .tournament-v12-title{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .tournament-v12-detail .tournament-v12-title .panel-title{font-size:22px!important;line-height:1.3;overflow-wrap:anywhere;margin:0}
