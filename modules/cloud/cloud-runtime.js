@@ -1468,6 +1468,12 @@
       await ensureHunterClashAppCheck();
       return (await fnx.httpsCallable(functionsHandle,"readArenaHomeR2",{timeout:15000})(request)).data;
     },
+    // Candidate transport stays disabled by its explicit R2 flag; no data writes.
+    async submitHomepageR2BrowserMeasurement(event){
+      if(window.BXHHomepageR2?.transportEnabled!==true||!cloudEnabled||!functionsHandle||!fnx)return;
+      await ensureHunterClashAppCheck();
+      return (await fnx.httpsCallable(functionsHandle,"recordArenaHomeR2BrowserMeasurement",{timeout:5000})(event)).data;
+    },
     watchArenaHomeR2Version(next,fail){
       if(!cloudEnabled||!fx?.onSnapshot)throw Error("homepage-r2-unavailable");
       return fx.onSnapshot(fx.doc(dbHandle,"arenaHomeR2","version"),{includeMetadataChanges:true},snap=>{
