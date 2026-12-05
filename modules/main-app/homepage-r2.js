@@ -2,26 +2,39 @@
 (function(root){
 'use strict';
 const ENABLED=true;
+// Candidate only: independently authorized release required before enabling transport.
+const TRANSPORT_ENABLED=false;
 const validVersion=v=>Number.isSafeInteger(v)&&v>=0;
 const validID=id=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id);
 const validCards=cards=>Array.isArray(cards)&&cards.length<=20&&cards.every(c=>c&&validID(c.id)&&typeof c.name==='string'&&c.visibility==='public')&&new Set(cards.map(c=>c.id)).size===cards.length;
 // Fixed, page-memory-only counters; no identifiers, persistence or transport.
-function createMeasurement(now=()=>root.performance.now()){
+function createSampledTransport({enabled=false,random=()=>Math.random(),send=()=>{}}={}){
+ let considered=false;
+ return Object.freeze({submit(event){
+  if(!enabled||considered)return;considered=true;
+  try{const draw=random();if(!Number.isFinite(draw)||draw<0||draw>=0.1)return;
+   // One sampled attempt per page document, no retry and no blocking UI.
+   Promise.resolve().then(()=>send(event)).catch(()=>{});
+  }catch{}
+ }});
+}
+function createMeasurement(now=()=>root.performance.now(),onCompleted=()=>{}){
  const bounds=[100,250,500,1000,2000,5000,10000,30000];
  const histogram=()=>({count:0,buckets:Array(bounds.length+1).fill(0)});
  const data={attempts:0,automaticBeforeDom:0,automaticAfterDom:0,confirmed:histogram(),domReady:histogram(),terminal:{watch:0,read:0,unavailable:0,connect:0,full_list:0,filter:0,leave:0}};
  let active=null;
  function clock(){try{return now();}catch{return NaN;}}
- function sample(target,start){const value=clock()-start;if(!Number.isFinite(value)||value<0)return;const i=bounds.findIndex(x=>value<x);target.buckets[i<0?bounds.length:i]++;target.count++;}
+ function sample(target,start){const value=clock()-start;if(!Number.isFinite(value)||value<0)return null;const i=bounds.findIndex(x=>value<x),bucket=i<0?bounds.length:i;target.buckets[bucket]++;target.count++;return bucket;}
  return Object.freeze({
-  start(){if(active)return;active={at:clock(),confirmed:false,rendered:false};data.attempts++;},
-  confirmed(){if(!active||active.confirmed)return;active.confirmed=true;sample(data.confirmed,active.at);},
-  rendered(){if(!active||!active.confirmed||active.rendered)return;active.rendered=true;sample(data.domReady,active.at);},
-  finish(reason){if(!active||!Object.hasOwn(data.terminal,reason))return;data.terminal[reason]++;if(["watch","read","unavailable","connect"].includes(reason))data[active.rendered?"automaticAfterDom":"automaticBeforeDom"]++;active=null;},
+  start(){if(active)return;active={at:clock(),confirmed:false,rendered:false,confirmedBucket:null,domBucket:null};data.attempts++;},
+  confirmed(){if(!active||active.confirmed)return;active.confirmed=true;active.confirmedBucket=sample(data.confirmed,active.at);},
+  rendered(){if(!active||!active.confirmed||active.rendered)return;active.rendered=true;active.domBucket=sample(data.domReady,active.at);if(active.confirmedBucket!==null&&active.domBucket!==null&&active.domBucket<active.confirmedBucket)active.domBucket=null;},
+  finish(reason){if(!active||!Object.hasOwn(data.terminal,reason))return;data.terminal[reason]++;if(["watch","read","unavailable","connect"].includes(reason))data[active.rendered?"automaticAfterDom":"automaticBeforeDom"]++;const event={schema:1,cohort:"r2-browser-v1",terminal:reason,confirmed:active.confirmed,domReady:active.rendered,confirmedBucket:active.confirmedBucket,domBucket:active.domBucket};active=null;try{onCompleted(Object.freeze(event));}catch{}},
   snapshot(){const t=data.terminal,automatic=t.watch+t.read+t.unavailable+t.connect,completed=Object.values(t).reduce((a,b)=>a+b,0);return {schema:1,attempts:data.attempts,active:active?1:0,completed,automaticFallbacks:automatic,automaticBeforeDom:data.automaticBeforeDom,automaticAfterDom:data.automaticAfterDom,automaticFallbackPercentOfCompleted:completed?Math.round(automatic/completed*10000)/100:null,terminal:{...t},boundsMs:[...bounds],confirmed:{count:data.confirmed.count,buckets:[...data.confirmed.buckets]},domReady:{count:data.domReady.count,buckets:[...data.domReady.buckets]}};}
  });
 }
-const measurement=createMeasurement();
+const transport=createSampledTransport({enabled:TRANSPORT_ENABLED,send:event=>root.cloudSync?.submitHomepageR2BrowserMeasurement?.(event)});
+const measurement=createMeasurement(undefined,event=>transport.submit(event));
 function create({watch,read,notify,fallback,retryMs=2000}){
  let active=false,epoch=0,seq=0,state=null,observed=null,unsubscribe=null,timer=null,confirmed=false,privacyPending=false,attempts=0;
  const cancel=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
@@ -70,6 +83,6 @@ function toLobbyItem(card){
  }
  return raw;
 }
-const api=Object.freeze({enabled:ENABLED,create,toLobbyItem,createMeasurement,measurement});
+const api=Object.freeze({enabled:ENABLED,create,toLobbyItem,createMeasurement,measurement,createSampledTransport,transportEnabled:TRANSPORT_ENABLED});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHHomepageR2=api;
 })(typeof window==='undefined'?globalThis:window);
