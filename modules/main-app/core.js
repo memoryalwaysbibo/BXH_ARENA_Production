@@ -15260,9 +15260,7 @@ function renderLandingScreen(){
         </button>
       </div>
       <div class="btn-row" style="justify-content:center;margin-top:18px;">
-        <a class="btn btn-ghost" href="./bey-catalog.html" data-catalog-entry="public">陀螺圖鑑 · 免登入</a>
         <button class="btn btn-primary" data-action="open-qr-scanner" data-source="landing">掃描賽事／報到 QR</button>
-        <button class="btn btn-ghost" data-action="raffle-public">會員抽獎</button>
         <button class="btn btn-ghost" data-action="force-refresh-version" title="強制重新載入最新版本">↻ 刷新版本</button>
       </div>
       <div class="auth-footnote landing-footnote">
@@ -21072,7 +21070,7 @@ function render(){
     ticketInvite:{enabled:()=>window.BXH_PTN_TICKET_SALE===true,hostRoom:()=>window.BXHCommerce?.ticketInviteHostRoom?.(),
       command:data=>window.BXHCommerce.ticketInviteCommand(data),open:openCommunityRefereeRoom}});
   reconcileLobbyContext();
-  if(appPhase!=="player-login"&&appPhase!=="player-apply")authFormRenderContext=null;
+  if(!["landing","player-home","admin-login","player-login","player-apply"].includes(appPhase))authFormRenderContext=null;
   hunterClashEntry?.session(firebaseUser,userProfile);
   if(!communitySettingsDraftContext())communitySettingsRenderedContext=null;
   reconcileRegistrationRosterContext();
@@ -21106,8 +21104,8 @@ function render(){
   if(firebaseUser&&userProfile?.active===true&&ptnRefereeSession){app.innerHTML=ptnRefereeSession;return;}
   if(appPhase==='raffle-public'){app.innerHTML=authShellOpen()+authBrandHeader()+'<button class="btn btn-ghost" data-action="raffle-home">返回首頁</button>'+renderRafflePage()+authShellClose();return;}
   if(appPhase==="partner-organizer"){ if(!roleAllowsMode(userProfile?.role,"partner_organizer",userProfile)){appPhase="landing";currentRole=null;} else {currentRole="admin";appPhase="app";activeTab="management";} }
-  if(appPhase==="landing"){ app.innerHTML = renderLandingScreen(); bindAuthInputs(); return; }
-  if(appPhase==="admin-login"){ app.innerHTML = renderAdminLoginScreen(); bindAuthInputs(); return; }
+  if(appPhase==="landing"){ renderAuthFormPreservingInputs(app,renderLandingScreen(),appPhase); return; }
+  if(appPhase==="admin-login"){ renderAuthFormPreservingInputs(app,renderAdminLoginScreen(),appPhase); return; }
   if(appPhase==="admin-setup"){ app.innerHTML = renderAdminSetupScreen(); bindAuthInputs(); return; }
   if(appPhase==="admin-change-password"){ app.innerHTML = renderAdminChangePasswordScreen(); bindAuthInputs(); return; }
   if(appPhase==="account-management"){ app.innerHTML = renderAccountManagementScreen(); bindAuthInputs(); bindAccountBatchSelection(); bindAccountDirectoryDetails(); return; }
@@ -21120,7 +21118,7 @@ function render(){
     return;
   }
   if(appPhase==="guest-lobby"){ app.innerHTML = renderGuestLobbyScreen(); bindAuthInputs(); bindDynamicInputs(); return; }
-  if(appPhase==="player-home"){ app.innerHTML = renderPlayerHomeScreen(); bindAuthInputs(); return; }
+  if(appPhase==="player-home"){ renderAuthFormPreservingInputs(app,renderPlayerHomeScreen(),appPhase); return; }
   if(appPhase==="player-login"){ renderAuthFormPreservingInputs(app,renderPlayerLoginScreen(),appPhase); return; }
   if(appPhase==="player-apply"){ renderAuthFormPreservingInputs(app,renderPlayerApplyScreen(),appPhase); return; }
   if(appPhase==="player-complete-profile"){ app.innerHTML = renderPlayerCompleteProfileScreen(); bindAuthInputs(); return; }
