@@ -1527,7 +1527,7 @@ function v3PlayerRoom(overrides={}){
 }
 const v3PlayerProfile={role:'player',realName:'Local Player',phone:'0912345678',profileCompleted:true};
 for(const [label,room,extra,expected,join] of [
- ['open eligible',{}, {},'立即報名・卡位',true],
+ ['open eligible',{}, {},'本人報名',true],
  ['scheduled',{registrationOpenAt:NOW+1000}, {},'尚未開放',false],
  ['closed',{registrationCloseAt:NOW-1000}, {},'報名已截止',false],
  ['cancelled',{eventCancelled:true}, {},'此賽事已取消',false],

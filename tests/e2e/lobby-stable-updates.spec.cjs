@@ -185,15 +185,37 @@ const action = (page, code = 'BXH-FIXTURE-1') => card(page, code).locator('.lobb
 
 async function expandCard(page, code = 'BXH-FIXTURE-1') {
   await page.evaluate(() => lobbyFixture.diagnostic('expand:before-click'));
-  await card(page, code).locator(':scope > summary').click();
+  await card(page, code).locator('.lobby-expand-label').click();
   await expect(card(page, code)).toHaveAttribute('open', '');
   await page.evaluate(() => lobbyFixture.diagnostic('expand:after-click'));
 }
 
+test('V12 compact entry opens direct roster or registration independently', async ({ page }) => {
+  await openLobby(page);
+  const room=card(page);
+  await expect(room).not.toHaveAttribute('open','');
+  await expect(action(page)).toBeVisible();
+  await expect(room.locator('[data-value="confirmed"] strong')).toHaveText('2/32');
+  await expect(room.locator('[data-value="waitlist"] strong')).toHaveText('0/4');
+  await room.locator('[data-value="confirmed"]').click();
+  await expect(room.locator('.lobby-direct-roster')).toBeVisible();
+  await expect(room.locator('.lobby-card-detail')).not.toBeVisible();
+  await expect(room.locator('.lobby-roster-confirmed-label')).toBeVisible();
+  await room.locator('[data-value="waitlist"]').click();
+  await expect(room.locator('.lobby-roster-waitlist-label')).toBeVisible();
+  await expect(room.locator('.lobby-direct-roster .lobby-roster-list')).not.toBeVisible();
+  await room.locator('[data-value="close"]').click();
+  await expect(room).not.toHaveAttribute('open','');
+  await action(page).click();
+  await expect.poll(() => page.evaluate(() => lobbyFixture.detailReads)).toEqual(['BXH-FIXTURE-1']);
+  await expect(page.locator('.tournament-v12-detail')).toBeVisible();
+  expect(await page.evaluate(() => lobbyFixture.writes)).toEqual([]);
+});
+
 test('public updates and unrelated render calls retain card, roster, focus and scroll', async ({ page }) => {
   await openLobby(page);
   await expandCard(page);
-  await card(page).locator('.lobby-roster-block > summary').click();
+  await card(page).locator('[data-action="lobby-roster-toggle"][data-value="confirmed"]').click();
   await action(page).focus();
   await page.evaluate(() => {
     const fixture = lobbyFixture;
@@ -218,7 +240,7 @@ test('public updates and unrelated render calls retain card, roster, focus and s
     focus: document.activeElement === lobbyFixture.button,
     scrollDelta: Math.abs(scrollY - lobbyFixture.scroll),
   }))).toEqual({ card: true, roster: true, button: true, open: true, focus: true, scrollDelta: 0 });
-  await expect(card(page).locator('.lobby-detail-grid')).toContainText('3 / 32');
+  await expect(card(page).locator('.lobby-v12-stats')).toContainText('3/32');
 });
 
 test('pointer down survives an intervening update and opens the intended detail once', async ({ page }) => {
@@ -338,7 +360,7 @@ test('cached and pending snapshots cannot claim fresh signup eligibility', async
   await expect(action(page)).toHaveText('查看資訊（報名狀態待確認）');
   await page.evaluate(() => lobbyFixture.publish());
   await settle(page);
-  await expect(action(page)).toHaveText('查看與報名');
+  await expect(action(page)).toHaveText('前往報名');
   await page.evaluate(() => lobbyFixture.publish(lobbyFixture.rows, { fromCache: true }));
   await settle(page);
   await expect(action(page)).toHaveText('查看資訊（報名狀態待確認）');
@@ -574,7 +596,7 @@ test('local cutoff withdraws signup wording while the fresh query remains pendin
     lobbyFixture.holdPublic = true;
   });
   await settle(page);
-  await expect(action(page)).toHaveText('查看與報名');
+  await expect(action(page)).toHaveText('前往報名');
   await page.clock.fastForward(2500);
   await settle(page);
   await expect.poll(() => page.evaluate(() => lobbyFixture.publicQueries.length)).toBeGreaterThan(0);

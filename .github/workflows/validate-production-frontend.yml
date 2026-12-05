@@ -484,7 +484,7 @@ jobs:
       - name: Install browser test runner
         run: npm install --no-package-lock --ignore-scripts
       - name: Verify lobby pointer targets above the fixed check-in bar
-        run: npx playwright test --config=playwright.config.cjs tests/e2e/lobby-stable-updates.spec.cjs --project=iphone --workers=1 --grep 'pointer down survives|removal during a held pointer'
+        run: npx playwright test --config=playwright.config.cjs tests/e2e/lobby-stable-updates.spec.cjs --project=iphone --workers=1 --grep 'pointer down survives|removal during a held pointer|V12 compact entry'
       - name: Upload pointer regression failure evidence
         if: failure()
         uses: actions/upload-artifact@v4
