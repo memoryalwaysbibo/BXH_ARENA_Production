@@ -77,6 +77,7 @@ function createBindings({db,FieldValue,createFamilyRegistration,rosterFactory,pr
   'ticket-room-score':createTicketScoreHandler({db,enabled:startEnabled}),
   'ticket-room-remove':createTicketRemoveHandler({db,queue,enabled:intakeEnabled}),
   'ticket-room-expand':createTicketExpansionHandler({db}),
+  'ticket-room-reserve-expansion':createTicketExpansionHandler({db}),
  };
  const registrationRosterQueueV2=bind(req=>{
   const action=req.data?.action;

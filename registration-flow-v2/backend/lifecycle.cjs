@@ -11,6 +11,8 @@ const {BXHCourtRetirement:R}=require('../../referee-seats/functions/engine/court
 const {advance:advanceQrCheckinFence}=require('../../qr-checkin/backend/qr-checkin-fence.cjs');
 const {startMs}=require('../../qr-checkin/backend/overlays/lifecycle/operations-core.js');
 const {registrationQueueOwnsRoom}=require('./legacy-writer.cjs');
+const {isDeepStrictEqual}=require('node:util');
+const {inventoryId,settleAtStart,previewAtStart}=require('./ptn-expansion-reservation.cjs');
 const {lifecycleProtocol}=require('./ptn-v3-lifecycle.cjs');
 const {resolveTicketRefereeAuthority,ticketSeatReleaseEnabled}=require('./ticket-referee-seat.cjs');
 const {checkTicketContract,isPartnerRoomCode,validRegistrationRoomCode,ticketLifecyclePath,resolveTicketGate,authorizeTicketManager}=require('./ticket-host.cjs');
@@ -18,7 +20,7 @@ const {checkTicketContract,isPartnerRoomCode,validRegistrationRoomCode,ticketLif
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const commonFields=['code','roomId','rosterRevision','operationId'];
 const drawFields=new Set([...commonFields,'baseDrawId']);
-const startFields=new Set([...commonFields,'drawId','confirmEarlyStart']);
+const startFields=new Set([...commonFields,'drawId','confirmEarlyStart','expectedExpansionCharge']);
 const validId=id=>typeof id==='string'&&id.length>0&&id.length<=128;
 
 function currentEligiblePlayers(state,registrations,confirmedCount){
@@ -72,16 +74,16 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
  return async request=>{
   const uid=request.auth?.uid,input=request.data||{};
   if(!uid)throw Error('auth-required');
-  const {code,roomId,baseDrawId,drawId,rosterRevision,operationId,confirmEarlyStart=false}=input;
+  const {code,roomId,baseDrawId,drawId,rosterRevision,operationId,confirmEarlyStart=false,expectedExpansionCharge}=input;
   const expectedDrawId=draw?baseDrawId:drawId;
   if(Object.keys(input).some(key=>!allowedFields.has(key))||!validRegistrationRoomCode(code)||
      !validId(roomId)||!(draw&&expectedDrawId===null||validId(expectedDrawId))||
      !Number.isSafeInteger(rosterRevision)||rosterRevision<0||typeof operationId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/.test(operationId)||
-     typeof confirmEarlyStart!=='boolean')throw Error('invalid-operation');
+     (expectedExpansionCharge!==undefined&&(!Number.isSafeInteger(expectedExpansionCharge)||expectedExpansionCharge<0))||typeof confirmEarlyStart!=='boolean')throw Error('invalid-operation');
   const roomRef=db.doc('tournaments/'+code),publicRef=db.doc('publicTournaments/'+code);
   const operationKey=digest(JSON.stringify([uid,operationId]));
   const operation=roomRef.collection('operationLog').doc('registration-v2-'+action+'-'+operationKey);
-  const requestHash=digest(JSON.stringify([roomId,expectedDrawId,rosterRevision,confirmEarlyStart]));
+  const requestHash=digest(JSON.stringify([roomId,expectedDrawId,rosterRevision,confirmEarlyStart,...(expectedExpansionCharge===undefined?[]:[expectedExpansionCharge])]));
   const now=clock(),drawSeed=draw?randomBytes(32).toString('hex'):null;
   return db.runTransaction(async tx=>{
    const [userSnap,roomSnap,publicSnap,prior,gateSnap]=await tx.getAll(db.doc('users/'+uid),roomRef,publicRef,operation,db.doc(ticketLifecyclePath(code)));
@@ -137,6 +139,28 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
    if(registrations.size>320||room.confirmedCount!==pub.confirmedCount)throw Error('registration-roster-stale');
    const eligible=currentEligiblePlayers(state,registrations,room.confirmedCount);
    const ticketRef=ticketRoom?await readReservedTicket({db,tx,room,pub,state,roomId,code,uid:authority.ownerUid,grant,now}):null;
+   let reservationSettlement=null,ledgerRef=null,ledgerPatch=null,inventoryRef=null;
+   if(protocol===3&&ticketRef){
+    const [t,cfg]=await tx.getAll(ticketRef,db.doc('systemSettings/commerceRoomExpansionV1'));
+    const ticket=t.data(),settings=cfg.data(),a=room.ticketAccessV1;
+    if(room.expansionReservationV1||a.addedCapacity>0||settings?.reservationVersion===1){
+     if(settings?.enabled!==true||settings.reservationVersion!==1||!isDeepStrictEqual(room.expansionReservationV1??null,ticket.expansionReservationV1??null)||mirror.meta.registrationCapacity!==room.capacity)throw Error('expansion-reservation-mismatch');
+     const bound={ownerUid:authority.ownerUid,roomId,code,ticketId:a.ticketId,base:a.baseCapacity,capacity:room.capacity,reservation:room.expansionReservationV1};
+     // Until QR/absentee roster finalization is integrated, do not shrink below accepted roster.
+     if(eligible.length!==state.players.length||eligible.length!==room.confirmedCount)throw Error('expansion-roster-review-required');
+     previewAtStart({room:bound,eligibleCount:eligible.length,battleMode:'individual',formatType:'single',playMode:'standard'});
+     if(!draw){
+      ledgerRef=roomRef.collection('registrationV3State').doc('ledger');
+      inventoryRef=db.doc('commerceEntitlements/'+inventoryId(authority.ownerUid));
+      const [l,e]=await tx.getAll(ledgerRef,inventoryRef);
+      const ledger=l.data();
+      reservationSettlement=settleAtStart({room:bound,inventory:e.data(),eligibleCount:eligible.length,expectedCharge:expectedExpansionCharge,now});
+      if(ledger.occupiedCount>reservationSettlement.capacity)throw Error('expansion-roster-review-required');
+      ledgerPatch={capacity:reservationSettlement.capacity,revision:ledger.revision+1};
+      state.meta.registrationCapacity=mirror.meta.registrationCapacity=reservationSettlement.capacity;
+     }
+    }else if(expectedExpansionCharge!==undefined)throw Error('expansion-unavailable');
+   }else if(expectedExpansionCharge!==undefined)throw Error('expansion-unavailable');
    const phaseFields=draw?{}:{tournamentPhase:'live',registrationStatus:'started'};
    const result=draw
     ? commitDraw({state,mirror,uid,now,id:'v'+protocol+'-'+digest(JSON.stringify([code,roomId,operationKey])),drawSeed})
@@ -144,9 +168,16 @@ function createLifecycleHandler(action,{db,enabled=async()=>false,clock=Date.now
    state.updatedAt=Math.max(now,Number(state.updatedAt||0)+1);
    const fence=room.qrCheckinManaged===true?advanceQrCheckinFence(room,state):{};
    const fields={...fence,...phaseFields,updatedAt:state.updatedAt};
-   tx.update(roomRef,{...fields,bracketSize:state.bracketSize,data:JSON.stringify(state)});
+   if(reservationSettlement){
+    Object.assign(fields,{capacity:reservationSettlement.capacity,availableCount:reservationSettlement.capacity-room.confirmedCount,registrationSummaryRevision:ledgerPatch.revision});
+    if(reservationSettlement.inventoryPatch)tx.update(inventoryRef,reservationSettlement.inventoryPatch);
+    tx.update(ledgerRef,ledgerPatch);
+    Object.assign(result,{expansionCharge:reservationSettlement.charged,expansionRelease:reservationSettlement.released});
+   }
+   const reservationFields=reservationSettlement?{ticketAccessV1:{...room.ticketAccessV1,addedCapacity:reservationSettlement.charged},expansionReservationV1:reservationSettlement.reservation}:{};
+   tx.update(roomRef,{...fields,...reservationFields,bracketSize:state.bracketSize,data:JSON.stringify(state)});
    tx.update(publicRef,{...fields,bracketView:JSON.stringify(mirror)});
-   if(ticketRef&&!draw)tx.update(ticketRef,{status:'consumed',usedAt:now,updatedAt:now});
+   if(ticketRef&&!draw)tx.update(ticketRef,{status:'consumed',usedAt:now,updatedAt:now,...(reservationSettlement?{addedCapacity:reservationSettlement.charged,expansionReservationV1:reservationSettlement.reservation}:{})});
    tx.create(operation,{requestHash,result,actorUid:uid,...(ticketRef?{ticketId:ticketRef.id}:{})});
    return result;
   });

@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {createTicketRoomHandler}=require('../backend/ticket-room-create.cjs');
+const {createTicketRoomHandler,createTicketRoomStateHandler}=require('../backend/ticket-room-create.cjs');
 const {createTicketExpansionHandler}=require('../backend/ticket-expansion.cjs');
 const {createDrawHandler,createStartHandler,createTicketScoreHandler}=require('../backend/lifecycle.cjs');
 const {createHash}=require('node:crypto');
@@ -33,15 +33,15 @@ test('omitted version remains V2 and does not create V3 ledger',async()=>{const 
 async function expansionFixture(){
  const f=fixture({allow:true}),created=await f.handler(f.request),roomPath='tournaments/'+f.code,pubPath='publicTournaments/'+f.code,ledgerPath=roomPath+'/registrationV3State/ledger';
  const entPath='commerceEntitlements/'+createHash('sha256').update(JSON.stringify([f.uid,'room_expansion','tournament_expansion_1'])).digest('hex');
- f.rows.set('systemSettings/commerceRoomExpansionV1',{enabled:true,maxCapacity:192});f.rows.set(entPath,{ownerUid:f.uid,kind:'room_expansion',assetId:'tournament_expansion_1',status:'active',expiresAt:null,quantity:5});
+ f.rows.set('systemSettings/commerceRoomExpansionV1',{enabled:true,maxCapacity:192,reservationVersion:1});f.rows.set(entPath,{ownerUid:f.uid,kind:'room_expansion',assetId:'tournament_expansion_1',status:'active',expiresAt:null,quantity:5});
  const l=f.rows.get(ledgerPath);Object.assign(l,{occupiedCount:32,pendingReviewCount:32,waitlistCapacity:3,waitlistCount:3,sequence:35,revision:35});
  for(const p of [roomPath,pubPath])Object.assign(f.rows.get(p),{waitlistEnabled:true,waitlistCapacity:3,waitlistCount:3,occupiedCount:32,pendingReviewCount:32,availableCount:0,registrationSummaryRevision:35});
  for(let i=33;i<=35;i++)f.rows.set(roomPath+'/registrationV3Holds/w'+i,{uid:'w'+i,sequence:i,status:'waitlist',attemptId:'attempt-'+i});
- const req={auth:{uid:f.uid},app:{},data:{action:'ticket-room-expand',code:f.code,roomId:created.roomId,operationId:'expansion-001',quantity:2}};
+ const req={auth:{uid:f.uid},app:{},data:{action:'ticket-room-reserve-expansion',code:f.code,roomId:created.roomId,operationId:'expansion-001',quantity:2}};
  return {...f,roomPath,pubPath,ledgerPath,entPath,req,expand:createTicketExpansionHandler({db:f.db,clock:()=>f.now,allowV3:async()=>true})};
 }
-test('V3 expansion atomically consumes exactly two credits and promotes FIFO to pending review, without duplicate deduction',async()=>{
- const f=await expansionFixture(),result=await f.expand(f.req);assert.equal(result.capacityAfter,34);assert.equal(f.rows.get(f.entPath).quantity,3);
+test('V3 expansion atomically reserves exactly two credits and promotes FIFO to pending review, without duplicate deduction',async()=>{
+ const f=await expansionFixture(),result=await f.expand(f.req);assert.equal(result.capacityAfter,34);assert.equal(f.rows.get(f.entPath).quantity,3);assert.equal(f.rows.get(f.entPath).expansionReservedCount,2);assert.equal(f.rows.get(f.entPath).lastUsedAt,undefined);
  const l=f.rows.get(f.ledgerPath);assert.equal(l.capacity,34);assert.equal(l.occupiedCount,34);assert.equal(l.pendingReviewCount,34);assert.equal(l.waitlistCount,1);assert.equal(l.confirmedCount,0);assert.equal(l.formalRevision,0);
  for(const i of [33,34])assert.equal(f.rows.get(f.roomPath+'/registrationV3Holds/w'+i).status,'pending_review');assert.equal(f.rows.get(f.roomPath+'/registrationV3Holds/w35').status,'waitlist');
  for(const p of [f.roomPath,f.pubPath]){assert.equal(f.rows.get(p).capacity,34);assert.equal(f.rows.get(p).availableCount,0);assert.equal(f.rows.get(p).registrationSummaryRevision,l.revision);}
@@ -86,4 +86,44 @@ test('captured live PTN settlement proof accepts the candidate completed ticket-
  for(const [i,kind,extra] of [[1,'score',{side:'A',finish:'extreme'}],[2,'score',{side:'A',finish:'spin'}],[3,'confirm',{}]]){const m=JSON.parse(f.rows.get(f.privatePath).data).matches[0];await score({auth:{uid:f.uid},app:{},data:{action:'ticket-room-score',code:f.code,roomId:f.roomId,operationId:'score-proof-'+i,matchId:m.id,matchUpdatedAt:m.updatedAt||0,command:kind,...extra}});}
  const top=f.rows.get(f.privatePath),pub=f.rows.get(f.publicPath),state=JSON.parse(top.data);const tx={getAll:async(...refs)=>refs.map(ref=>({data:()=>f.rows.get(ref.path)}))};const proof=await verifyPtnSettlement({db:f.db,tx,code:f.code,top,state,pub});assert.equal(proof.ok,true,JSON.stringify(proof));const profiles=Object.fromEntries(state.players.map(p=>[p.registrationUid,{active:true,role:'player',realName:p.name}]));const plan=core.buildPlan(top,state,profiles,{currentSeason:'S1',status:'active'},{ticket:true,scaleCapacity:proof.scaleCapacity});assert.equal(plan.rows.length,2);
  f.rows.get('commerceTickets/'+f.id).status='reserved';assert.equal((await verifyPtnSettlement({db:f.db,tx,code:f.code,top,state,pub})).ok,false);
+});
+
+async function reservationStartFixture(count){
+ const f=await readyV3Room(),entPath='commerceEntitlements/'+createHash('sha256').update(JSON.stringify([f.uid,'room_expansion','tournament_expansion_1'])).digest('hex');
+ const held=2,room=f.rows.get(f.privatePath),ticket=f.rows.get('commerceTickets/'+f.id);
+ const reservation={version:1,ownerUid:f.uid,roomId:f.roomId,code:f.code,ticketId:f.id,status:'reserved',held,updatedAt:f.now-1};
+ room.ticketAccessV1.addedCapacity=held;room.expansionReservationV1=reservation;
+ Object.assign(ticket,{addedCapacity:held,expansionReservationV1:reservation});
+ f.rows.set('systemSettings/commerceRoomExpansionV1',{enabled:true,maxCapacity:192,reservationVersion:1});
+ f.rows.set(entPath,{ownerUid:f.uid,kind:'room_expansion',assetId:'tournament_expansion_1',status:'active',expiresAt:null,quantity:3,expansionReservedCount:held});
+ const players=Array.from({length:count},(_,i)=>({id:'p'+(i+1),name:'P'+(i+1),registrationId:'p'+(i+1),registrationUid:'p'+(i+1),source:'online',checkedIn:true}));
+ for(const p of players)f.rows.set(f.privatePath+'/registrations/'+p.registrationId,{uid:p.registrationId,status:'confirmed',registrationFlowVersion:3});
+ for(const [path,key] of [[f.privatePath,'data'],[f.publicPath,'bracketView']]){const r=f.rows.get(path),s=JSON.parse(r[key]);s.players=players;s.registrationRosterRevision=2;s.meta.registrationCapacity=34;r[key]=JSON.stringify(s);Object.assign(r,{capacity:34,confirmedCount:count,occupiedCount:count,availableCount:34-count,registrationFormalRevision:2,registrationSummaryRevision:count+2});}
+ Object.assign(f.rows.get(f.ledgerPath),{capacity:34,occupiedCount:count,confirmedCount:count,sequence:count,revision:count+2});
+ return {...f,entPath};
+}
+test('555 V3 first start commits actual roster charge, releases unused reservation and replays without second charge',async()=>{
+ for(const count of [2,33,34]){
+  const f=await reservationStartFixture(count),r=await createDrawHandler(f.ctx)(f.request({baseDrawId:null,operationId:'draw-reservation-001'})),start=createStartHandler(f.ctx),charge=Math.max(0,count-32);
+  const req=f.request({drawId:r.drawId,operationId:'start-reservation-001',confirmEarlyStart:true,expectedExpansionCharge:charge});
+  const projection=await createTicketRoomStateHandler(f.ctx)({auth:{uid:f.uid},app:{},data:{action:'ticket-room-state',code:f.code}});
+  assert.equal(projection.startConfirmationV1.expansionCharge,charge);assert.equal(projection.startConfirmationV1.expansionRelease,2-charge);
+  const before=structuredClone(f.rows);
+  await assert.rejects(start({...req,data:{...req.data,expectedExpansionCharge:charge+1}}),/expansion-confirmation-stale/);
+  assert.deepEqual(f.rows,before);
+  const result=await start(req);assert.equal(result.expansionCharge,charge);assert.equal(result.expansionRelease,2-charge);
+  assert.equal(f.rows.get(f.entPath).quantity,3+2-charge);assert.equal(f.rows.get(f.entPath).expansionReservedCount,0);
+  assert.equal(f.rows.get(f.entPath).lastUsedAt,charge?f.now:undefined);
+  for(const p of [f.privatePath,f.publicPath,f.ledgerPath])assert.equal(f.rows.get(p).capacity,32+charge);
+  assert.equal(f.rows.get('commerceTickets/'+f.id).addedCapacity,charge);assert.equal(f.rows.get('commerceTickets/'+f.id).status,'consumed');
+  assert.equal(f.rows.get(f.privatePath).expansionReservationV1.status,'settled');
+  const after=structuredClone(f.rows);assert.equal((await start(req)).replayed,true);assert.deepEqual(f.rows,after);
+ }
+});
+test('555 V3 refuses old immediate charge endpoint and disabled or inconsistent reservation mode',async()=>{
+ const f=await expansionFixture(),before=structuredClone(f.rows);
+ await assert.rejects(f.expand({...f.req,data:{...f.req.data,action:'ticket-room-expand'}}),/expansion-unavailable/);assert.deepEqual(f.rows,before);
+ const g=await reservationStartFixture(2);g.rows.get('commerceTickets/'+g.id).expansionReservationV1.held=3;
+ const snapshot=structuredClone(g.rows);
+ await assert.rejects(createDrawHandler(g.ctx)(g.request({baseDrawId:null,operationId:'draw-mismatch-001'})),/expansion-reservation-mismatch/);assert.deepEqual(g.rows,snapshot);
 });

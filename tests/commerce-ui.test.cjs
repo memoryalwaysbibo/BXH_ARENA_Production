@@ -1129,3 +1129,19 @@ test('PTN V3 management uses its own room bound review, confirmation, cancellati
  await t.ui.handle('commerce-ptn-v3-approve',{dataset:{id:'player-a'}});assert.equal(v3.find(p=>p.action==='approve').expectedAttemptId,'attempt-a');assert.match(t.ui.ticketManagedTab('registrations'),/正取名單（1 \/ 32）/);
  await t.ui.handle('commerce-ticket-remove',{dataset:{id:'player-a'}});assert.equal(v3.find(p=>p.action==='cancel').expectedAttemptId,'attempt-a');assert.equal(operations.filter(p=>p.action==='ticket-room-remove').length,0);assert(v3.every(p=>p.code===code));
 });
+
+test('V3 expansion reserves for confirmed owner demand and start forwards only server-confirmed charge',async()=>{
+ const t=setup({partner:true}),c=t.ui.context(),code='PTN-EXP123';
+ t.sandbox.activeTab='people';c.view='ticket-manage';c.ownedPtn={code};c.roomManageOpen=true;c.ticketRoomOpen=true;
+ const room={ok:true,code,roomId:'room-generation',phase:'waiting',registrationFlowVersion:3,reservationMode:true,capacity:32,canAssignDelegate:true,expansionEnabled:true,expansionMaxCapacity:34,eligibleCount:33,drawId:'draw-generation',drawReady:true,rosterRevision:5,startAt:Date.now()-1000};
+ c.ticketRoom=room;c.expansionBalance=5;
+ const calls=[];t.sandbox.window.engagementService.ticketRoomOperation=async p=>{calls.push(JSON.parse(JSON.stringify(p)));return {ok:true,code,newlyReserved:2,capacityAfter:34};};
+ t.sandbox.FormData=function(form){return Object.entries(form.values);};
+ assert.match(t.ui.ticketManagedTab('people'),/預留擴充券/);
+ await t.listeners.submit({target:{closest:()=>({dataset:{commerceForm:'ticket-expand'},values:{quantity:'2'}})},preventDefault(){}});
+ assert.equal(calls[0].action,'ticket-room-reserve-expansion');
+ c.ticketRoom={...room,capacity:34};c.ticketRoomOpen=true;
+ await t.ui.handle('commerce-ticket-start',{});assert.equal(calls.length,1);
+ c.ticketRoom.startConfirmationV1={version:1,eligibleCount:33,expansionCharge:1,expansionRelease:1};
+ await t.ui.handle('commerce-ticket-start',{});assert.equal(calls.length,2);assert.equal(calls[1].expectedExpansionCharge,1);
+});

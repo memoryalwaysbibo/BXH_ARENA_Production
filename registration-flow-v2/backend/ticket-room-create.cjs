@@ -4,6 +4,8 @@ const {createEngine}=require('../../referee-seats/functions/engine/index.cjs');
 const Fault=require('../../referee-seats/functions/engine/fault.cjs');
 const PassReturn=require('../../referee-seats/functions/engine/pass-return.cjs').BXHPassReturn;
 const {BXHCourtRetirement:R}=require('../../referee-seats/functions/engine/court-retirement.cjs');
+const {previewAtStart}=require('./ptn-expansion-reservation.cjs');
+const {isDeepStrictEqual}=require('node:util');
 const {signature}=require('../../modules/main-app/bracket-commit.js');
 
 const {createHash,randomBytes,randomUUID}=require('node:crypto');
@@ -268,7 +270,7 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now,
    const authority=await authorizeTicketManager(tx,db,{uid,user:actor.data(),room,gate,code,now:clock()});
    const state=JSON.parse(room.data);
    if(state.id!==gate.roomId)throw Error('ticket-binding-invalid');
-   let ticketStatus,expansionEnabled=false,expansionMaxCapacity=null,v3Ledger=null;
+   let ticketStatus,expansionEnabled=false,expansionMaxCapacity=null,v3Ledger=null,startConfirmationV1=null,reservationMode=false;
    if(room.registrationFlowVersion===3){
     if(!isPartnerRoomCode(code)||room.registrationQueueVersion!==undefined||state.registrationFlowVersion!==3||state.meta?.registrationFlowVersion!==3||await allowV3({db,tx,code,room,gate})!==true)throw Error('registration-v3-disabled');
     const [l,p]=await tx.getAll(db.doc('tournaments/'+code+'/registrationV3State/ledger'),db.doc('publicTournaments/'+code));const mirror=p.data();v3Ledger=l.data();
@@ -281,9 +283,16 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now,
     if(ticket?.ownerUid!==authority.ownerUid||ticket.boundRoomCode!==code||ticket.boundRoomId!==state.id||
        !['reserved','consumed'].includes(ticket.status))throw Error('ticket-binding-invalid');
     ticketStatus=ticket.status;
+    if(v3Ledger&&room.tournamentPhase==='waiting'){
+     const settings=(await tx.get(db.doc('systemSettings/commerceRoomExpansionV1'))).data();
+     reservationMode=settings?.reservationVersion===1&&settings.enabled===true;
+     if(reservationMode&&state.bracketDraw?.id&&state.bracketDraw.rosterRevision===state.registrationRosterRevision&&v3Ledger.pendingReviewCount===0&&state.players.length===v3Ledger.confirmedCount&&state.players.every(p=>!state.meta.checkinRequired||p.checkedIn===true)&&isDeepStrictEqual(room.expansionReservationV1??null,ticket.expansionReservationV1??null)){
+      startConfirmationV1=previewAtStart({room:{ownerUid:authority.ownerUid,roomId:state.id,code,ticketId,base:room.ticketAccessV1.baseCapacity,capacity:room.capacity,reservation:room.expansionReservationV1},eligibleCount:state.players.length,battleMode:state.meta.battleMode,formatType:state.meta.formatType,playMode:state.meta.playMode||'standard'});
+     }
+    }
     if(authority.owner&&ticket.version===2&&ticket.status==='reserved'&&room.tournamentPhase==='waiting'&&room.ptnSettlementVersion===1&&!state.rosterLocked&&(v3Ledger||room.registrationQueueVersion===2&&[room,state,state.meta].every(part=>part?.registrationFlowVersion!==3))){
      const settings=(await tx.get(db.doc('systemSettings/commerceRoomExpansionV1'))).data();
-     if(settings?.enabled===true&&Number.isSafeInteger(settings.maxCapacity)&&settings.maxCapacity>room.capacity&&settings.maxCapacity<=192){expansionEnabled=true;expansionMaxCapacity=settings.maxCapacity;}
+     if(settings?.enabled===true&&(v3Ledger?reservationMode&&v3Ledger.occupiedCount===room.capacity&&v3Ledger.waitlistCount>0:settings.reservationVersion!==1)&&Number.isSafeInteger(settings.maxCapacity)&&settings.maxCapacity>room.capacity&&settings.maxCapacity<=192){expansionEnabled=true;expansionMaxCapacity=v3Ledger?Math.min(settings.maxCapacity,room.capacity+v3Ledger.waitlistCount):settings.maxCapacity;}
     }
    }
    let v3Attempts=new Map();
@@ -343,7 +352,7 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now,
      delegateGameId:delegate?String(delegate.gameId||'').slice(0,80):null,
      canAssignDelegate:authority.owner,expansionEnabled,expansionMaxCapacity,refereeSeatView:projectTicketRefereeSeatNames(room,state.meta?.stations)}:{}),
     capacity:room.capacity,confirmedCount:room.confirmedCount,phase:room.tournamentPhase,startAt:room.startAt,
-    ...(v3Ledger?{registrationFlowVersion:3,pendingReviewCount:v3Ledger.pendingReviewCount,occupiedCount:v3Ledger.occupiedCount,waitlistCount:v3Ledger.waitlistCount??0,availableCount:v3Ledger.capacity-v3Ledger.occupiedCount}:{}),
+    ...(v3Ledger?{registrationFlowVersion:3,reservationMode,startConfirmationV1,expansionReservedCount:room.expansionReservationV1?.held??0,pendingReviewCount:v3Ledger.pendingReviewCount,occupiedCount:v3Ledger.occupiedCount,waitlistCount:v3Ledger.waitlistCount??0,availableCount:v3Ledger.capacity-v3Ledger.occupiedCount}:{}),
     stations:Number.isInteger(state.meta?.stations)&&state.meta.stations>=1&&state.meta.stations<=12?state.meta.stations:null,
     registrationOpenAt:room.registrationOpenAt,registrationCloseAt:room.registrationCloseAt,
     registrationEnabled:room.registrationEnabled,updatedAt:room.updatedAt,
