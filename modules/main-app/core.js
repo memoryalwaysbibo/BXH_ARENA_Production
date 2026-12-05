@@ -5621,6 +5621,7 @@ function renderStableLobbyScreen(app,html){
   // removed/unsafe actions above are already inert until the gesture ends.
   if(hold){lobbyRenderPending=true;return true;}
   patchLobbyChildren(app,fragment.content,patch);
+  for(const card of app.querySelectorAll("details[data-lobby-roster-view][open]"))syncLobbyRosterView(card);
   if(focused?.isConnected&&app.contains(focused)&&document.activeElement!==focused)focused.focus?.({preventScroll:true});
   const delta=anchor?.isConnected?anchor.getBoundingClientRect().top-anchorTop:0;
   if(delta||window.scrollY!==scrollY)window.scrollTo(scrollX,scrollY+delta);
@@ -5837,7 +5838,14 @@ async function hydrateHomepageR2Card(code){
     applyPublicTournamentItems(next,{source:{ok:true,r2:true,fromCache:false,hasPendingWrites:false}});requestLobbyRender();
   }catch{if(homepageR2Controller===controller&&homepageR2PageVersion===version)homepageR2DetailReads.delete(code);}
 }
-document.addEventListener("toggle",e=>{const el=e.target;if(el?.open&&el.matches?.("details[data-lobby-code]"))void hydrateHomepageR2Card(el.getAttribute("data-lobby-code"));if(el?.matches?.("details[data-lobby-code],details[data-lobby-registration-roster]"))reconcileLobbyRosterWatches();},true);
+document.addEventListener("toggle",e=>{
+  const el=e.target;
+  if(el?.matches?.("details[data-lobby-code]")){
+    if(el.open){syncLobbyRosterView(el);void hydrateHomepageR2Card(el.getAttribute("data-lobby-code"));}
+    else if(el.dataset.lobbyRosterView){delete el.dataset.lobbyRosterView;const roster=el.querySelector(".lobby-direct-roster .lobby-roster-block");if(roster)roster.open=false;}
+  }
+  if(el?.matches?.("details[data-lobby-code],details[data-lobby-registration-roster]"))reconcileLobbyRosterWatches();
+},true);
 
 function applyPublicTournamentItems(items,{renderIfChanged=true,source=null}={}){
   const previousFreshness=publicTournamentsFreshness;
@@ -17012,11 +17020,11 @@ function tickRegistrationCountdowns(){
  tickLobbyRegistrationBoundary();
  let expired=false;
  document.querySelectorAll('[data-registration-countdown]').forEach(el=>{
-  const at=Number(el.getAttribute('data-registration-countdown'));el.textContent=registrationCountdownText(at);el.dataset.urgency=registrationCountdownUrgency(at);
+  const at=Number(el.getAttribute('data-registration-countdown'));const compact=el.getAttribute('data-lobby-compact-countdown')==='1';el.textContent=compact?(at<=Date.now()?'確認中':registrationCountdownText(at).replace(/^00:/,'')):registrationCountdownText(at);el.dataset.urgency=registrationCountdownUrgency(at);
   if(at<=Date.now()&&!el.dataset.expired){el.dataset.expired='true';expired=true;}
  });
  if(!expired)return;
- if(appPhase==='tournament-detail'&&tournamentDetailCode){tournamentDetailLoading=true;render();loadTournamentDetail(tournamentDetailCode);}
+ if(appPhase==='tournament-detail'&&tournamentDetailCode){if(!tournamentDetailBoundaryState?.pending)void loadTournamentDetail(tournamentDetailCode,{preserveView:true});}
  else if(isTournamentLobbyVisible()){requestLobbyRender();reconcilePublicTournamentsNow('registration-boundary');}
 }
 setInterval(tickRegistrationCountdowns,1000);
@@ -17195,30 +17203,31 @@ function lobbyLists(rawList){
   return { live, settling, registration, waiting, ended, total:all.length };
 }
 function lobbyRegistrationButtons(t, loggedIn){
-  const infoButton=(label="查看賽事資訊")=>`<button class="btn btn-ghost btn-sm" data-action="view-public-tournament" data-code="${esc(t.code)}">${label}</button>`;
+  const infoButton=(label="查看賽事")=>`<button class="btn btn-ghost btn-sm" data-action="view-public-tournament" data-code="${esc(t.code)}">${label}</button>`;
   if(t.phase==="live"){
-    return `<button class="btn btn-primary btn-sm" data-action="switch-to-player-watch" data-view="live" data-code="${esc(t.code)}">觀看比賽</button>`;
+    return `<button class="btn btn-ghost btn-sm" data-action="switch-to-player-watch" data-view="live" data-code="${esc(t.code)}">觀看比賽</button>`;
   }
   if(t.phase==="settling"){
-    return `<button class="btn btn-primary btn-sm" data-action="switch-to-player-watch" data-view="live" data-code="${esc(t.code)}">查看結算進度</button>`;
+    return `<button class="btn btn-ghost btn-sm" data-action="switch-to-player-watch" data-view="live" data-code="${esc(t.code)}">查看結算</button>`;
   }
   if(t.phase==="done"){
-    return `<button class="btn btn-primary btn-sm" data-action="lobby-view-result" data-code="${esc(t.code)}">查看最終結果</button>`;
+    return `<button class="btn btn-ghost btn-sm" data-action="lobby-view-result" data-code="${esc(t.code)}">查看結果</button>`;
   }
   if(t.phase==="cancelled" || t.eventCancelled || t.regStatus==="cancelled"){
     return infoButton("查看取消資訊");
   }
   if(t.regStatus==="unknown")return infoButton("查看資訊（報名狀態待確認）");
+  if(!loggedIn)return `${t.regStatus==="closed"?'<span class="fe-status-chip status-closed">報名截止</span>':""}${infoButton()}`;
   if(t.authority==="community"){
     const quickOpen=isCommunityQuickRegistration(t)&&(t.regStatus==="open"||t.regStatus==="full");
-    return infoButton(quickOpen?(t.regStatus==="full"?"查看報名名額":"查看與報名"):"查看賽事資訊");
+    return `${t.regStatus==="closed"?'<span class="fe-status-chip status-closed">報名截止</span>':""}${infoButton(quickOpen?(t.regStatus==="full"?"查看報名名額":"前往報名"):isCommunityQuickRegistration(t)&&t.regStatus==="scheduled"?"前往報名":"查看賽事")}`;
   }
 
   // Official registration events: the lobby is a preview surface. Registration
   // itself is confirmed on the full event-detail page so fee/rules/deadlines are
   // visible before the player commits.
   if(loggedIn && window.BXH_MY_EVENTS_PLAYER_READ_SLICE!==true && myRegistrationsCache===null){
-    return infoButton("查看賽事資訊");
+    return infoButton("查看賽事");
   }
   const reg=lobbyMyRegistration(t.code);
   if(loggedIn&&window.BXH_MY_EVENTS_PLAYER_READ_SLICE===true&&!reg)return infoButton('查看資訊（本人報名待確認）');
@@ -17226,23 +17235,21 @@ function lobbyRegistrationButtons(t, loggedIn){
   if(reg){
     const label=reg.status==="confirmed"?"已報名（正取）":reg.status==="pending_draw"?"待抽籤":"已報名（備取）";
     const canCancel=window.BXH_MY_EVENTS_PLAYER_READ_SLICE===true?!!currentMyEventsPlayerSlice()?.cancellationContext(t.code)&&!!t.cancellationDeadline&&now<t.cancellationDeadline:!!t.cancellationDeadline&&now<t.cancellationDeadline;
-    return `<span class="fe-status-chip status-${esc(reg.status)}">${label}</span>${infoButton(t.registrationSelection?"查看賽事資訊":"查看／新增兒童報名")}${canCancel?`<button class="btn btn-danger btn-sm" data-action="cancel-my-registration" data-code="${esc(t.code)}" ${reg.registrationFlowVersion===3&&reg.attemptId?`data-attempt-id="${esc(reg.attemptId)}"`:""}>取消報名</button>`:""}`;
+    return `<span class="fe-status-chip status-${esc(reg.status)}">${label}</span>${infoButton("查看報名")}${canCancel?`<button class="btn btn-danger btn-sm" data-action="cancel-my-registration" data-code="${esc(t.code)}" ${reg.registrationFlowVersion===3&&reg.attemptId?`data-attempt-id="${esc(reg.attemptId)}"`:""}>取消報名</button>`:t.regStatus==="closed"?'<span class="fe-status-chip status-closed">報名截止</span>':""}`;
   }
   if(t.regStatus==="scheduled"){
-    return `<div class="lobby-registration-action-stack">${renderRegistrationCountdown(t.code,t.openAt)}${infoButton("查看賽事資訊")}</div>`;
+    return infoButton("前往報名");
   }
-  if(!loggedIn){
-    return infoButton("查看賽事資訊");
-  }
+  if(t.regStatus==="draft"||t.regStatus==="started")return infoButton();
   if(t.regStatus==="closed"){
-    return `<span class="fe-status-chip status-closed">報名截止</span>${infoButton("查看賽事資訊")}`;
+    return `<span class="fe-status-chip status-closed">報名截止</span>${infoButton("查看賽事")}`;
   }
   const confirmedFull=!t.registrationSelection && t.capacity>0 && t.confirmedCount>=t.capacity;
   const waitlistAvailable=t.waitlistEnabled && t.waitlistCount<t.waitlistCapacity;
   if(confirmedFull && !waitlistAvailable){
-    return `<span class="fe-status-chip status-closed">已額滿</span>${infoButton("查看賽事資訊")}`;
+    return `<span class="fe-status-chip status-closed">已額滿</span>${infoButton("查看賽事")}`;
   }
-  return `<button class="btn btn-primary btn-sm" data-action="view-public-tournament" data-code="${esc(t.code)}">${confirmedFull&&waitlistAvailable?"查看與加入備取":"查看與報名"}</button>`;
+  return `<button class="btn btn-ghost btn-sm" data-action="view-public-tournament" data-code="${esc(t.code)}">${confirmedFull&&waitlistAvailable?"前往備取":"前往報名"}</button>`;
 }
 function publicEventLifecycleStatus(t){
   t=t.raw||t;
@@ -17315,15 +17322,58 @@ function lobbyPlayerRosterHtml(t){
   </details>`;
 }
 
+function syncLobbyRosterView(card){
+  if(!card?.open||!card.dataset.lobbyRosterView)return;
+  const group=card.dataset.lobbyRosterView;
+  const roster=card.querySelector(".lobby-direct-roster .lobby-roster-block");
+  if(!roster)return;
+  if(!roster.open)roster.open=true;
+  for(const el of roster.querySelectorAll("details[data-lobby-section]")){
+    const shouldOpen=el.getAttribute("data-lobby-section")==="roster-"+group;
+    if(el.open!==shouldOpen)el.open=shouldOpen;
+  }
+}
+function lobbyCompactDate(value){
+  const str=String(value??"");
+  const match=str.match(/^\d{4}-(\d{2})-(\d{2})(?:$|T| )/);
+  if(match)return match[1]+"/"+match[2];
+  const at=/^\d{13}$/.test(str)?Number(str):normalizeDateTime(value);
+  if(at==null||!Number.isFinite(new Date(at).getTime()))return str||"—";
+  return new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit"}).format(new Date(at));
+}
+function lobbyV121Dynamic(t){
+  if(t.systemClosure&&!t.systemClosure.restoredAt)return ["比賽結束","muted"];
+  if(t.eventCancelled||t.phase==="cancelled"||t.regStatus==="cancelled")return ["賽事取消","danger"];
+  if(t.phase==="live")return ["比賽中","active"];
+  if(t.phase==="settling")return ["結算中","active"];
+  if(t.phase==="done")return ["比賽結束","muted"];
+  if(t.regStatus==="scheduled"&&Number.isFinite(t.openAt)){
+    const text=registrationCountdownText(t.openAt).replace(/^00:/,"");
+    return [text,registrationCountdownUrgency(t.openAt)||"normal",t.openAt];
+  }
+  if(t.regStatus==="open"||t.regStatus==="full")return ["報名中","success"];
+  if(t.regStatus==="closed")return ["報名截止","muted"];
+  if(t.regStatus==="unknown")return [t.registrationEnabled===false?"尚未開放":"待確認","muted"];
+  return ["尚未開放","muted"];
+}
 function lobbyCard(t, kind, loggedIn, expanded=false){
   if(expanded&&t.raw?.__r2Summary&&!t.raw.__r2DetailLoaded)setTimeout(()=>hydrateHomepageR2Card(t.code),0);
-  const life=publicEventLifecycleStatus(t);
-  const displayPhase=t.phase==="waiting" ? ((t.regStatus==="open"||t.regStatus==="full")&& (t.authority!=="community"||isCommunityQuickRegistration(t)) ? "registration" : "prestart") : life.phase;
   const authorityLabel=t.authority==="community"?"COMMUNITY":t.authority==="ticket"&&t.code?.startsWith("PTN-")?"合作賽事":"BXH OFFICIAL";
   const authorityClass=t.authority==="community"?"community":"official";
-  const timeLabel=[t.date,t.startAt].filter(Boolean).join(" ") || "時間待公布";
+  const dateLabel=lobbyCompactDate(t.date||t.startAt);
+  const team=t.battleMode==="team";
+  const confirmedKnown=Number.isSafeInteger(t.raw.confirmedCount)||isCommunityQuickRegistration(t);
+  const confirmedText=isUnlimitedCommunityRegistration(t)?(confirmedKnown?String(t.confirmedCount):"—"):
+    t.registrationSelection?`${t.registeredCount} / 不限`:confirmedKnown&&t.capacity!=null?`${t.confirmedCount}/${t.capacity}`:"—";
+  const waitKnown=Number.isSafeInteger(t.raw.waitlistCount)&&Number.isSafeInteger(t.raw.waitlistCapacity);
+  const waitText=t.waitlistEnabled?(waitKnown?`${t.waitlistCount}/${t.waitlistCapacity}`:"—"):"未開放";
+  const openDate=Number.isFinite(t.openAt)?new Date(t.openAt):null;
+  const openDateText=openDate?new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit"}).format(openDate):"—";
+  const openTimeText=openDate?new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(openDate):"—";
+  const [dynamicText,dynamicTone,dynamicAt]=lobbyV121Dynamic(t);
   const registrationSummary=lobbyRosterFeatureEnabled()&&lobbyRosterReadEligible(t);
   const details=[
+    `活動時間｜${esc([t.date,typeof t.startAt==="number"?formatTournamentDetailDateTime(t.startAt):t.startAt].filter(Boolean).join(" ")||"待公布")}`,
     t.location?`地點｜${esc(t.location)}`:"",
     `賽制｜${esc(FORMAT_LABELS[t.formatType]||t.formatType||"—")}`,
     isUnlimitedCommunityRegistration(t)?`名額｜${Number(t.confirmedCount||0)} 人已報名／不限人數`:t.capacity?`名額｜${registrationSummary?t.raw.confirmedCount:Number(t.confirmedCount||0)} / ${Number(t.capacity||0)}`:"",
@@ -17335,37 +17385,44 @@ function lobbyCard(t, kind, loggedIn, expanded=false){
   ].filter(Boolean);
   const coverUrl=/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/bxh-arena\.firebasestorage\.app\/o\/room-covers%2F[A-Z0-9-]+%2F[a-f0-9-]+\.jpg\?alt=media&token=[a-f0-9-]+$/.test(t.coverUrl||"")?t.coverUrl:"";
   const posterFullUrl=/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/bxh-arena\.firebasestorage\.app\/o\/room-posters%2FBXH-[A-Z0-9-]{4,24}%2F[a-f0-9-]{36}\.(?:jpg|png)\?alt=media&token=[a-f0-9-]{36}$/.test(t.posterUrl||"")?t.posterUrl:"";
-  return `<details data-lobby-code="${esc(t.code)}" class="lobby-compact-card ${authorityClass}" ${expanded?"open":""}>
+  return `<details data-lobby-code="${esc(t.code)}" class="lobby-compact-card lobby-v12-card ${authorityClass}" ${expanded?"open":""}>
     <summary>
       <div class="lobby-card-with-cover">
       ${coverUrl?`<img class="lobby-poster-cover" src="${esc(coverUrl)}" alt="${esc(t.name)} 海報縮圖" loading="lazy" referrerpolicy="no-referrer">`:""}
       <div class="lobby-card-main">
-        <div class="lobby-room">
-          <div class="lobby-room-name">${esc(t.name)}</div>
-          <div class="lobby-host">${esc(t.hostName)} 主辦</div>
-        </div>
-        <div class="lobby-card-right">
-          <span class="lobby-room-code">房號 ${esc(t.code)}</span>
-          ${t.registrationVersionLabel?`<span class="badge badge-metal" style="white-space:nowrap;flex-shrink:0" title="${esc(t.registrationVersionLabel)}" aria-label="${esc(t.registrationVersionLabel)}">${esc(t.registrationVersionLabel.slice(0,2))}</span>`:""}
-          <span class="badge ${t.ladderMode==="ranked"?"badge-neon":"badge-metal"}" style="white-space:nowrap;flex-shrink:0">${t.ladderMode==="ranked"?"積分賽事":"一般賽事"}</span>
+        <div class="lobby-room"><div class="lobby-room-name">${esc(t.name)}</div></div>
+        <div class="lobby-card-right lobby-v12-meta">
+          ${t.registrationVersionLabel?`<span class="badge badge-metal" title="${esc(t.registrationVersionLabel)}" aria-label="${esc(t.registrationVersionLabel)}">${esc(t.registrationVersionLabel.slice(0,2))}</span>`:""}
+          <span class="badge ${t.ladderMode==="ranked"?"badge-neon":"badge-metal"}">${t.ladderMode==="ranked"?"積分賽事":"一般賽事"}</span>
           <span class="lobby-authority ${authorityClass}">${authorityLabel}</span>
           ${t.roomAccessMode==="password"?'<span class="badge badge-metal">🔒 密碼房</span>':""}
-          ${t.systemClosure&&!t.systemClosure.restoredAt?'<span class="badge badge-metal">比賽結束（系統關閉）</span>':roomStatusHtml(displayPhase)}
+          <button type="button" class="lobby-v12-copy" data-action="lobby-copy-code" data-code="${esc(t.code)}" title="點擊複製房號" aria-label="複製房號 ${esc(t.code)}">${esc(t.code)}</button>
+          <span class="lobby-host">主辦 ${esc(t.hostName)}</span>
         </div>
       </div>
       </div>
-      <div class="lobby-time-row">
-        <span class="lobby-time">${esc(timeLabel)}</span>
-        <span class="lobby-expand-label">詳細資料⌄</span>
+      <div class="lobby-v12-stats">
+        <div><span>活動日期</span><strong>${esc(dateLabel)}</strong></div>
+        <button type="button" data-action="lobby-roster-toggle" data-code="${esc(t.code)}" data-value="confirmed" aria-label="查看正取玩家名單"><span>${team?"正取隊伍":t.registrationSelection?"報名人數":"正取名額"}</span><strong>${esc(confirmedText)}</strong></button>
+        <button type="button" data-action="lobby-roster-toggle" data-code="${esc(t.code)}" data-value="waitlist" aria-label="查看備取玩家名單"><span>${team?"備取隊伍":"備取名額"}</span><strong>${esc(waitText)}</strong></button>
       </div>
+      <div class="lobby-v12-stats lobby-v121-timing">
+        <div><span>報名日期</span><strong>${esc(openDateText)}</strong></div>
+        <div><span>報名時間</span><strong>${esc(openTimeText)}</strong></div>
+        <div><span>賽事動態</span><strong class="lobby-v121-dynamic" data-urgency="${esc(dynamicTone)}" ${dynamicAt!=null?`data-registration-countdown="${dynamicAt}" data-lobby-compact-countdown="1" data-code="${esc(t.code)}"`:""}>${esc(dynamicText)}</strong></div>
+      </div>
+      <div class="lobby-v12-actions"><span class="btn btn-ghost lobby-expand-label">詳細資料⌄</span><div class="lobby-card-actions">${lobbyRegistrationButtons(t,loggedIn)}</div></div>
     </summary>
     <div class="lobby-card-detail">
       <div class="lobby-detail-grid">${details.map(x=>`<div>${x}</div>`).join("")}</div>
       ${`<div class="lobby-event-intro-head"><h3>活動介紹</h3><button type="button" class="btn btn-ghost btn-sm lobby-poster-manage" data-poster-manage data-code="${esc(t.code)}" data-poster-has-photo="${posterFullUrl||coverUrl?"1":"0"}" hidden>＋新增照片</button></div>`}
       ${t.eventDescription?`<div class="lobby-description">${esc(t.eventDescription)}</div>`:""}
       <div class="lobby-poster-slot" data-poster-slot>${posterFullUrl?`<figure class="lobby-poster-figure"><button type="button" class="lobby-poster-open" data-poster-open aria-label="放大檢視 ${esc(t.name)} 海報"><img class="lobby-poster-image" src="${esc(posterFullUrl)}" alt="${esc(t.name)} 活動海報" loading="lazy" referrerpolicy="no-referrer"></button><button type="button" class="lobby-poster-zoom" data-poster-open aria-label="放大檢視海報">放大＋</button></figure>`:(coverUrl?`<figure class="lobby-poster-legacy"><img src="${esc(coverUrl)}" alt="${esc(t.name)} 舊版海報縮圖" loading="lazy" referrerpolicy="no-referrer"><figcaption>目前保存的是舊版縮圖；更換為原圖後可清晰放大檢視。</figcaption></figure>`:"")}</div>
+    </div>
+    <div class="lobby-direct-roster">
+      <div class="lobby-roster-toolbar"><strong class="lobby-roster-confirmed-label">正取玩家名單</strong><strong class="lobby-roster-waitlist-label">備取玩家名單</strong><button type="button" class="btn btn-ghost btn-sm" data-action="lobby-roster-toggle" data-code="${esc(t.code)}" data-value="close">收合</button></div>
       ${lobbyPlayerRosterHtml(t)}
-      <div class="lobby-card-actions">${lobbyRegistrationButtons(t,loggedIn)}</div>
+      <p class="lobby-roster-waitlist-unavailable hint">備取公開名單尚未提供。</p>
     </div>
   </details>`;
 }
@@ -17689,6 +17746,8 @@ let tournamentDetailData = null; // publicTournaments data for this code
 let tournamentDetailMyReg = null; // primary registration shown for backward-compatible UI
 let tournamentDetailMyRegs = []; // all active registrations owned by this guardian account
 let tournamentDetailLoading = false;
+let tournamentDetailBoundaryState=null;
+let tournamentDetailLoadEpoch=0;
 let tournamentDetailError = null;
 let tournamentDetailChildConfirmed = false;
 let tournamentDetailBusy = false; // register/cancel button in-flight guard
@@ -18050,59 +18109,67 @@ const TARGET_GROUP_DESCRIPTIONS = {
   children: "限 6 歲以上、13 歲以下參加。",
 };
 
-async function loadTournamentDetail(code){
-  tournamentDetailLoading = true;
+async function loadTournamentDetail(code,{preserveView=false}={}){
+  const epoch=++tournamentDetailLoadEpoch;
+  const uidAtStart=currentAuthUid();
+  const current=()=>epoch===tournamentDetailLoadEpoch&&tournamentDetailCode===code&&uidAtStart===currentAuthUid();
+  const keep=preserveView&&!!tournamentDetailData&&tournamentDetailCode===code;
+  tournamentDetailLoading=!keep;
+  tournamentDetailBoundaryState=keep?{code,pending:true}:null;
   tournamentDetailError = null;
-  render();
+  if(!keep)render();
   try{
     if(window.cloudSync && window.cloudSync.connect){ await window.cloudSync.connect(); }
     if(!cloudAvailable() || !window.cloudSync.getPublicTournamentFull){
-      tournamentDetailError = PUBLIC_TOURNAMENTS_ERROR_MESSAGES.network;
-      tournamentDetailLoading = false; render(); return;
+      throw new Error(PUBLIC_TOURNAMENTS_ERROR_MESSAGES.network);
     }
     const data = await window.cloudSync.getPublicTournamentFull(code);
-    if(!data){ tournamentDetailError = "找不到賽事"; tournamentDetailLoading = false; render(); return; }
-    tournamentDetailData = data;
+    if(!current())return;
+    if(!data)throw new Error("找不到賽事");
     const uid = (typeof firebaseUser!=="undefined" && firebaseUser) ? firebaseUser.uid : null;
-    tournamentDetailMyRegs=[];
-    tournamentDetailMyReg=null;
+    let myRegs=[],myReg=null;
     if(uid){
       const detailBattleMode=(data.battleMode||(data.parsedData&&data.parsedData.meta&&data.parsedData.meta.battleMode))==="team"?"team":"individual";
       let registrationLoaded=false;
       if(data.registrationFlowVersion===3){
         const mine=await window.engagementService.registrationV3Operation({action:'mine',code});
-        tournamentDetailMyReg=mine.hold||null;
-        tournamentDetailMyRegs=mine.hold?[mine.hold]:[];
+        myReg=mine.hold||null;
+        myRegs=mine.hold?[mine.hold]:[];
         registrationLoaded=true;
       }else if(detailBattleMode==="team"&&window.engagementService?.teamRegistration){
         try{
           const mine=await window.engagementService.teamRegistration({action:'mine',code});
-          tournamentDetailMyRegs=(mine?.rows||[]).filter(row=>row&&['confirmed','waitlist'].includes(row.status));
-          tournamentDetailMyReg=tournamentDetailMyRegs[0]||null;
+          myRegs=(mine?.rows||[]).filter(row=>row&&['confirmed','waitlist'].includes(row.status));
+          myReg=myRegs[0]||null;
           registrationLoaded=true;
         }catch(e){console.warn('[BXH team registration mine failed; fallback to registration read]',e)}
       }else if(window.engagementService?.familyRegistration){
         try{
           const mine=await window.engagementService.familyRegistration({action:'mine',code});
-          tournamentDetailMyRegs=(mine?.rows||[]).filter(row=>row&&['confirmed','waitlist','pending_draw'].includes(row.status));
-          tournamentDetailMyReg=tournamentDetailMyRegs.find(row=>!row.familyPlayerId)||tournamentDetailMyRegs[0]||null;
+          myRegs=(mine?.rows||[]).filter(row=>row&&['confirmed','waitlist','pending_draw'].includes(row.status));
+          myReg=myRegs.find(row=>!row.familyPlayerId)||myRegs[0]||null;
           registrationLoaded=true;
         }catch(e){console.warn('[BXH family registration mine failed; fallback to legacy registration read]',e)}
       }
       if(!registrationLoaded&&window.cloudSync.getMyRegistrationForTournament){
-        tournamentDetailMyReg=await window.cloudSync.getMyRegistrationForTournament(code);
-        tournamentDetailMyRegs=tournamentDetailMyReg?[tournamentDetailMyReg]:[];
+        myReg=await window.cloudSync.getMyRegistrationForTournament(code);
+        myRegs=myReg?[myReg]:[];
       }
     }
-    tournamentDetailError = null;
+    if(!current())return;
+    tournamentDetailData=data;tournamentDetailMyRegs=myRegs;tournamentDetailMyReg=myReg;
+    tournamentDetailError = null;tournamentDetailBoundaryState=null;
   }catch(e){
+    if(!current())return;
     tournamentDetailError = mapRegistrationError(e);
+    tournamentDetailBoundaryState=(keep||tournamentDetailData)?{code,failed:true}:null;
   }
   tournamentDetailLoading = false;
   render();
 }
 
 function resetTournamentDetailState(){
+  tournamentDetailLoadEpoch++;tournamentDetailBoundaryState=null;
   tournamentDetailCode = null; tournamentDetailData = null; tournamentDetailMyReg = null; tournamentDetailMyRegs = [];
   tournamentDetailLoading = false; tournamentDetailError = null;
   tournamentDetailChildConfirmed = false; tournamentDetailBusy = false;
@@ -18206,7 +18273,7 @@ function renderTournamentDetailScreen(){
     const acceptingMore=additionalRegistrationAvailable&&!t.eventCancelled&&(effStatus==="open"||effStatus==="full")&&isLoggedIn&&!profileIncomplete;
     const addSelfButton=acceptingMore&&t.targetGroup!=="children"&&!hasSelfRegistration?`<button class="btn btn-primary" data-action="submit-tournament-registration" data-participant-mode="self" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>本人報名</button>`:'';
     const childEntryReason=!childRegistrationAllowed?'此類賽事目前不開放兒童代報名。':t.eventCancelled||effStatus==="cancelled"?'賽事已取消。':effStatus==="closed"?'報名已截止。':effStatus==="scheduled"?'報名尚未開放。':!additionalRegistrationAvailable?'正取與備取名額已滿。':profileIncomplete?'請先完成會員資料。':!isLoggedIn?'請先登入。':'';
-    const addChildButton=childRegistrationAllowed&&acceptingMore?`<button class="btn btn-ghost" data-action="submit-tournament-registration" data-participant-mode="children" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>替兒童報名</button>`:`<button class="btn btn-ghost" type="button" disabled>替兒童報名｜${esc(childEntryReason||'目前無法報名')}</button>`;
+    const addChildButton=childRegistrationAllowed&&acceptingMore?`<button class="btn btn-primary" data-action="submit-tournament-registration" data-participant-mode="children" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>替兒童報名</button>`:`<button class="btn btn-ghost" type="button" disabled>替兒童報名｜${esc(childEntryReason||'目前無法報名')}</button>`;
     actionHtml=`
       <div id="registration-result-panel" class="registration-result-panel">
         <div class="registration-result-head"><span class="registration-result-icon">✓</span><div><div class="registration-result-title">我的報名（${activeMyRegs.length}）</div><div class="registration-result-subtitle">同一會員帳號下，每位參賽者各自保留獨立名額與狀態。</div></div></div>
@@ -18227,7 +18294,7 @@ function renderTournamentDetailScreen(){
       ? `<div class="hint">本場目前未開放線上報名，請依主辦公告參加。</div><button class="btn btn-ghost" disabled>未開放線上報名</button>`
       : `<div class="hint">報名已截止。</div><button class="btn btn-ghost" disabled>不可報名</button>`;
   } else if(effStatus==="scheduled"){
-    actionHtml = `<div>${renderRegistrationCountdown(code,t.registrationOpenAt)}</div><button class="btn btn-ghost" disabled>尚未開放</button>`;
+    actionHtml = `<div class="tournament-v12-countdown">${renderRegistrationCountdown(code,t.registrationOpenAt)}</div>`;
   } else if(!isLoggedIn){
     actionHtml = `<div class="hint">請先登入才能報名。</div><button class="btn btn-primary" data-action="switch-to-player-mode">登入後報名</button>`;
   } else if(profileIncomplete){
@@ -18249,16 +18316,16 @@ function renderTournamentDetailScreen(){
         <button class="btn btn-primary" data-action="submit-tournament-registration" data-participant-mode="children" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${willBeWaitlist?'兒童加入備取':'兒童報名'}</button>
       `:'<div class="hint">此類賽事目前不開放家庭兒童代報名。</div><button class="btn btn-ghost" disabled>兒童報名未開放</button>';
     }else{
-      actionHtml=`<div class="btn-row">
+      actionHtml=`<div class="btn-row tournament-v12-primary-row">
         <button class="btn btn-primary" data-action="submit-tournament-registration" data-participant-mode="self" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${willBeWaitlist?'本人加入備取':'本人報名'}</button>
-        ${childRegistrationAllowed?`<button class="btn btn-ghost" data-action="submit-tournament-registration" data-participant-mode="children" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${willBeWaitlist?'兒童加入備取':'兒童報名'}</button>`:''}
+        ${childRegistrationAllowed?`<button class="btn btn-primary" data-action="submit-tournament-registration" data-participant-mode="children" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${willBeWaitlist?'兒童加入備取':'兒童報名'}</button>`:''}
       </div>`;
     }
   }
   if(t.registrationFlowVersion===3&&!isGuestMode&&!publicTournamentRegistrationLocked(t)){
     const mine=tournamentDetailMyReg;
     const active=mine&&['pending_review','confirmed','waitlist'].includes(mine.status);
-    const status=({waitlist:'備取排隊中',pending_review:'卡位成功・待審核',confirmed:'審核通過・正式正取',rejected:'審核未通過・名額已釋放',cancelled:'已取消報名'})[mine?.status];
+    const status=({waitlist:'備取排隊中',pending_review:'卡位成功・待審核',confirmed:'審核通過・正取成功',rejected:'審核未通過・名額已釋放',cancelled:'已取消報名'})[mine?.status];
     // Preserve the ordinary player entry states instead of replacing every
     // unavailable V3 action with an unexplained refresh button.
     const v3ProfileIncomplete=isLoggedIn&&(!userProfile.realName||typeof userProfile.phone!=="string"||!(userProfile.profileCompleted||['staff','admin','super_admin','tester'].includes(userProfile.role)));
@@ -18269,17 +18336,17 @@ function renderTournamentDetailScreen(){
       if(tournamentDetailError)v3Entry='<p class="hint">無法確認目前報名狀態，請重新整理後再報名。</p>';
       else if(t.eventCancelled||effStatus==="cancelled")v3Entry='<p class="hint">此賽事已取消。</p><button class="btn btn-ghost" disabled>不可報名</button>';
       else if(t.registrationEnabled!==true||!t.publishedAt||t.registrationVisibility!=="public"||t.visibility!=="public")v3Entry='<p class="hint">主辦尚未公開開放線上報名。</p><button class="btn btn-ghost" disabled>尚未開放</button>';
-      else if(effStatus==="scheduled")v3Entry='<div>'+renderRegistrationCountdown(code,t.registrationOpenAt)+'</div><button class="btn btn-ghost" disabled>尚未開放</button>';
+      else if(effStatus==="scheduled")v3Entry='<div class="tournament-v12-countdown">'+renderRegistrationCountdown(code,t.registrationOpenAt)+'</div>';
       else if(effStatus==="closed")v3Entry='<p class="hint">報名已截止。</p><button class="btn btn-ghost" disabled>不可報名</button>';
       else if(!isLoggedIn)v3Entry='<p class="hint">請先登入玩家帳號才能報名。</p><button class="btn btn-primary" data-action="v3-entry-login" data-code="'+esc(code)+'">登入後報名</button>';
       else if(v3ProfileIncomplete)v3Entry='<p class="hint">請先完成玩家資料（本名、手機及會員資料）才能報名。</p><button class="btn btn-primary" data-action="v3-entry-profile" data-code="'+esc(code)+'">前往完成資料</button>';
       else if(full&&!hasWaitlist)v3Entry='<p class="hint">正取名額已全部保留（含待審核），目前沒有備取名額。</p><button class="btn btn-ghost" disabled>已額滿</button>';
-      else if(['open','full'].includes(effStatus))v3Entry=`<button class="btn btn-primary" data-action="v3-join" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${full?'加入備取':'立即報名・卡位'}</button>`;
+      else if(['open','full'].includes(effStatus))v3Entry=`<button class="btn btn-primary" data-action="v3-join" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${full?'加入備取':'本人報名'}</button>`;
       else v3Entry='<p class="hint">目前無法報名，請確認賽事狀態。</p><button class="btn btn-ghost" disabled>不可報名</button>';
     }
     const canCancel=active&&t.cancellationDeadline&&now<t.cancellationDeadline;
-    actionHtml=`<div class="registration-result-panel" id="registration-result-panel"><div class="registration-result-title">${esc(status||'V3 先卡位後審核')}</div>
-      <p class="hint">${active?(mine.status==='waitlist'?'目前排隊備取，名額釋出後依序轉為待審核。':mine.status==='pending_review'?'已為您保留名額，等待主辦方審核。':'已取得正式參賽資格。'):'送出報名後先保留名額，經審核通過才成為正式正取。'}</p>
+    actionHtml=`<div class="registration-result-panel" id="registration-result-panel"><div class="registration-result-title">${esc(status||'報名')}</div>
+      <p class="hint">${active?(mine.status==='waitlist'?'目前排隊備取，名額釋出後依序轉為待審核。':mine.status==='pending_review'?'已為您保留名額，等待主辦方審核；目前尚未取得正式參賽資格。':'已取得正式參賽資格。'):'送出報名後先保留名額，經審核通過才成為正式正取。'}</p>
       ${status&&mine.sequence?'<p>報名受理序號：'+esc(String(mine.sequence))+'</p><p class="hint">此序號為歷史受理順序，並非目前排隊順位。</p>':''}
       ${tournamentDetailError?'<p role="alert">'+esc(tournamentDetailError)+'</p>':''}
       ${v3Entry}
@@ -18291,61 +18358,68 @@ function renderTournamentDetailScreen(){
     if(isLoggedIn&&!isGuestMode&&activeMyRegs.some(r=>r.status==="confirmed"))actionHtml+='<div class="tournament-detail-bottom-actions"><button class="btn btn-primary" data-action="switch-to-team-lineup" data-code="'+esc(code)+'">本隊出場順序｜隊長排陣</button></div>';
   }
 
+  const boundaryState=typeof tournamentDetailBoundaryState!=="undefined"?tournamentDetailBoundaryState:null;
+  if(boundaryState?.code===code&&(boundaryState.pending||boundaryState.failed)){
+    actionHtml=boundaryState.pending?'<div class="tournament-v12-countdown" role="status">時間已到，確認報名狀態中…</div>':`<button class="btn btn-ghost" data-action="reload-tournament-detail" data-code="${esc(code)}">狀態確認失敗，重新整理</button>`;
+  }
+  const quotaLabel=t.registrationSelection?'報名／參賽名額':(isTeamBattle?'正取隊伍':'正取名額');
+  const quotaValue=unlimitedCapacity?`${participantCount} 人已報名／不限人數`:t.registrationSelection?`${t.registeredCount||0} 人報名（不限額）／正取 ${t.registrationSelection.capacity} 人`:`${participantCount} / ${t.capacity||0}`;
+  const quotaRemaining=unlimitedCapacity||t.registrationSelection?"":`剩餘 ${confirmedRemaining}${isTeamBattle?" 隊":" 人"}`;
+  const waitValue=t.waitlistEnabled?`${t.waitlistCount||0} / ${t.waitlistCapacity||0}`:"未開放備取";
+  const waitRemaining=t.waitlistEnabled?`剩餘 ${waitlistRemaining}${isTeamBattle?" 隊":" 人"}`:"";
   return authShellOpen() + `
     <div class="tournament-detail-brand">${authBrandHeader()}</div>
     ${isLoggedIn&&!isGuestMode?window.BXHGroupStageUi?.slot(code,"player")||"":""}
-    <div class="panel tournament-detail-panel tournament-action-panel tournament-info-panel">
-      <div class="panel-title">報名</div>
-      <p class="hint">${esc(t.name||code)}</p>
-      ${actionHtml}
-      ${publicTournamentRegistrationLocked(t)?"":`<div class="tournament-detail-bottom-actions is-single"><button class="btn btn-ghost" data-action="back-to-find-events">← 返回賽事列表</button></div>`}
-    </div>
+    <div class="tournament-v12-detail">
+    ${publicTournamentRegistrationLocked(t)?"":`<button class="btn btn-ghost tournament-v12-back" data-action="back-to-find-events">← 返回賽事列表</button>`}
     <div class="panel tournament-detail-panel tournament-summary-panel tournament-info-panel">
-      <div class="panel-title">${esc(t.name||code)}</div>
-      <div class="grid tournament-detail-grid tournament-summary-grid tournament-info-grid">
-        <div class="stat-box"><div class="label">賽事代碼</div><div class="value small">${esc(code)}</div></div>
-        <div class="stat-box"><div class="label">賽事狀況</div><div class="value small">${esc(publicEventLifecycleStatus(t).label)}</div></div>
-        <div class="stat-box"><div class="label">活動對象</div><div class="value small">${esc(TARGET_GROUP_LABELS[t.targetGroup]||"公開組")}</div></div>
+      <div class="tournament-v12-title"><div class="panel-title">${esc(t.name||code)}</div><span class="badge badge-metal">${esc(boundaryState?.code===code&&boundaryState.failed?"狀態待確認":boundaryState?.code===code&&boundaryState.pending?"狀態確認中":REGISTRATION_STATUS_LABELS[effStatus]||effStatus)}</span></div>
+      <div class="tournament-v12-meta"><span>${esc(code)}</span><span>${esc(TARGET_GROUP_LABELS[t.targetGroup]||"公開組")}</span><span>${esc(publicEventLifecycleStatus(t).label)}</span></div>
+      <div class="grid tournament-v12-two">
         <div class="stat-box"><div class="label">日期</div><div class="value small">${esc(t.eventDate||"—")}</div></div>
-        <div class="stat-box"><div class="label">地點</div><div class="value small venue-detail-value">
+        <div class="stat-box"><div class="label">報名費</div><div class="value small">${t.fee!=null?esc(String(t.fee))+" 元":"免費"}</div></div>
+      </div>
+      <div class="grid tournament-v12-two tournament-v12-quota">
+        <div class="stat-box"><div class="label">${quotaLabel}</div><div class="value">${esc(quotaValue)}</div><p class="hint">${esc(quotaRemaining)}</p></div>
+        <div class="stat-box"><div class="label">${isTeamBattle?"備取隊伍":"備取名額"}</div><div class="value">${esc(waitValue)}</div><p class="hint">${esc(waitRemaining)}</p></div>
+      </div>
+      <div class="tournament-v12-action">${actionHtml}</div>
+    </div>
+    <div class="panel tournament-detail-panel tournament-info-panel">
+      <div class="panel-title">活動資訊</div>
+      <div class="grid tournament-v12-two">
+        <div class="stat-box"><div class="label">開賽時間</div><div class="value small">${esc(typeof t.startAt==='number'?formatTournamentDetailDateTime(t.startAt):t.startAt||"—")}</div></div>
+        <div class="stat-box"><div class="label">報到時間</div><div class="value small">${esc(t.checkInAt||"—")}</div></div>
+        <div class="stat-box tournament-v12-venue"><div class="label">地點</div><div class="value small venue-detail-value">
           <span class="venue-detail-name">${esc(publicVenue.name||t.location||"—")}</span>
           ${publicVenue.address?`<span class="venue-detail-address-row"><span class="venue-detail-address">${esc(publicVenue.address)}</span>${renderVenueNavigationMenu(publicVenue)}</span>`:renderVenueNavigationMenu(publicVenue)}
         </div></div>
-        <div class="stat-box"><div class="label">報到時間</div><div class="value small">${esc(t.checkInAt||"—")}</div></div>
-        <div class="stat-box"><div class="label">開賽時間</div><div class="value small">${esc(typeof t.startAt==='number'?formatTournamentDetailDateTime(t.startAt):t.startAt||"—")}</div></div>
         <div class="stat-box"><div class="label">對戰形式</div><div class="value small">${isTeamBattle?esc(teamSize+"V"+teamSize+" 團體戰"):"個人戰"}</div></div>
         <div class="stat-box"><div class="label">賽事制度</div><div class="value small">${esc(FORMAT_LABELS[t.formatType]||(t.formatType||"—"))}</div></div>
-        <div class="stat-box"><div class="label">報名費</div><div class="value small">${t.fee!=null?esc(String(t.fee))+" 元":"免費"}</div></div>
       </div>
-      <div class="tournament-info-foot">
-        <div class="tournament-info-foot-label">參賽說明</div>
-        <p class="tournament-info-foot-text">${esc(TARGET_GROUP_DESCRIPTIONS[t.targetGroup]||TARGET_GROUP_DESCRIPTIONS.open)}</p>
-      </div>
+      <div class="tournament-info-foot"><div class="tournament-info-foot-label">參賽說明</div><p class="tournament-info-foot-text">${esc(TARGET_GROUP_DESCRIPTIONS[t.targetGroup]||TARGET_GROUP_DESCRIPTIONS.open)}</p></div>
     </div>
     <div class="panel tournament-detail-panel tournament-registration-info tournament-info-panel">
       <div class="panel-title">報名資訊</div>
-      <div class="grid tournament-detail-grid tournament-registration-grid tournament-info-grid">
+      <div class="grid tournament-v12-dates">
         <div class="stat-box"><div class="label">報名開放時間</div><div class="value small">${esc(isCommunityQuickRegistration(t)&&t.registrationOpenAt==null?"儲存後立即開放":formatTournamentDetailDateTime(t.registrationOpenAt))}</div></div>
         <div class="stat-box"><div class="label">報名截止時間</div><div class="value small">${esc(isCommunityQuickRegistration(t)&&t.registrationCloseAt==null?"房主關閉報名或開賽前":formatTournamentDetailDateTime(t.registrationCloseAt))}</div></div>
         <div class="stat-box"><div class="label">取消報名期限</div><div class="value small">${esc(isCommunityQuickRegistration(t)&&t.cancellationDeadline==null?"開賽前皆可取消":formatTournamentDetailDateTime(t.cancellationDeadline))}</div></div>
-        <div class="stat-box"><div class="label">報名狀態</div><div class="value small">${esc(REGISTRATION_STATUS_LABELS[effStatus]||effStatus)}</div></div>
-        <div class="stat-box"><div class="label">${t.registrationSelection?'報名／參賽名額':(isTeamBattle?'正取隊伍':'正取名額')}</div><div class="value small">${unlimitedCapacity?`${participantCount} 人已報名／不限人數`:t.registrationSelection?`${t.registeredCount||0} 人報名（不限額）／正取 ${t.registrationSelection.capacity} 人`:`${participantCount} / ${t.capacity||0}（剩餘 ${confirmedRemaining}${isTeamBattle?" 隊":" 人"}）`}</div></div>
-        <div class="stat-box"><div class="label">${isTeamBattle?"備取隊伍":"備取名額"}</div><div class="value small">${t.waitlistEnabled ? `${t.waitlistCount||0} / ${t.waitlistCapacity||0}（剩餘 ${waitlistRemaining}${isTeamBattle?" 隊":" 人"}）` : "未開放備取"}</div></div>
       </div>
       ${t.eventDescription ? `<div class="tournament-info-foot"><div class="tournament-info-foot-label">活動說明</div><p class="tournament-info-foot-text">${esc(t.eventDescription)}</p></div>` : ""}
       ${t.registrationNotes ? `<div class="tournament-info-foot"><div class="tournament-info-foot-label">報名注意事項</div><p class="tournament-info-foot-text">${esc(t.registrationNotes)}</p></div>` : ""}
     </div>
     ${renderTournamentStandardTemplate(t)}
-    ${!isTeamBattle && !isGuestMode && isLoggedIn && !myReg ? `<div class="panel tournament-detail-panel tournament-info-panel">
-      <div class="panel-title">本次報名資料</div>
-      <div class="grid grid-2 tournament-detail-grid">
+    ${!isTeamBattle && !isGuestMode && isLoggedIn && !myReg ? `<details class="panel tournament-detail-panel tournament-info-panel tournament-v12-profile"><summary><span>本次報名資料</span><span class="hint">已自動帶入 ⌄</span></summary>
+      <div class="grid tournament-v12-two">
         <div class="stat-box"><div class="label">姓名</div><div class="value small">${esc(userProfile.realName||"—")}</div></div>
         <div class="stat-box"><div class="label">公開名稱</div><div class="value small">${esc(userProfile.displayName||userProfile.nickname||userProfile.realName||"—")}</div></div>
-        <div class="stat-box"><div class="label">手機</div><div class="value small">${esc(userProfile.phone||"—")}</div></div>
-        <div class="stat-box"><div class="label">Email</div><div class="value small">${esc(userProfile.email||firebaseUser.email||"—")}</div></div>
+        <div class="stat-box tournament-v12-venue"><div class="label">手機</div><div class="value small">${esc(userProfile.phone||"—")}</div></div>
+        <div class="stat-box tournament-v12-venue"><div class="label">Email</div><div class="value small">${esc(userProfile.email||firebaseUser.email||"—")}</div></div>
       </div>
       <p class="hint" style="margin-top:8px;">以上資料已由您的 BXH 會員帳號自動帶入，不需要重新填寫。</p>
-    </div>` : ""}
+    </details>` : ""}
+    </div>
     ${renderModal()}
   </div>`;
 }
@@ -24370,6 +24444,19 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       }
     })();return;
   }
+  if(action==="lobby-copy-code"){
+    const code=target.getAttribute("data-code");if(code)copyTextToClipboard(code,"已複製房號："+code);return;
+  }
+  if(action==="lobby-roster-toggle"){
+    const card=target.closest("details[data-lobby-code]"),group=target.getAttribute("data-value");
+    if(!card)return;
+    if(group==="close"||(card.open&&card.dataset.lobbyRosterView===group)){
+      delete card.dataset.lobbyRosterView;const roster=card.querySelector(".lobby-direct-roster .lobby-roster-block");if(roster)roster.open=false;card.open=false;
+    }else if(group==="confirmed"||group==="waitlist"){
+      card.dataset.lobbyRosterView=group;card.open=true;syncLobbyRosterView(card);
+    }
+    reconcileLobbyRosterWatches();return;
+  }
   if(action==="toggle-lobby-section"){
     const section=target.getAttribute("data-section");
     if(Object.prototype.hasOwnProperty.call(lobbySectionExpanded,section)){
@@ -24696,6 +24783,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="reload-tournament-detail"){
     const code = target.getAttribute("data-code") || tournamentDetailCode;
     if(!code) return;
+    if(tournamentDetailBoundaryState?.code===code&&tournamentDetailData){if(!tournamentDetailBoundaryState.pending)void loadTournamentDetail(code,{preserveView:true});return;}
     tournamentDetailLoading = true; tournamentDetailError = null;
     render();
     loadTournamentDetail(code);
@@ -28241,9 +28329,16 @@ window.addEventListener("scroll",()=>{ if(accountMenuOpen) positionAccountMenuOv
 
 document.addEventListener("click", (e)=>{
   const target = e.target.closest("[data-action]");
-  if(!target) return;
+  if(!target){
+    const summary=e.target.closest("summary"),card=summary?.parentElement;
+    if(card?.matches("details[data-lobby-roster-view][open]")){
+      e.preventDefault();delete card.dataset.lobbyRosterView;const roster=card.querySelector(".lobby-direct-roster .lobby-roster-block");if(roster)roster.open=false;reconcileLobbyRosterWatches();
+    }
+    return;
+  }
   const action = target.getAttribute("data-action");
   if(target.getAttribute("data-lobby-blocked")==="true"){e.preventDefault();return;}
+  if(target.closest("summary")?.parentElement?.matches("details[data-lobby-code]"))e.preventDefault();
   if(action==="open-match"){
     const matchId=target.getAttribute("data-id")||"";
     if(matchId && matchId===bracketCorrectionSuppressClickId && Date.now()<bracketCorrectionSuppressClickUntil){

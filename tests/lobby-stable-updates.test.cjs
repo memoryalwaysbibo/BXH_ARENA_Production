@@ -176,24 +176,24 @@ test('metadata-only server/cache/pending transitions change eligibility and sche
   const h = harness(), items = [row()];
   const actions = () => h.actions(h.summary(items[0]), true);
   h.apply(items, { source: fresh(items, { fromCache: true }) }); h.frame();
-  assert.doesNotMatch(actions(), />查看與報名</);
+  assert.doesNotMatch(actions(), />前往報名</);
   assert.match(actions(), />查看資訊（報名狀態待確認）</);
   assert.equal(h.apply(items, { source: fresh(items) }), true);
   assert.equal(h.frames.size, 1); h.frame();
-  assert.match(actions(), />查看與報名</);
+  assert.match(actions(), />前往報名</);
   assert.equal(h.apply(items, { source: fresh(items, { hasPendingWrites: true }) }), true); h.frame();
-  assert.doesNotMatch(actions(), />查看與報名</);
+  assert.doesNotMatch(actions(), />前往報名</);
   assert.equal(h.state().freshness, 'unknown');
   h.apply(items, { source: fresh(items) }); h.frame();
   h.apply(items, { source: fresh(items, { fromCache: true }) }); h.frame();
-  assert.doesNotMatch(actions(), />查看與報名</);
+  assert.doesNotMatch(actions(), />前往報名</);
 });
 
 test('missing eligibility fields and omitted rooms never preserve a false signup claim', () => {
   const h = harness();
   const missing = row({ registrationEnabled: undefined, registrationStatus: undefined, registrationOpenAt: undefined });
   h.apply([missing], { source: fresh([missing]) }); h.frame();
-  assert.doesNotMatch(h.actions(h.summary(missing), true), />查看與報名</);
+  assert.doesNotMatch(h.actions(h.summary(missing), true), />前往報名</);
   h.apply([], { source: fresh([], { fromCache: true }) }); h.frame();
   assert.deepEqual(Array.from(h.state().cache), [], 'Cache must remain faithful to the actual snapshot');
   assert.doesNotMatch(h.run('renderTournamentLobby({loggedIn:true})'), /data-lobby-code=/);
@@ -203,7 +203,7 @@ test('missing source metadata and invalid counts or capacities cannot authorize 
   const h = harness(), items = [row()];
   for (const source of [null, { ok: true }, { ok: true, fromCache: false }, { ok: true, hasPendingWrites: false }]) {
     h.apply(items, { source }); h.frame();
-    assert.doesNotMatch(h.actions(h.summary(items[0]), true), />查看與報名</);
+    assert.doesNotMatch(h.actions(h.summary(items[0]), true), />前往報名</);
   }
   for (const patch of [{ confirmedCount: undefined }, { confirmedCount: -1 }, { capacity: undefined },
     { capacity: 0 }, { waitlistCount: undefined }, { waitlistCapacity: -1 }]) {
@@ -221,7 +221,7 @@ test('confirmed full, closed and cancelled snapshots immediately remove signup w
   ]) {
     h.apply([item], { source: fresh([item]) });
     const actions = h.actions(h.summary(item), true);
-    assert.doesNotMatch(actions, />查看與報名</, label);
+    assert.doesNotMatch(actions, />前往報名</, label);
     assert.doesNotMatch(actions, /data-action="lobby-register"/, label);
   }
 });
@@ -375,12 +375,12 @@ test('a newer snapshot may replace a superseded registration boundary before the
 test('wall-clock cutoff without a snapshot immediately removes signup wording', async () => {
   const h = harness(), items = [row({ registrationCloseAt: 1800000000100 })];
   h.apply(items, { source: fresh(items) }); h.frame();
-  assert.match(h.actions(h.summary(items[0]), true), />查看與報名</);
+  assert.match(h.actions(h.summary(items[0]), true), />前往報名</);
   h.advance(100); h.tick(); await microtasks();
   assert.equal(h.queries.length, 1); assert.equal(h.frames.size, 1);
   assert.equal(h.state().cache, items, 'Do not blank the lobby while the boundary query is pending');
   assert.match(h.actions(h.summary(items[0]), true), /報名截止/);
-  assert.doesNotMatch(h.actions(h.summary(items[0]), true), />查看與報名</);
+  assert.doesNotMatch(h.actions(h.summary(items[0]), true), />前往報名</);
   h.tick(); await microtasks(); assert.equal(h.queries.length, 1);
   h.queries[0].resolve(fresh(items)); await microtasks();
 });
@@ -792,4 +792,106 @@ test('standard PTN proof refresh has a finite retry budget and never retries the
   assert.equal(watches.length,standard?4:1);
   assert.match(h.roster(h.summary(raw)),/名單暫時無法確認/);
  }
+});
+
+test('V12 compact card has one registration entry and direct, independently keyed roster numbers',()=>{
+  const h=harness();
+  const rows=[row({name:'Fixture event',fee:200,capacity:64,confirmedCount:2,waitlistCapacity:8,waitlistCount:1})];
+  h.apply(rows,{source:fresh(rows)});
+  const card=h.run('lobbyCard(lobbySummary(publicTournamentsCache[0]),"registration",true)');
+  const summary=card.slice(0,card.indexOf('</summary>'));
+  assert.match(summary,/Fixture event/);
+  assert.match(summary,/活動日期<\/span><strong>06\/01/);
+  assert.doesNotMatch(summary,/報名費用/);
+  assert.match(card.slice(card.indexOf("</summary>")),/報名費｜200 元/);
+  assert.match(summary,/報名日期/);
+  assert.match(summary,/報名時間/);
+  assert.match(summary,/賽事動態/);
+  assert.match(summary,/data-value="confirmed"[^>]*><span>正取名額<\/span><strong>2\/64/);
+  assert.match(summary,/data-value="waitlist"[^>]*><span>備取名額<\/span><strong>1\/8/);
+  assert.equal((card.match(/data-action="view-public-tournament"/g)||[]).length,1);
+  assert.ok(card.indexOf('lobby-card-actions')<card.indexOf('lobby-card-detail'));
+  assert.ok(card.indexOf('lobby-direct-roster')>card.indexOf('lobby-card-detail'));
+  assert.equal(h.run('lobbyCompactDate("1796424480000")'),'12/05');
+  assert.equal(h.queries.length,0);
+});
+
+test('direct roster selection opens just the requested existing public group',()=>{
+  const h=harness();
+  const confirmed={open:false,getAttribute:()=> 'roster-confirmed'},waitlist={open:false,getAttribute:()=> 'roster-waitlist'};
+  const roster={open:false,querySelectorAll:()=>[confirmed,waitlist]};
+  const fixture={open:true,dataset:{lobbyRosterView:'waitlist'},querySelector:()=>roster};
+  h.context.fixture=fixture;
+  h.run('syncLobbyRosterView(fixture)');
+  assert.equal(roster.open,true);assert.equal(confirmed.open,false);assert.equal(waitlist.open,true);
+  fixture.dataset.lobbyRosterView='confirmed';h.run('syncLobbyRosterView(fixture)');
+  assert.equal(confirmed.open,true);assert.equal(waitlist.open,false);
+});
+
+test('boundary detail refresh retains prior view, commits only fresh matching context, and fails closed',async()=>{
+  const h=harness();
+  let resolve,reject;
+  const deferred=()=>new Promise((a,b)=>{resolve=a;reject=b;});
+  h.context.currentAuthUid=()=>h.context.firebaseUser?.uid||'';
+  h.context.tournamentDetailLoadEpoch=0;
+  h.context.tournamentDetailCode='BXH-FIXTURE-A';
+  h.context.tournamentDetailData={code:'BXH-FIXTURE-A',name:'before'};
+  h.context.tournamentDetailMyRegs=[];
+  h.context.tournamentDetailMyReg=null;
+  h.context.tournamentDetailBoundaryState=null;
+  h.context.tournamentDetailLoading=false;
+  h.context.tournamentDetailError=null;
+  h.window.cloudSync.getPublicTournamentFull=()=>deferred();
+  h.window.cloudSync.getMyRegistrationForTournament=async()=>null;
+  h.run(between(core,'async function loadTournamentDetail(', '\nfunction resetTournamentDetailState'));
+  const initialRenders=h.renders();
+  let pending=h.run('loadTournamentDetail(tournamentDetailCode,{preserveView:true})');
+  await microtasks();
+  assert.equal(h.context.tournamentDetailLoading,false);
+  assert.equal(h.context.tournamentDetailBoundaryState.pending,true);
+  assert.equal(h.context.tournamentDetailData.name,'before');
+  assert.equal(h.renders(),initialRenders);
+  resolve({code:'BXH-FIXTURE-A',name:'after'});await pending;
+  assert.equal(h.context.tournamentDetailData.name,'after');
+  assert.equal(h.context.tournamentDetailBoundaryState,null);
+  pending=h.run('loadTournamentDetail(tournamentDetailCode,{preserveView:true})');
+  await microtasks();reject(new Error('fixture offline'));await pending;
+  assert.equal(h.context.tournamentDetailData.name,'after');
+  assert.equal(h.context.tournamentDetailBoundaryState.failed,true);
+  pending=h.run('loadTournamentDetail(tournamentDetailCode,{preserveView:true})');
+  await microtasks();h.context.tournamentDetailCode='BXH-FIXTURE-B';resolve({name:'late'});await pending;
+  assert.equal(h.context.tournamentDetailData.name,'after');
+});
+
+test('V12.1 personal state and cancellation remain independent of signup closure',()=>{
+ const h=harness(), item=row({registrationCloseAt:1799999999999});
+ h.context.myRegistrationsCache=[{tournamentCode:item.code,status:'confirmed',registrationFlowVersion:3,attemptId:'attempt-fixture'}];
+ h.apply([item],{source:fresh([item])});
+ const actions=()=>h.actions(h.summary(item),true);
+ assert.match(actions(),/已報名（正取）/);
+ assert.match(actions(),/查看報名/);
+ assert.match(actions(),/data-attempt-id="attempt-fixture"/);
+ assert.doesNotMatch(actions(),/報名截止/);
+ h.context.myRegistrationsCache=[{tournamentCode:item.code,status:'waitlist'}];
+ item.cancellationDeadline=1799999999999;
+ assert.match(actions(),/已報名（備取）/);
+ assert.match(actions(),/報名截止/);
+ assert.doesNotMatch(actions(),/cancel-my-registration/);
+ assert.doesNotMatch(h.actions(h.summary(item),false),/已報名|cancel-my-registration/);
+});
+test('V12.1 compact timing and pre-entry use the existing local clock',()=>{
+ const h=harness(), item=row({registrationOpenAt:1800003300000,registrationStatus:'scheduled'});
+ h.apply([item],{source:fresh([item])});
+ assert.match(h.actions(h.summary(item),true),/>前往報名</);
+ assert.doesNotMatch(h.actions(h.summary(item),false),/>前往報名</);
+ const card=()=>h.run('lobbyCard(lobbySummary(publicTournamentsCache[0]),"waiting",true)');
+ assert.match(card(),/55:00/);
+ assert.match(card(),/data-lobby-compact-countdown="1"/);
+ h.advance(3000000);
+ assert.match(card(),/05:00/);
+ assert.match(card(),/data-urgency="soon"/);
+ h.advance(240000);
+ assert.match(card(),/01:00/);
+ assert.match(card(),/data-urgency="urgent"/);
+ assert.equal(h.queries.length,0);
 });
