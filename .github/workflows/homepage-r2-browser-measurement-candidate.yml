@@ -1,0 +1,21 @@
+name: Homepage R2 browser measurement candidate
+on:
+  pull_request:
+    paths:
+      - 'modules/main-app/homepage-r2.js'
+      - 'modules/main-app/core.js'
+      - 'tests/homepage-r2-browser-measurement.test.cjs'
+      - '.github/workflows/homepage-r2-browser-measurement-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  measurement:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check modules/main-app/core.js && node --test tests/homepage-r2-browser-measurement.test.cjs

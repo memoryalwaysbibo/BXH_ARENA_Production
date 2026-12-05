@@ -5790,16 +5790,18 @@ function clearHomepageR2View(){
   homepageR2DetailReads.clear();homepageR2PageVersion=null;
   publicTournamentsCache=null;publicTournamentsLastSignature=null;publicTournamentsFreshness="unknown";publicTournamentsDataRevision++;
 }
-function useR1HomepageForContext(){
+function useR1HomepageForContext(reason="full_list"){
   if(!homepageR2Controller&&!homepageR2Eligible())return;
+  window.BXHHomepageR2?.measurement?.finish(reason);
   homepageR2FallbackGeneration=lobbyGeneration;
   stopPublicTournamentsRealtime();clearHomepageR2View();publicTournamentsReconcilePromise=null;
   if(isTournamentLobbyVisible()){startPublicTournamentsRealtime();void reconcilePublicTournamentsNow("r2-fallback");requestLobbyRender();}
 }
 function beginHomepageR2(context){
   if(!homepageR2Eligible()||homepageR2Controller)return false;
+  window.BXHHomepageR2?.measurement?.start();
   const api=window.cloudSync;
-  if(typeof api?.readArenaHomeR2!=="function"||typeof api?.watchArenaHomeR2Version!=="function"){homepageR2FallbackGeneration=lobbyGeneration;return false;}
+  if(typeof api?.readArenaHomeR2!=="function"||typeof api?.watchArenaHomeR2Version!=="function"){window.BXHHomepageR2?.measurement?.finish("unavailable");homepageR2FallbackGeneration=lobbyGeneration;return false;}
   const valid=()=>lobbyContextIsCurrent(context)&&isTournamentLobbyVisible()&&homepageR2Eligible();
   clearHomepageR2View();publicTournamentsCache=[];
   const controller=window.BXHHomepageR2.create({
@@ -5810,9 +5812,10 @@ function beginHomepageR2(context){
       const prior=new Map((publicTournamentsCache||[]).filter(x=>x.__r2DetailLoaded).map(x=>[x.code,x]));
       const items=cards.map(card=>{const raw=window.BXHHomepageR2.toLobbyItem(card);const old=prior.get(raw.code);return old&&old.__r2Version===version?{...old,...raw}:raw;});
       publicTournamentsRealtimeCanSkipPoll=server;
+      if(server)window.BXHHomepageR2?.measurement?.confirmed();
       applyPublicTournamentItems(items,{source:{ok:true,r2:true,fromCache:!server,hasPendingWrites:false}});
       if(!server)requestLobbyRender();
-    },fallback:()=>{if(valid()&&homepageR2Controller===controller)useR1HomepageForContext();}
+    },fallback:reason=>{if(valid()&&homepageR2Controller===controller)useR1HomepageForContext(reason);}
   });
   homepageR2Controller=controller;publicTournamentsRealtimeUnsub=()=>{controller.stop();if(homepageR2Controller===controller){homepageR2Controller=null;clearHomepageR2View();}};
   controller.start();requestLobbyRender();return true;
@@ -5861,6 +5864,7 @@ function detachPublicTournamentsRealtime(){
   if(dispose){try{dispose();}catch(e){}}
 }
 function stopPublicTournamentsRealtime(){
+  window.BXHHomepageR2?.measurement?.finish("leave");
   stopLobbyRosterWatches();
   detachPublicTournamentsRealtime();
   publicTournamentsRealtimeRetryPending=false;
@@ -21059,6 +21063,7 @@ function render(){
   if(appPhase==="watch-error"){ app.innerHTML = renderWatchErrorScreen(); return; }
   if(isTournamentLobbyVisible()){
     __viewportSnapshot.lobbyPatched=renderStableLobbyScreen(app,appPhase==="guest-lobby"?renderGuestLobbyScreen():renderPlayerCenterScreen());
+    if(homepageR2Controller&&publicTournamentsFreshness==="server"&&!document.hidden&&!lobbyRenderPending&&app.querySelector(".lobby-filter-summary [data-action=homepage-r2-full-list]"))window.BXHHomepageR2?.measurement?.rendered();
     bindAuthInputs();bindDynamicInputs();
     return;
   }
@@ -24563,10 +24568,11 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       if(homepageR2Controller){void homepageR2Controller.refresh();return;}
       if(publicTournamentsLoading)return;
       publicTournamentsLoading=true;
+      window.BXHHomepageR2?.measurement?.start();
       (async()=>{
         try{await window.cloudSync?.connect?.();if(lobbyContextIsCurrent(context)&&cloudAvailable()&&beginHomepageR2(context))return;}catch{}
         finally{if(lobbyContextIsCurrent(context))publicTournamentsLoading=false;}
-        if(!lobbyContextIsCurrent(context))return;homepageR2FallbackGeneration=lobbyGeneration;
+        if(!lobbyContextIsCurrent(context))return;window.BXHHomepageR2?.measurement?.finish("connect");homepageR2FallbackGeneration=lobbyGeneration;
         handleAction(action,target);
       })();return;
     }
@@ -24643,7 +24649,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       format: document.getElementById("fe-format")?.value || "all"
     };
     findEventsFiltersOpen = false;
-    if(homepageR2Controller)useR1HomepageForContext();
+    if(homepageR2Controller)useR1HomepageForContext("filter");
     renderPreservingScroll();
     return;
   }
@@ -24651,7 +24657,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     findEventsFilters = Object.assign({}, findEventsFilters, {
       keyword: document.getElementById("fe-quick-search")?.value.trim() || ""
     });
-    if(homepageR2Controller)useR1HomepageForContext();
+    if(homepageR2Controller)useR1HomepageForContext("filter");
     renderPreservingScroll();
     return;
   }
