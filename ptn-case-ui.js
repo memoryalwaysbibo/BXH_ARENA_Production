@@ -109,6 +109,7 @@
       const c=v.detail;
       return frame('<p>'+h(c.id)+' · '+h(labels[c.status])+'</p><h4>'+h(c.event||c.room)+'</h4><p>'+h(c.room)+' · '+format.format(c.at)+'</p><p>'+
         (c.source==='system'?'受影響主辦':'申訴人')+'　'+h(c.fullName||'帳號未登記全名')+'</p><p>異常說明　'+h(c.reason)+'</p>'+
+        (c.systemDetection&&c.source==='host'?'<p>系統也偵測到此筆差額：應扣 '+h(c.systemDetection.expected)+' 張，庫存實扣 '+h(c.systemDetection.charged)+' 張。</p>':'')+
         (c.acceptedAt?'<p>受理時間　'+format.format(c.acceptedAt)+'</p>':'')+
         (admin&&c.status==='pending'?button('開始處理','start',c.id):'')+
         (c.owner&&c.source==='host'&&c.status!=='closed'&&!c.proposal&&!c.resultVersion?button('取消申訴','withdraw',c.id):'')+progress(v,c)+button('返回案件清單','back'));
