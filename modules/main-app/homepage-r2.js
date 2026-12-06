@@ -2,8 +2,13 @@
 (function(root){
 'use strict';
 const ENABLED=true;
-// Candidate only: independently authorized release required before enabling transport.
-const TRANSPORT_ENABLED=false;
+// Owner-approved finite pilot. Default outside this window is OFF, including cached clients.
+const TRANSPORT_ENABLED=true;
+const TRANSPORT_START_MS=Date.parse("2026-12-06T04:00:00.000Z");
+const TRANSPORT_END_MS=Date.parse("2026-12-13T04:00:00.000Z");
+function transportWindowActive(now=Date.now()){
+ return TRANSPORT_ENABLED&&Number.isFinite(now)&&now>=TRANSPORT_START_MS&&now<TRANSPORT_END_MS;
+}
 const validVersion=v=>Number.isSafeInteger(v)&&v>=0;
 const validID=id=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id);
 const validCards=cards=>Array.isArray(cards)&&cards.length<=20&&cards.every(c=>c&&validID(c.id)&&typeof c.name==='string'&&c.visibility==='public')&&new Set(cards.map(c=>c.id)).size===cards.length;
@@ -34,7 +39,7 @@ function createMeasurement(now=()=>root.performance.now(),onCompleted=()=>{}){
  });
 }
 const transport=createSampledTransport({enabled:TRANSPORT_ENABLED,send:event=>root.cloudSync?.submitHomepageR2BrowserMeasurement?.(event)});
-const measurement=createMeasurement(undefined,event=>transport.submit(event));
+const measurement=createMeasurement(undefined,event=>{if(transportWindowActive())transport.submit(event);});
 function create({watch,read,notify,fallback,retryMs=2000}){
  let active=false,epoch=0,seq=0,state=null,observed=null,unsubscribe=null,timer=null,confirmed=false,privacyPending=false,attempts=0;
  const cancel=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
@@ -83,6 +88,6 @@ function toLobbyItem(card){
  }
  return raw;
 }
-const api=Object.freeze({enabled:ENABLED,create,toLobbyItem,createMeasurement,measurement,createSampledTransport,transportEnabled:TRANSPORT_ENABLED});
+const api=Object.freeze({enabled:ENABLED,create,toLobbyItem,createMeasurement,measurement,createSampledTransport,transportWindowActive,get transportEnabled(){return transportWindowActive();}});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHHomepageR2=api;
 })(typeof window==='undefined'?globalThis:window);

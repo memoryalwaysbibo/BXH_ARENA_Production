@@ -1,9 +1,10 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {createMeasurement,createSampledTransport,transportEnabled}=require('../modules/main-app/homepage-r2.js');
+const {createMeasurement,createSampledTransport,transportWindowActive}=require('../modules/main-app/homepage-r2.js');
 const tick=()=>new Promise(r=>setImmediate(r));
-test('candidate disabled by default; disabled transport neither samples nor sends',async()=>{
- assert.equal(transportEnabled,false);
+test('finite owner-approved pilot window and disabled transport behavior',async()=>{
+ const start=Date.parse('2026-12-06T04:00:00.000Z'),end=Date.parse('2026-12-13T04:00:00.000Z');
+ assert.equal(transportWindowActive(start-1),false);assert.equal(transportWindowActive(start),true);assert.equal(transportWindowActive(end-1),true);assert.equal(transportWindowActive(end),false);assert.equal(transportWindowActive(NaN),false);
  let draws=0,sends=0;const t=createSampledTransport({random:()=>{draws++;return 0;},send:()=>sends++});
  t.submit({});await tick();assert.equal(draws,0);assert.equal(sends,0);
 });
