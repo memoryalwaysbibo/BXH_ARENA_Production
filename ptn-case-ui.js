@@ -45,21 +45,28 @@
   const modes={unchanged:'不變',refund:'補償',collect:'追討',withdrawn:'已取消申訴'};
   function progress(v,c) {
     if(c.status==='pending')return button('重新讀取案件','detail',c.id);
-    const r=c.review,p=c.proposal,result=c.resolution;
+    const r=c.review,result=c.resolution;
+    const p=(c.proposal?.resultRound??0)===(c.resultVersion??0)?c.proposal:null;
     let html='<section><h4>處理進度</h4><h5>票券處理方式</h5>';
+    if(c.lastAppeal)html+='<p>第 '+h(c.lastAppeal.version)+' 次結果的再申訴：'+h(c.lastAppeal.note)+'</p>';
     if(r)html+='<p>開賽 '+h(r.players)+' 人，啟動券名額 '+h(r.base)+' 人。應扣 '+h(r.expected)+' 張，原收據實扣 '+h(r.charged)+' 張。</p>'+
-      '<p>先前已退 '+h(r.refunded)+' 張，已補扣 '+h(r.collected)+' 張。'+(result?'結案前':'目前')+
+      '<p>先前已退 '+h(r.refunded)+' 張，已補扣 '+h(r.collected)+' 張。'+(result?'本次處理前':'目前')+
       (r.remaining<0?'應退 '+h(-r.remaining)+' 張':r.remaining>0?'應補扣 '+h(r.remaining)+' 張':'差額 0 張')+'。</p>';
     const noteForm=(type,label,caption)=>'<form data-ptn-case-form="'+type+'"><label>'+label+
       '<textarea name="note" required maxlength="600"></textarea></label><button class="btn btn-primary">'+caption+'</button></form>';
     if(result) {
-      html+='<p>結案結果　'+h(modes[result.mode])+'，調整 '+h(result.amount)+' 張。'+h(result.reason)+'</p>';
+      html+='<p>'+ (c.status==='closed'?'結案結果':'處理結果・待申訴人確認')+'　'+h(modes[result.mode])+'，調整 '+h(result.amount)+' 張。'+h(result.reason)+'</p>';
       if(result.receipt)html+='<p>退補收據　'+h(result.receipt.id)+'<br>可用庫存 '+h(result.receipt.before)+' → '+h(result.receipt.after)+' 張</p>';
       if(result.consent)html+='<p>主辦於 '+format.format(result.consent.at)+' 同意實扣 '+h(result.consent.amount)+' 張。</p>';
-      if(c.signature)html+='<p>主辦已於 '+format.format(c.signature.at)+' 簽收。</p>';
+      if(c.signature)html+='<p>主辦已於 '+format.format(c.signature.at)+' 確認結案。</p>';
       if(c.objection)html+='<p>主辦於 '+format.format(c.objection.at)+' 提出結案異議：'+h(c.objection.note)+'</p>';
-      if(c.owner&&!c.signature)html+=button('簽收結案結果','sign',c.id);
-      if(c.owner&&!c.objection)html+=noteForm('object','結案異議原因','提出結案異議');
+      if(c.status==='processing' && c.owner) {
+        html+=button('同意，確認結案','sign',c.id)+
+          '<dialog data-close-result="'+h(result.version)+'" aria-label="最終確認"><h3>最終確認</h3>'+
+          '<p>確認此處理結果無誤？確認後將完成結案，結案後將無法再申訴。</p>'+
+          '<div class="btn-row">'+button('確認','final-sign',c.id)+'<button type="button" class="btn btn-ghost" data-ptn-case="cancel-sign" autofocus>取消</button></div></dialog>'+
+          '<details><summary>不同意，再申訴</summary>'+noteForm('reappeal','再申訴原因','送出再申訴')+'</details>';
+      } else if(c.status==='closed'&&!c.withdrawn)html+='<p>本案已結案，無法再申訴。</p>';
     } else {
       if(p)html+='<p>第 '+h(p.version)+' 次追討通知：'+h(p.amount)+' 張。'+h(p.reason)+'</p>'+
         (p.objection?'<p>主辦異議：'+h(p.objection.note)+'</p>':'');
@@ -68,7 +75,7 @@
         const mode=r.remaining===0?'unchanged':r.remaining<0?'refund':'collect';
         const pending=p&&!p.objection&&p.reviewVersion===r.version;
         if(v.admin && !pending) {
-          const caption={unchanged:'不變，零調整結案',refund:'補償，退回 '+(-r.remaining)+' 張並結案',collect:'追討，寄出 '+r.remaining+' 張確認通知'};
+          const caption={unchanged:'不變，寄送處理結果',refund:'補償，退回 '+(-r.remaining)+' 張並寄送結果',collect:'追討，寄出 '+r.remaining+' 張確認通知'};
           html+=noteForm('decide','處理原因',caption[mode]);
         }
         if(pending&&c.owner)html+=button('同意實扣 '+p.amount+' 張','consent',c.id);
@@ -104,7 +111,7 @@
         (c.source==='system'?'受影響主辦':'申訴人')+'　'+h(c.fullName||'帳號未登記全名')+'</p><p>異常說明　'+h(c.reason)+'</p>'+
         (c.acceptedAt?'<p>受理時間　'+format.format(c.acceptedAt)+'</p>':'')+
         (admin&&c.status==='pending'?button('開始處理','start',c.id):'')+
-        (c.owner&&c.source==='host'&&c.status!=='closed'&&!c.proposal?button('取消申訴','withdraw',c.id):'')+progress(v,c)+button('返回案件清單','back'));
+        (c.owner&&c.source==='host'&&c.status!=='closed'&&!c.proposal&&!c.resultVersion?button('取消申訴','withdraw',c.id):'')+progress(v,c)+button('返回案件清單','back'));
     }
     const tabs=Object.entries(labels).map(([id,label])=>'<button type="button" class="btn '+(v.status===id?'btn-primary':'btn-ghost')+'" data-ptn-case="tab" data-value="'+id+'">'+label+(Number.isSafeInteger(v.counts?.[id])?'　'+v.counts[id]:'')+'</button>').join('');
     const fields={fullName:'姓名',event:'賽事名稱',room:'PTN 房號',id:'案號'};
@@ -140,7 +147,16 @@
       return updateDetail(v,{action:'ptn-case-withdraw',id:value,confirmed:true});
     }
     if(action==='detail'||action==='start')return call(v,{action:action==='start'?'admin-ptn-case-start':'ptn-case-open',id:value},r=>{v.detail=r.case;});
-    if(action==='sign'&&v.detail?.id===value)return updateDetail(v,{action:'ptn-case-sign',id:value});
+    if(action==='sign'&&v.detail?.id===value){
+      b.closest('[data-ptn-case-view]').querySelector('dialog[data-close-result]').showModal();return;
+    }
+    if(action==='cancel-sign'){b.closest('dialog').close();return;}
+    if(action==='final-sign'&&v.detail?.id===value){
+      const dialog=b.closest('dialog'),version=Number(dialog?.dataset.closeResult);
+      if(!dialog?.open || v.detail.resolution?.version!==version)return;
+      dialog.close();
+      return updateDetail(v,{action:'ptn-case-sign',id:value,resultVersion:version,confirmed:true});
+    }
     if(action==='consent'&&v.detail?.id===value) {
       const {proposal:p,review}=v.detail;
       if(!p||!review||!window.confirm('同意本案從您的可用庫存實扣 '+p.amount+' 張擴充券？'))return;
@@ -163,18 +179,19 @@
     if(!allowed(v)||v.busy)return;
     const form=new FormData(e.target);
     if(type==='search'){v.search=String(form.get('term')||'').trim();v.field=form.get('field');clear(v);return list(v);}
-    if((type==='object'||type==='decide')&&v.detail) {
+    if((type==='reappeal'||type==='object'||type==='decide')&&v.detail) {
       const c=v.detail,note=String(form.get('note')||'').trim();
       if(!note)return;
+      if(type==='reappeal')return updateDetail(v,{action:'ptn-case-reappeal',id:c.id,resultVersion:c.resolution?.version,note});
       if(type==='object')return updateDetail(v,{action:'ptn-case-object',id:c.id,note,
         ...(c.status==='processing'?{proposalVersion:c.proposal?.version}:{})});
       if(!v.admin||!c.review)return;
       const {remaining,version}=c.review,amount=Math.abs(remaining);
       const mode=remaining===0?'unchanged':remaining<0?'refund':'collect';
-      const confirmText={unchanged:'確認以零調整結案？',refund:'確認退回 '+amount+' 張擴充券並結案？',collect:'確認向主辦寄出追討 '+amount+' 張的通知？'};
+      const confirmText={unchanged:'確認以零調整寄送處理結果？',refund:'確認退回 '+amount+' 張擴充券並寄送處理結果？',collect:'確認向主辦寄出追討 '+amount+' 張的通知？'};
       if(!window.confirm(confirmText[mode]))return;
       return updateDetail(v,{action:'admin-ptn-case-decide',id:c.id,mode,reason:note,amount,
-        reviewVersion:version,previousProposal:c.proposal?.version??0});
+        reviewVersion:version,previousResult:c.resultVersion??0,previousProposal:c.proposal?.version??0});
     }
     if(type==='appeal'&&v.draft) {
       v.reason=String(form.get('reason')||'').trim();
@@ -186,7 +203,7 @@
     }
   });
   function mail(message) {
-    const match=/^(PTN-C-[a-f0-9]{24})_(submitted|accepted|withdrawn|request-[1-9]\d*|objected-[1-9]\d*|closed|signature|objection)$/.exec(message.id||'');
+    const match=/^(PTN-C-[a-f0-9]{24})_(submitted|accepted|withdrawn|result-[1-9]\d*|reappeal-[1-9]\d*|request-[1-9]\d*|objected-[1-9]\d*|closed|signature|objection)$/.exec(message.id||'');
     if(!match)return '';
     const id=match[1],admin=isSuperAdmin(),v=view(admin);
     if(!allowed(v))return '';

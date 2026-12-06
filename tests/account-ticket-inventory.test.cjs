@@ -199,5 +199,8 @@ test('receipt rows share an appeal lock across refresh and ignore closure of an 
   wallet.syncCase({room,receipt,id:'other-case',status:'closed'});
   assert.equal((wallet.page().match(/查看原案/g)||[]).length,2);
   wallet.syncCase({room,receipt,id,status:'closed'});
-  assert.equal((wallet.page().match(/data-ptn-appeal=/g)||[]).length,3);
+  assert.equal((wallet.page().match(/已結案・查看結果/g)||[]).length,2);
+  assert.equal((wallet.page().match(/data-ptn-appeal=/g)||[]).length,1);
+  active={id,status:'closed'};await wallet.refresh();
+  assert.equal((wallet.page().match(/已結案・查看結果/g)||[]).length,2);
 });

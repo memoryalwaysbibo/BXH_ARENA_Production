@@ -103,7 +103,7 @@
     for(const row of rows || []) {
       if(row.room!==entry.room || row.startReceiptId!==entry.receipt)continue;
       if(entry.status==='closed') {
-        if(row.activeCase?.id===entry.id)row.activeCase=null;
+        if(!row.activeCase || row.activeCase.id===entry.id)row.activeCase=entry.withdrawn?null:{id:entry.id,status:'closed'};
       } else row.activeCase={id:entry.id,status:entry.status};
     }
   }
@@ -116,6 +116,7 @@
   function appealButton(row) {
     if(!/^registration-v2-start-[a-f0-9]{64}$/.test(row.startReceiptId)||!/^PTN-[A-Z0-9]{6}$/.test(row.room))return '';
     const active=row.activeCase, sending=window.BXHPtnCases?.submitting?.(row.room,row.startReceiptId);
+    if(active?.status==='closed')return '<button type="button" class="btn btn-ghost" data-ptn-case="receipt-detail" data-value="'+esc(active.id)+'">已結案・查看結果</button>';
     if(active || sending) {
       const label=active?(active.status==='pending'?'已申訴・待處理':'已申訴・處理中'):'申訴送件中';
       return '<button type="button" class="btn btn-ghost" disabled style="opacity:.55">'+label+'</button>'+

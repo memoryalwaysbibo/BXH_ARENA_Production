@@ -38,7 +38,9 @@ test('original case presents exact consent, insufficiency, result receipt and ow
   vm.runInNewContext(source,{window,currentAuthUid:()=>admin?'admin':'host',engagementSessionEpoch:0,isSuperAdmin:()=>admin,
     render(){},queueMicrotask,document:{addEventListener:(k,v)=>listeners[k]=v},FormData:class{get(){return '核對說明';}}});
   const ui=window.BXHPtnCases,tick=()=>new Promise(setImmediate),role=()=>admin?'admin':'host';
-  const click=(action)=>listeners.click({target:{closest:()=>({dataset:{ptnCase:action,value:id},closest:()=>({dataset:{ptnCaseView:role()}})})}});
+  const dialog={dataset:{closeResult:'1'},open:false,showModal(){this.open=true;},close(){this.open=false;}};
+  const section={get dataset(){return {ptnCaseView:role()};},querySelector:()=>dialog};
+  const click=(action)=>listeners.click({target:{closest:()=>({dataset:{ptnCase:action,value:id},closest:q=>q==='dialog'?dialog:section})}});
   const submit=(action)=>listeners.submit({preventDefault(){},target:{dataset:{ptnCaseForm:action},closest:()=>({dataset:{ptnCaseView:role()}})}});
   click('mail');await tick();assert.match(ui.panel(true),/票券處理方式/);
   submit('decide');assert.equal(calls.length,1);
@@ -51,11 +53,16 @@ test('original case presents exact consent, insufficiency, result receipt and ow
   confirmed=true;reply={ok:true,case:c,outcome:'insufficient'};click('consent');await tick();
   assert.equal(calls.at(-1).confirmed,true);assert.equal(calls.at(-1).proposalVersion,3);
   assert.match(ui.panel(false),/可用擴充券不足/);
-  reply={ok:true,case:{...c,status:'closed',resolution:{mode:'collect',amount:2,reason:'結案原因',receipt:{id:'receipt',before:2,after:0}}}};
+  reply={ok:true,case:{...c,status:'processing',resultVersion:1,resolution:{version:1,mode:'collect',amount:2,reason:'結案原因',receipt:{id:'receipt',before:2,after:0}}}};
   click('consent');await tick();
-  const html=ui.panel(false);assert.match(html,/退補收據　receipt/);assert.match(html,/簽收結案結果/);assert.match(html,/提出結案異議/);
-  click('sign');await tick();assert.equal(calls.at(-1).action,'ptn-case-sign');
-  submit('object');await tick();assert.equal(calls.at(-1).action,'ptn-case-object');assert.equal(calls.at(-1).proposalVersion,undefined);
+  const html=ui.panel(false);assert.match(html,/退補收據　receipt/);assert.match(html,/同意，確認結案/);assert.match(html,/不同意，再申訴/);
+  assert.match(html,/結果無誤.*結案後將無法再申訴/);assert.match(html,/>確認<\/button>/);assert.match(html,/>取消<\/button>/);
+  const before=calls.length;click('sign');assert.equal(dialog.open,true);assert.equal(calls.length,before);
+  click('cancel-sign');assert.equal(dialog.open,false);assert.equal(calls.length,before);
+  submit('reappeal');await tick();assert.equal(calls.at(-1).action,'ptn-case-reappeal');assert.equal(calls.at(-1).resultVersion,1);
+  click('sign');reply={ok:true,case:{...reply.case,status:'closed'}};click('final-sign');await tick();
+  assert.equal(calls.at(-1).action,'ptn-case-sign');assert.equal(calls.at(-1).confirmed,true);assert.equal(calls.at(-1).resultVersion,1);
+  assert.doesNotMatch(ui.panel(false),/data-ptn-case="sign"|data-ptn-case-form="reappeal"/);
 });
 
 test('host opens original case from receipt and explicitly confirms withdrawal before a collection notice',async()=>{
