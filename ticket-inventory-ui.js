@@ -106,7 +106,7 @@
     const body = rows.map((row,index) => {
       const values = [index+1,activityDate.format(row.at),products.get(row.product).name,row.purchased || '—',
         row.used || '—',row.balance ?? '收據未載',row.room || '—',row.note];
-      return '<tr>'+values.map((value,i) => '<td data-label="'+labels[i]+'">'+esc(String(value))+'</td>').join('')+'</tr>';
+      return '<tr>'+values.map((value,i) => '<td data-label="'+labels[i]+'">'+esc(String(value))+(i===7&&/^registration-v2-start-[a-f0-9]{64}$/.test(row.startReceiptId)&&/^PTN-[A-Z0-9]{6}$/.test(row.room)?'<button type="button" class="btn btn-ghost" data-ptn-appeal="'+row.startReceiptId+'" data-room="'+row.room+'">異常申訴</button>':'')+'</td>').join('')+'</tr>';
     }).join('');
     const table = body ? '<table class="account-ticket-history"><thead><tr>'+labels.map(label=>'<th>'+label+'</th>').join('')+
       '</tr></thead><tbody>'+body+'</tbody></table>' : '';
@@ -177,7 +177,7 @@
     const c = context();
     if (!c.uid) return '';
     if (!c.stock && !c.loading && !c.failed) void refreshStock();
-    const dispute=disputePanel(c);
+    const dispute=disputePanel(c)+(window.BXHPtnCases?.panel(false)||'');
     if (c.failed) return '<p role="status">票券庫存暫時無法讀取。<button class="btn btn-ghost btn-sm" data-wallet-retry>重試</button></p>' + historyPanel(c) + dispute;
     if (!c.stock) return '<p role="status">正在讀取票券……</p>'+dispute;
     const cards = [];
