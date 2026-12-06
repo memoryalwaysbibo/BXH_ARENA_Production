@@ -28,6 +28,8 @@
     }).then(result=>{
       if (!allowed(v)) return;
       if (!result?.ok) throw Error('request-failed');
+      if(result.case && (result.case.owner || (!v.admin && !input.action.startsWith('admin-'))) &&
+          (input.action!=='ptn-case-preview' || result.existing))window.BXHAccountTickets?.syncCase?.(result.case);
       apply(result);
     }).catch(()=>{if(allowed(v))v.error='操作尚未確認，請重新查詢。';})
       .finally(()=>{v.busy=false;if(allowed(v))render();});
@@ -40,9 +42,9 @@
       v.items=r.rows;v.next=r.nextCursor;v.counts=r.counts;
     });
   }
-  const modes={unchanged:'不變',refund:'補償',collect:'追討'};
+  const modes={unchanged:'不變',refund:'補償',collect:'追討',withdrawn:'已取消申訴'};
   function progress(v,c) {
-    if(c.status==='pending')return '';
+    if(c.status==='pending')return button('重新讀取案件','detail',c.id);
     const r=c.review,p=c.proposal,result=c.resolution;
     let html='<section><h4>處理進度</h4><h5>票券處理方式</h5>';
     if(r)html+='<p>開賽 '+h(r.players)+' 人，啟動券名額 '+h(r.base)+' 人。應扣 '+h(r.expected)+' 張，原收據實扣 '+h(r.charged)+' 張。</p>'+
@@ -69,15 +71,17 @@
           const caption={unchanged:'不變，零調整結案',refund:'補償，退回 '+(-r.remaining)+' 張並結案',collect:'追討，寄出 '+r.remaining+' 張確認通知'};
           html+=noteForm('decide','處理原因',caption[mode]);
         }
-        if(pending&&c.owner)html+=button('同意實扣 '+p.amount+' 張','consent',c.id)+noteForm('object','追討異議原因','對追討提出異議');
+        if(pending&&c.owner)html+=button('同意實扣 '+p.amount+' 張','consent',c.id);
         else if(pending)html+='<p>等待主辦確認追討張數。</p>';
       }
+      if(c.owner && p && !p.objection)html+=noteForm('object','追討異議原因','對追討提出異議');
     }
     return html+button('重新讀取案件','detail',c.id)+'</section>';
   }
   function updateDetail(v,input) {
     call(v,input,r=>{
       v.detail=r.case;
+      if(input.action==='ptn-case-withdraw'&&r.case.withdrawn)v.notice='已取消申訴。';
       if(r.outcome==='insufficient')v.notice='可用擴充券不足，本次扣券未完成，案件維持處理中。';
     });
   }
@@ -99,14 +103,15 @@
       return frame('<p>'+h(c.id)+' · '+h(labels[c.status])+'</p><h4>'+h(c.event||c.room)+'</h4><p>'+h(c.room)+' · '+format.format(c.at)+'</p><p>'+
         (c.source==='system'?'受影響主辦':'申訴人')+'　'+h(c.fullName||'帳號未登記全名')+'</p><p>異常說明　'+h(c.reason)+'</p>'+
         (c.acceptedAt?'<p>受理時間　'+format.format(c.acceptedAt)+'</p>':'')+
-        (admin&&c.status==='pending'?button('開始處理','start',c.id):'')+progress(v,c)+button('返回案件清單','back'));
+        (admin&&c.status==='pending'?button('開始處理','start',c.id):'')+
+        (c.owner&&c.source==='host'&&c.status!=='closed'&&!c.proposal?button('取消申訴','withdraw',c.id):'')+progress(v,c)+button('返回案件清單','back'));
     }
     const tabs=Object.entries(labels).map(([id,label])=>'<button type="button" class="btn '+(v.status===id?'btn-primary':'btn-ghost')+'" data-ptn-case="tab" data-value="'+id+'">'+label+(Number.isSafeInteger(v.counts?.[id])?'　'+v.counts[id]:'')+'</button>').join('');
     const fields={fullName:'姓名',event:'賽事名稱',room:'PTN 房號',id:'案號'};
     const search='<form data-ptn-case-form="search"><label>搜尋欄位<select name="field">'+Object.entries(fields).map(([key,label])=>'<option value="'+key+'" '+(v.field===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label><label>搜尋內容<input name="term" maxlength="100" value="'+h(v.search)+'"></label><button class="btn btn-ghost">搜尋</button></form>';
     if(v.items===null&&!v.busy&&!v.error)queueMicrotask(()=>{if(allowed(v)&&v.items===null&&!v.busy&&!v.error)list(v);});
     const items=(v.items||[]).map(c=>'<button class="panel commerce-order" data-ptn-case="detail" data-value="'+h(c.id)+'"><strong>'+h(c.event||c.room)+'</strong><span>'+
-      (c.source==='system'?'受影響主辦':'申訴人')+'　'+h(c.fullName||'帳號未登記全名')+'</span><small>'+h(c.id)+' · '+h(c.room)+' · '+format.format(c.createdAt)+'</small></button>').join('');
+      (c.source==='system'?'受影響主辦':'申訴人')+'　'+h(c.fullName||'帳號未登記全名')+'</span><small>'+h(c.id)+' · '+h(c.room)+' · '+format.format(c.createdAt)+(c.withdrawn?' · 已取消申訴':'')+'</small></button>').join('');
     return frame(tabs+search+(items||(!v.busy&&v.items?'<p>沒有符合的案件。</p>':''))+button('重新整理','refresh')+
       (v.pages.length>1?button('上一頁','prev'):'')+' 第 '+v.pages.length+' 頁 '+(v.next?button('下一頁','next'):''));
   }
@@ -128,6 +133,11 @@
     if(action==='mail'){
       v.open=true;v.draft=null;v.detail=null;v.mailId=value;
       return call(v,{action:'ptn-case-open',id:value},r=>{v.detail=r.case;});
+    }
+    if(action==='receipt-detail'){v.open=true;v.draft=null;v.mailId=null;return updateDetail(v,{action:'ptn-case-open',id:value});}
+    if(action==='withdraw'&&v.detail?.id===value){
+      if(!window.confirm('確認取消這件申訴？本案會列為已處理，保留紀錄。若還有其他未結案件，開房仍會鎖定。'))return;
+      return updateDetail(v,{action:'ptn-case-withdraw',id:value,confirmed:true});
     }
     if(action==='detail'||action==='start')return call(v,{action:action==='start'?'admin-ptn-case-start':'ptn-case-open',id:value},r=>{v.detail=r.case;});
     if(action==='sign'&&v.detail?.id===value)return updateDetail(v,{action:'ptn-case-sign',id:value});
@@ -170,13 +180,13 @@
       v.reason=String(form.get('reason')||'').trim();
       if(!v.reason||!window.confirm('送出後將鎖定此帳號的 PTN 開房功能。鎖定期間無法開房，預計處理時間為 3–7 天。確認送出？'))return;
       const {room,receipt}=v.draft;
-      call(v,{action:'ptn-case-submit',room,receipt,reason:v.reason,confirmed:true},r=>{
-        v.draft=null;v.status=r.case.status;clear(v);v.detail=null;v.notice='已收件　'+r.case.id;
+      call(v,{action:'ptn-case-submit',room,receipt,reason:v.reason,confirmed:true,caseId:v.draft.id},r=>{
+        v.draft=null;v.status=r.case.status;clear(v);v.detail=null;v.notice=(r.existing?'此筆收據已有案件　':'已收件　')+r.case.id;
       });
     }
   });
   function mail(message) {
-    const match=/^(PTN-C-[a-f0-9]{24})_(submitted|accepted|request-[1-9]\d*|objected-[1-9]\d*|closed|signature|objection)$/.exec(message.id||'');
+    const match=/^(PTN-C-[a-f0-9]{24})_(submitted|accepted|withdrawn|request-[1-9]\d*|objected-[1-9]\d*|closed|signature|objection)$/.exec(message.id||'');
     if(!match)return '';
     const id=match[1],admin=isSuperAdmin(),v=view(admin);
     if(!allowed(v))return '';
@@ -184,5 +194,9 @@
     return '<div data-ptn-case-view="'+(admin?'admin':'host')+'">'+button('開啟案件','mail',id)+
       (v.mailId===id&&v.error?'<p role="alert">'+h(v.error)+'</p>':'')+'</div>';
   }
-  window.BXHPtnCases={panel,mail};
+  function submitting(room,receipt) {
+    const v=view(false);
+    return v.busy && v.draft?.room===room && v.draft?.receipt===receipt;
+  }
+  window.BXHPtnCases={panel,mail,submitting};
 })();

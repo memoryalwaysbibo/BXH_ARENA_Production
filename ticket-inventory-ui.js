@@ -72,7 +72,7 @@
   async function readHistory(more = false) {
     const c = context();
     if (!c.uid || c.historyRequest || (more && !c.cursor)) return;
-    const request = Symbol();
+    const request = {caseUpdates:[]};
     c.historyRequest = request;
     c.readError = false;
     render();
@@ -87,6 +87,7 @@
       const rows = new Map((more ? c.history : []).map(row => [row.id,row]));
       for (const row of result.rows) rows.set(row.id,row);
       c.history = [...rows.values()];
+      for (const update of request.caseUpdates) applyCase(c.history,update);
       c.cursor = result.nextCursor;
     } catch {
       if (c.historyRequest === request) c.readError = true;
@@ -98,6 +99,31 @@
     }
   }
 
+  function applyCase(rows,entry) {
+    for(const row of rows || []) {
+      if(row.room!==entry.room || row.startReceiptId!==entry.receipt)continue;
+      if(entry.status==='closed') {
+        if(row.activeCase?.id===entry.id)row.activeCase=null;
+      } else row.activeCase={id:entry.id,status:entry.status};
+    }
+  }
+  function syncCase(entry) {
+    if(!entry?.receipt)return;
+    const c=context();
+    applyCase(c.history,entry);
+    c.historyRequest?.caseUpdates.push(entry);
+  }
+  function appealButton(row) {
+    if(!/^registration-v2-start-[a-f0-9]{64}$/.test(row.startReceiptId)||!/^PTN-[A-Z0-9]{6}$/.test(row.room))return '';
+    const active=row.activeCase, sending=window.BXHPtnCases?.submitting?.(row.room,row.startReceiptId);
+    if(active || sending) {
+      const label=active?(active.status==='pending'?'已申訴・待處理':'已申訴・處理中'):'申訴送件中';
+      return '<button type="button" class="btn btn-ghost" disabled style="opacity:.55">'+label+'</button>'+
+        (active?'<button type="button" class="btn btn-ghost" data-ptn-case="receipt-detail" data-value="'+esc(active.id)+'">查看原案</button>':'');
+    }
+    return '<button type="button" class="btn btn-ghost" data-ptn-appeal="'+row.startReceiptId+'" data-room="'+row.room+'">異常申訴</button>';
+  }
+
   function historyPanel(c) {
     if (!c.historyOpen) return '<button class="btn btn-ghost" data-wallet-history>查看交易紀錄</button>';
     const rows = (c.history || []).filter(row => !c.selected || row.product === c.selected);
@@ -106,7 +132,7 @@
     const body = rows.map((row,index) => {
       const values = [index+1,activityDate.format(row.at),products.get(row.product).name,row.purchased || '—',
         row.used || '—',row.balance ?? '收據未載',row.room || '—',row.note];
-      return '<tr>'+values.map((value,i) => '<td data-label="'+labels[i]+'">'+esc(String(value))+(i===7&&/^registration-v2-start-[a-f0-9]{64}$/.test(row.startReceiptId)&&/^PTN-[A-Z0-9]{6}$/.test(row.room)?'<button type="button" class="btn btn-ghost" data-ptn-appeal="'+row.startReceiptId+'" data-room="'+row.room+'">異常申訴</button>':'')+'</td>').join('')+'</tr>';
+      return '<tr>'+values.map((value,i) => '<td data-label="'+labels[i]+'">'+esc(String(value))+(i===7?appealButton(row):'')+'</td>').join('')+'</tr>';
     }).join('');
     const table = body ? '<table class="account-ticket-history"><thead><tr>'+labels.map(label=>'<th>'+label+'</th>').join('')+
       '</tr></thead><tbody>'+body+'</tbody></table>' : '';
@@ -217,5 +243,5 @@
     c.historyOpen = true;
     if (c.history === null) void readHistory(); else render();
   });
-  window.BXHAccountTickets = {page, refresh};
+  window.BXHAccountTickets = {page, refresh, syncCase};
 })();

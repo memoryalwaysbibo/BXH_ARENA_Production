@@ -175,3 +175,29 @@ test('refresh replaces open history and ignores an older page still in flight',a
   assert.equal(cursors[2],null);
   assert.doesNotMatch(t.wallet.page(),/第一頁舊收據|延遲舊分頁|載入更多收據/);
 });
+
+test('receipt rows share an appeal lock across refresh and ignore closure of an earlier case',async()=>{
+  const receipt='registration-v2-start-'+'a'.repeat(64),room='PTN-ABC123',id='PTN-C-'+'a'.repeat(24);
+  let active=null;
+  const {wallet,click}=setup(async({action})=>{
+    if(action==='my-tickets')return {ok:true,tickets:[]};
+    if(action==='my-expansion-balance')return {ok:true,quantity:1};
+    const row={room,at:100,purchased:0,used:1,balance:null,startReceiptId:receipt,note:'開賽',activeCase:active};
+    return {ok:true,rows:[
+      {...row,id:'1'.repeat(64),product:'tournament_activation_32'},
+      {...row,id:'2'.repeat(64),product:'tournament_expansion_1'},
+      {...row,id:'3'.repeat(64),product:'tournament_expansion_1',startReceiptId:'registration-v2-start-'+'b'.repeat(64),activeCase:null}
+    ]};
+  });
+  await wallet.refresh();click('data-wallet-history');await new Promise(setImmediate);
+  assert.equal((wallet.page().match(/data-ptn-appeal=/g)||[]).length,3);
+  active={id,status:'pending'};wallet.syncCase({...active,room,receipt});
+  assert.equal((wallet.page().match(/disabled[^>]*>已申訴・待處理/g)||[]).length,2);
+  assert.equal((wallet.page().match(/data-ptn-appeal=/g)||[]).length,1);
+  active={id,status:'processing'};await wallet.refresh();
+  assert.equal((wallet.page().match(/disabled[^>]*>已申訴・處理中/g)||[]).length,2);
+  wallet.syncCase({room,receipt,id:'other-case',status:'closed'});
+  assert.equal((wallet.page().match(/查看原案/g)||[]).length,2);
+  wallet.syncCase({room,receipt,id,status:'closed'});
+  assert.equal((wallet.page().match(/data-ptn-appeal=/g)||[]).length,3);
+});

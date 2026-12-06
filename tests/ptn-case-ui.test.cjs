@@ -57,3 +57,19 @@ test('original case presents exact consent, insufficiency, result receipt and ow
   click('sign');await tick();assert.equal(calls.at(-1).action,'ptn-case-sign');
   submit('object');await tick();assert.equal(calls.at(-1).action,'ptn-case-object');assert.equal(calls.at(-1).proposalVersion,undefined);
 });
+
+test('host opens original case from receipt and explicitly confirms withdrawal before a collection notice',async()=>{
+  const id='PTN-C-'+'d'.repeat(24),room='PTN-ABC123',listeners={},calls=[];
+  const c={id,room,owner:true,at:100,status:'pending',source:'host'};
+  let confirm=false;
+  const window={confirm:()=>confirm,engagementService:{commerce:async body=>{calls.push(body);return {ok:true,case:c};}}};
+  vm.runInNewContext(source,{window,currentAuthUid:()=>'host',engagementSessionEpoch:1,isSuperAdmin:()=>false,render(){},queueMicrotask,
+    document:{addEventListener:(k,v)=>listeners[k]=v}});
+  const click=async action=>{listeners.click({target:{closest:()=>({dataset:{ptnCase:action,value:id},closest:()=>null})}});await new Promise(setImmediate);};
+  await click('receipt-detail');assert.match(window.BXHPtnCases.panel(false),/取消申訴/);
+  await click('withdraw');assert.equal(calls.length,1);
+  confirm=true;await click('withdraw');assert.equal(calls[1].action,'ptn-case-withdraw');assert.equal(calls[1].confirmed,true);
+  Object.assign(c,{status:'processing',proposal:{version:1,amount:2,reviewVersion:'x'},review:{version:'x',remaining:2}});
+  assert.doesNotMatch(window.BXHPtnCases.panel(false),/取消申訴/);assert.match(window.BXHPtnCases.panel(false),/對追討提出異議/);
+  assert.match(window.BXHPtnCases.mail({id:id+'_withdrawn'}),/開啟案件/);
+});
