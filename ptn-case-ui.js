@@ -40,6 +40,47 @@
       v.items=r.rows;v.next=r.nextCursor;v.counts=r.counts;
     });
   }
+  const modes={unchanged:'不變',refund:'補償',collect:'追討'};
+  function progress(v,c) {
+    if(c.status==='pending')return '';
+    const r=c.review,p=c.proposal,result=c.resolution;
+    let html='<section><h4>處理進度</h4><h5>票券處理方式</h5>';
+    if(r)html+='<p>開賽 '+h(r.players)+' 人，啟動券名額 '+h(r.base)+' 人。應扣 '+h(r.expected)+' 張，原收據實扣 '+h(r.charged)+' 張。</p>'+
+      '<p>先前已退 '+h(r.refunded)+' 張，已補扣 '+h(r.collected)+' 張。'+(result?'結案前':'目前')+
+      (r.remaining<0?'應退 '+h(-r.remaining)+' 張':r.remaining>0?'應補扣 '+h(r.remaining)+' 張':'差額 0 張')+'。</p>';
+    const noteForm=(type,label,caption)=>'<form data-ptn-case-form="'+type+'"><label>'+label+
+      '<textarea name="note" required maxlength="600"></textarea></label><button class="btn btn-primary">'+caption+'</button></form>';
+    if(result) {
+      html+='<p>結案結果　'+h(modes[result.mode])+'，調整 '+h(result.amount)+' 張。'+h(result.reason)+'</p>';
+      if(result.receipt)html+='<p>退補收據　'+h(result.receipt.id)+'<br>可用庫存 '+h(result.receipt.before)+' → '+h(result.receipt.after)+' 張</p>';
+      if(result.consent)html+='<p>主辦於 '+format.format(result.consent.at)+' 同意實扣 '+h(result.consent.amount)+' 張。</p>';
+      if(c.signature)html+='<p>主辦已於 '+format.format(c.signature.at)+' 簽收。</p>';
+      if(c.objection)html+='<p>主辦於 '+format.format(c.objection.at)+' 提出結案異議：'+h(c.objection.note)+'</p>';
+      if(c.owner&&!c.signature)html+=button('簽收結案結果','sign',c.id);
+      if(c.owner&&!c.objection)html+=noteForm('object','結案異議原因','提出結案異議');
+    } else {
+      if(p)html+='<p>第 '+h(p.version)+' 次追討通知：'+h(p.amount)+' 張。'+h(p.reason)+'</p>'+
+        (p.objection?'<p>主辦異議：'+h(p.objection.note)+'</p>':'');
+      if(!r)html+='<p role="status">收據資料不足以核對差額，案件維持處理中。</p>';
+      else {
+        const mode=r.remaining===0?'unchanged':r.remaining<0?'refund':'collect';
+        const pending=p&&!p.objection&&p.reviewVersion===r.version;
+        if(v.admin && !pending) {
+          const caption={unchanged:'不變，零調整結案',refund:'補償，退回 '+(-r.remaining)+' 張並結案',collect:'追討，寄出 '+r.remaining+' 張確認通知'};
+          html+=noteForm('decide','處理原因',caption[mode]);
+        }
+        if(pending&&c.owner)html+=button('同意實扣 '+p.amount+' 張','consent',c.id)+noteForm('object','追討異議原因','對追討提出異議');
+        else if(pending)html+='<p>等待主辦確認追討張數。</p>';
+      }
+    }
+    return html+button('重新讀取案件','detail',c.id)+'</section>';
+  }
+  function updateDetail(v,input) {
+    call(v,input,r=>{
+      v.detail=r.case;
+      if(r.outcome==='insufficient')v.notice='可用擴充券不足，本次扣券未完成，案件維持處理中。';
+    });
+  }
   function panel(admin) {
     const v=view(admin);
     if (!allowed(v)) return '';
@@ -58,7 +99,7 @@
       return frame('<p>'+h(c.id)+' · '+h(labels[c.status])+'</p><h4>'+h(c.event||c.room)+'</h4><p>'+h(c.room)+' · '+format.format(c.at)+'</p><p>'+
         (c.source==='system'?'受影響主辦':'申訴人')+'　'+h(c.fullName||'帳號未登記全名')+'</p><p>異常說明　'+h(c.reason)+'</p>'+
         (c.acceptedAt?'<p>受理時間　'+format.format(c.acceptedAt)+'</p>':'')+
-        (admin&&c.status==='pending'?button('開始處理','start',c.id):'')+button('返回案件清單','back'));
+        (admin&&c.status==='pending'?button('開始處理','start',c.id):'')+progress(v,c)+button('返回案件清單','back'));
     }
     const tabs=Object.entries(labels).map(([id,label])=>'<button type="button" class="btn '+(v.status===id?'btn-primary':'btn-ghost')+'" data-ptn-case="tab" data-value="'+id+'">'+label+(Number.isSafeInteger(v.counts?.[id])?'　'+v.counts[id]:'')+'</button>').join('');
     const fields={fullName:'姓名',event:'賽事名稱',room:'PTN 房號',id:'案號'};
@@ -89,6 +130,13 @@
       return call(v,{action:'ptn-case-open',id:value},r=>{v.detail=r.case;});
     }
     if(action==='detail'||action==='start')return call(v,{action:action==='start'?'admin-ptn-case-start':'ptn-case-open',id:value},r=>{v.detail=r.case;});
+    if(action==='sign'&&v.detail?.id===value)return updateDetail(v,{action:'ptn-case-sign',id:value});
+    if(action==='consent'&&v.detail?.id===value) {
+      const {proposal:p,review}=v.detail;
+      if(!p||!review||!window.confirm('同意本案從您的可用庫存實扣 '+p.amount+' 張擴充券？'))return;
+      return updateDetail(v,{action:'ptn-case-consent',id:value,confirmed:true,amount:p.amount,
+        proposalVersion:p.version,reviewVersion:review.version});
+    }
     if(action==='tab'){v.status=value;clear(v);}
     if(action==='back' && b.closest('[data-ptn-case-mail]')){v.mailId=null;v.detail=null;clear(v);render();return;}
     if(action==='back'){if(v.detail?.status!==undefined && v.detail.status!==v.status){v.status=v.detail.status;clear(v);}v.draft=null;v.detail=null;}
@@ -105,6 +153,19 @@
     if(!allowed(v)||v.busy)return;
     const form=new FormData(e.target);
     if(type==='search'){v.search=String(form.get('term')||'').trim();v.field=form.get('field');clear(v);return list(v);}
+    if((type==='object'||type==='decide')&&v.detail) {
+      const c=v.detail,note=String(form.get('note')||'').trim();
+      if(!note)return;
+      if(type==='object')return updateDetail(v,{action:'ptn-case-object',id:c.id,note,
+        ...(c.status==='processing'?{proposalVersion:c.proposal?.version}:{})});
+      if(!v.admin||!c.review)return;
+      const {remaining,version}=c.review,amount=Math.abs(remaining);
+      const mode=remaining===0?'unchanged':remaining<0?'refund':'collect';
+      const confirmText={unchanged:'確認以零調整結案？',refund:'確認退回 '+amount+' 張擴充券並結案？',collect:'確認向主辦寄出追討 '+amount+' 張的通知？'};
+      if(!window.confirm(confirmText[mode]))return;
+      return updateDetail(v,{action:'admin-ptn-case-decide',id:c.id,mode,reason:note,amount,
+        reviewVersion:version,previousProposal:c.proposal?.version??0});
+    }
     if(type==='appeal'&&v.draft) {
       v.reason=String(form.get('reason')||'').trim();
       if(!v.reason||!window.confirm('送出後將鎖定此帳號的 PTN 開房功能。鎖定期間無法開房，預計處理時間為 3–7 天。確認送出？'))return;
@@ -115,7 +176,7 @@
     }
   });
   function mail(message) {
-    const match=/^(PTN-C-[a-f0-9]{24})_(submitted|accepted)$/.exec(message.id||'');
+    const match=/^(PTN-C-[a-f0-9]{24})_(submitted|accepted|request-[1-9]\d*|objected-[1-9]\d*|closed|signature|objection)$/.exec(message.id||'');
     if(!match)return '';
     const id=match[1],admin=isSuperAdmin(),v=view(admin);
     if(!allowed(v))return '';

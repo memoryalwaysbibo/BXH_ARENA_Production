@@ -27,3 +27,33 @@ test('wallet confirmation and mailbox review use the same case and reject late a
   resolveNext=null;click(button({ptnCase:'detail',value:id},'admin'));await tick();uid='two';resolveNext({ok:true,case:record});await tick();
   assert.doesNotMatch(ui.panel(true),/測試&lt;一&gt;/);
 });
+
+test('original case presents exact consent, insufficiency, result receipt and owner feedback',async()=>{
+  const id='PTN-C-'+'b'.repeat(24),listeners={},calls=[];
+  let confirmed=false,admin=true,reply;
+  const c={id,at:1,createdAt:1,status:'processing',owner:false,room:'PTN-ABC123',
+    review:{base:32,expected:4,players:36,charged:1,refunded:0,collected:1,remaining:2,version:'review'}};
+  reply={ok:true,case:c};
+  const window={confirm:()=>confirmed,engagementService:{commerce:async body=>{calls.push(body);return reply;}}};
+  vm.runInNewContext(source,{window,currentAuthUid:()=>admin?'admin':'host',engagementSessionEpoch:0,isSuperAdmin:()=>admin,
+    render(){},queueMicrotask,document:{addEventListener:(k,v)=>listeners[k]=v},FormData:class{get(){return '核對說明';}}});
+  const ui=window.BXHPtnCases,tick=()=>new Promise(setImmediate),role=()=>admin?'admin':'host';
+  const click=(action)=>listeners.click({target:{closest:()=>({dataset:{ptnCase:action,value:id},closest:()=>({dataset:{ptnCaseView:role()}})})}});
+  const submit=(action)=>listeners.submit({preventDefault(){},target:{dataset:{ptnCaseForm:action},closest:()=>({dataset:{ptnCaseView:role()}})}});
+  click('mail');await tick();assert.match(ui.panel(true),/票券處理方式/);
+  submit('decide');assert.equal(calls.length,1);
+  confirmed=true;submit('decide');await tick();assert.equal(calls.at(-1).mode,'collect');assert.equal(calls.at(-1).amount,2);
+  admin=false;confirmed=false;
+  c.owner=true;c.proposal={version:3,amount:2,reviewVersion:'review',reason:'核對說明'};
+  assert.match(ui.mail({id:id+'_request-3'}),/開啟案件/);click('mail');await tick();
+  assert.match(ui.panel(false),/同意實扣 2 張/);
+  click('consent');assert.equal(calls.at(-1).action,'ptn-case-open');
+  confirmed=true;reply={ok:true,case:c,outcome:'insufficient'};click('consent');await tick();
+  assert.equal(calls.at(-1).confirmed,true);assert.equal(calls.at(-1).proposalVersion,3);
+  assert.match(ui.panel(false),/可用擴充券不足/);
+  reply={ok:true,case:{...c,status:'closed',resolution:{mode:'collect',amount:2,reason:'結案原因',receipt:{id:'receipt',before:2,after:0}}}};
+  click('consent');await tick();
+  const html=ui.panel(false);assert.match(html,/退補收據　receipt/);assert.match(html,/簽收結案結果/);assert.match(html,/提出結案異議/);
+  click('sign');await tick();assert.equal(calls.at(-1).action,'ptn-case-sign');
+  submit('object');await tick();assert.equal(calls.at(-1).action,'ptn-case-object');assert.equal(calls.at(-1).proposalVersion,undefined);
+});
