@@ -14,12 +14,22 @@
   function context() {
     const uid = currentAuthUid();
     if (!wallet || wallet.uid !== uid || wallet.epoch !== engagementSessionEpoch) {
-      wallet = {uid, epoch: engagementSessionEpoch, stock: null, loading: false, failed: false, selected: '', history: null, cursor: null, historyOpen: false, reading: false, readError: false};
+      wallet = {uid, epoch: engagementSessionEpoch, stock: null, loading: false, failed: false, selected: '', history: null, cursor: null, historyOpen: false, historyRequest: null, readError: false};
     }
     return wallet;
   }
 
-  async function refresh() {
+  function refresh() {
+    const c = context();
+    const stock = refreshStock();
+    if (!c.historyOpen) return stock;
+    c.history = null;
+    c.cursor = null;
+    c.historyRequest = null;
+    return Promise.all([stock, readHistory()]);
+  }
+
+  async function refreshStock() {
     const c = context();
     if (!c.uid || c.loading) return;
     c.loading = true;
@@ -61,13 +71,14 @@
 
   async function readHistory(more = false) {
     const c = context();
-    if (!c.uid || c.reading || (more && !c.cursor)) return;
-    c.reading = true;
+    if (!c.uid || c.historyRequest || (more && !c.cursor)) return;
+    const request = Symbol();
+    c.historyRequest = request;
     c.readError = false;
     render();
     try {
       const result = await window.engagementService.commerce({action:'my-ticket-activity',cursor:more ? c.cursor : null});
-      if (context() !== c) return;
+      if (context() !== c || c.historyRequest !== request) return;
       if (!result?.ok || !Array.isArray(result.rows) || !result.rows.every(row =>
         row && /^[a-f0-9]{64}$/.test(row.id) && products.has(row.product) &&
         number(row.at) && row.at > 0 && row.at <= 8640000000000000 && number(row.purchased) && number(row.used) &&
@@ -78,10 +89,12 @@
       c.history = [...rows.values()];
       c.cursor = result.nextCursor;
     } catch {
-      c.readError = true;
+      if (c.historyRequest === request) c.readError = true;
     } finally {
-      c.reading = false;
-      if (context() === c) render();
+      if (c.historyRequest === request) {
+        c.historyRequest = null;
+        if (context() === c) render();
+      }
     }
   }
 
@@ -97,13 +110,13 @@
     }).join('');
     const table = body ? '<table class="account-ticket-history"><thead><tr>'+labels.map(label=>'<th>'+label+'</th>').join('')+
       '</tr></thead><tbody>'+body+'</tbody></table>' : '';
-    const empty = !rows.length && !c.reading && !c.readError ? '<p>已載入的收據中沒有符合的紀錄。</p>' : '';
+    const empty = !rows.length && !c.historyRequest && !c.readError ? '<p>已載入的收據中沒有符合的紀錄。</p>' : '';
     const retry = c.readError ? '<p role="alert">交易收據讀取失敗。<button data-wallet-read class="btn btn-ghost">重試</button></p>' : '';
-    const more = c.cursor && !c.reading && !c.readError ? '<button class="btn btn-ghost" data-wallet-read>載入更多收據</button>' : '';
+    const more = c.cursor && !c.historyRequest && !c.readError ? '<button class="btn btn-ghost" data-wallet-read>載入更多收據</button>' : '';
     return '<section class="panel"><div class="panel-title"><h3>'+heading+'</h3>'+
       (c.selected?'<button class="btn btn-ghost" data-wallet-history>全部券種</button>':'')+
       '</div><p class="hint">顯示已查得的交付與扣券收據。退券明細尚待接入。</p>'+table+empty+retry+more+
-      (c.reading?'<p role="status">正在讀取收據……</p>':'')+'</section>';
+      (c.historyRequest?'<p role="status">正在讀取收據……</p>':'')+'</section>';
   }
 
   const canReview = () => typeof activeTab !== 'undefined' && activeTab === 'account-items' &&
@@ -163,7 +176,7 @@
   function page() {
     const c = context();
     if (!c.uid) return '';
-    if (!c.stock && !c.loading && !c.failed) void refresh();
+    if (!c.stock && !c.loading && !c.failed) void refreshStock();
     const dispute=disputePanel(c);
     if (c.failed) return '<p role="status">票券庫存暫時無法讀取。<button class="btn btn-ghost btn-sm" data-wallet-retry>重試</button></p>' + historyPanel(c) + dispute;
     if (!c.stock) return '<p role="status">正在讀取票券……</p>'+dispute;
@@ -189,7 +202,7 @@
       if(action==='open')c.review={};else if(action==='close')delete c.review;
       render();return;
     }
-    if (target.hasAttribute('data-wallet-retry')) { void refresh(); return; }
+    if (target.hasAttribute('data-wallet-retry')) { void refreshStock(); return; }
     const c = context();
     if (target.hasAttribute('data-wallet-read')) { void readHistory(c.history !== null && !!c.cursor); return; }
     if (target.hasAttribute('data-wallet-history')) {

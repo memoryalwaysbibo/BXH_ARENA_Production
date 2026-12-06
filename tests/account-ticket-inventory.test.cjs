@@ -147,3 +147,31 @@ test('dispute panel shows a verification-specific message and clears a failed re
   assert.match(t.wallet.page(),/網站驗證未完成，請重新查閱/);
   assert.doesNotMatch(t.wallet.page(),/查無可核對|持券帳號/);
 });
+
+test('refresh replaces open history and ignores an older page still in flight',async()=>{
+  let round=0, finishOlder;
+  const cursors=[];
+  const receipt=note=>({id:'a'.repeat(64),product:'tournament_expansion_1',at:1700000000000,
+    purchased:0,used:1,balance:2,room:'PTN-ABC123',note});
+  const t=setup(async input=>{
+    if(input.action==='my-tickets')return {ok:true,tickets:[]};
+    if(input.action==='my-expansion-balance')return {ok:true,quantity:2};
+    cursors.push(input.cursor);
+    if(input.cursor)return new Promise(resolve=>{finishOlder=resolve;});
+    round++;
+    return {ok:true,rows:[receipt(round===1?'第一頁舊收據':'重新整理後的收據')],
+      nextCursor:round===1?{start:{at:1,path:'older'}}:null};
+  });
+  await t.wallet.refresh();
+  assert.equal(cursors.length,0);
+  t.click('data-wallet-history');
+  await new Promise(setImmediate);
+  t.click('data-wallet-read');
+  await t.wallet.refresh();
+  assert.match(t.wallet.page(),/重新整理後的收據/);
+  finishOlder({ok:true,rows:[receipt('延遲舊分頁')],nextCursor:null});
+  await new Promise(setImmediate);
+  assert.equal(cursors.length,3);
+  assert.equal(cursors[2],null);
+  assert.doesNotMatch(t.wallet.page(),/第一頁舊收據|延遲舊分頁|載入更多收據/);
+});
