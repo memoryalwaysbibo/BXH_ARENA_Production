@@ -1466,3 +1466,27 @@ body .celebration-overlay{z-index:3000!important;}
 .settings-compact-page .review-station-compact {background:none!important;box-shadow:none!important}
 .settings-compact-page .review-station-compact label {font-weight:600}
 .settings-compact-page .review-template-field .settings-template-compact>summary {box-sizing:border-box}
+
+/* Keep the player's selected room scenery anchored across create, host and room views. */
+body:has(.community-host-hero,.community-host-loading,.community-create-shell,.community-room-tabs)::before{
+  content:"";position:fixed;inset:0 0 auto;width:100%;aspect-ratio:850/1510;
+  pointer-events:none;z-index:0;
+  background:var(--community-room-art,none) center top/100% auto no-repeat;
+}
+:root[data-bxh-theme="clow"]{--community-room-art:url("../../assets/clow/tomoeda-night.webp")}
+:root[data-bxh-theme="akatsuki"]{--community-room-art:url("../../assets/akatsuki/rain-village.webp")}
+:root[data-bxh-theme="zeon"]{--community-room-art:url("../../assets/zeon/orbital-hangar.webp")}
+:root body #app .community-create-shell{background:transparent!important;animation:none}
+.community-create-shell .auth-bg-layer,.community-create-shell::after{display:none}
+.community-create-shell .community-create-topbar{background:transparent}
+.community-create-card,.community-create-card .field,.community-create-card .auth-card-title{animation:none}
+.community-create-card .field input,.community-create-card .field select,.community-settings .field input,.community-settings .field select{height:44px}
+.community-create-card .field:not(:has(option[value="any"]:checked)) #community-name-mode-hint{display:none}
+.community-retention summary{cursor:pointer;min-height:44px;align-content:center}
+.community-room-facts{margin:10px 0}
+.community-room-facts>div{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:12px;border-bottom:1px solid var(--border-soft)}
+.community-room-facts dt{color:var(--metal)}
+.community-room-facts dd{margin:0;text-align:end}
+.community-registration-summary{color:var(--gold);font-weight:700}
+
+@media(max-width:450px){.community-create-optional{grid-template-columns:minmax(0,1fr)}}

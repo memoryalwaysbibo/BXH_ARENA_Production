@@ -476,23 +476,22 @@ test('navigation to a different room during flush does not mutate or save that r
   assert(!h.toasts.some(t => !t.error && /已儲存/.test(t.message)));
 });
 
-test('new room creation UI leaves registration unchecked and capacity blank', () => {
+test('new room opens registration without a checkbox and leaves capacity blank', () => {
   const ctx = context({ userProfile: { displayName: 'Local Host' }, firebaseUser: { uid: 'host' },
     authShellOpen: () => '', authShellClose: () => '', authBrandHeader: () => '' });
   vm.runInContext(host, ctx);
   const html = ctx.window.BXHCommunityHostFeature.renderCommunityCreateScreen();
   const checkbox = html.match(/<input\b[^>]*id="community-registration-enabled"[^>]*>/)?.[0];
   const capacity = html.match(/<input\b[^>]*id="community-capacity"[^>]*>/)?.[0];
-  assert(checkbox);
-  assert.doesNotMatch(checkbox, /\bchecked\b/);
+  assert.equal(checkbox, undefined);
+  assert.match(html,/開房後即開放線上報名/);
   assert(capacity);
   assert.doesNotMatch(capacity, /\bvalue="[^\"]+"|\brequired\b|\bmax=/);
 });
 
-function createHarness({ enabled = false, capacity = '', fields = {} } = {}) {
+function createHarness({ capacity = '', fields = {} } = {}) {
   const creates = [], toasts = [];
   const elements = { 'community-format': { value: 'single' },
-    'community-registration-enabled': { checked: enabled },
     'community-capacity': { value: capacity, validity: { badInput: false } }, ...fields };
   const ctx = context({
     userProfile: { displayName: 'Local Host' }, firebaseUser: { uid: 'local-host' }, appPhase: 'community-create',
@@ -513,14 +512,14 @@ function createHarness({ enabled = false, capacity = '', fields = {} } = {}) {
   return { ctx, creates, toasts, async run() { ctx.runCreate(); await new Promise(resolve => setImmediate(resolve)); } };
 }
 
-test('new default room keeps online registration closed with a null optional capacity', async () => {
+test('new default room opens online registration with a null optional capacity', async () => {
   const h = createHarness();
   await h.run();
   assert.equal(h.creates.length, 1);
   const saved = h.creates[0];
   assert.equal(saved.meta.stations, 1);
-  assert.equal(saved.meta.registrationEnabled, false);
-  assert.equal(saved.meta.registrationStatus, 'closed');
+  assert.equal(saved.meta.registrationEnabled, true);
+  assert.equal(saved.meta.registrationStatus, 'open');
   assert.equal(saved.meta.registrationCapacity, null);
   assert.equal(saved.players.length, 1);
   assert.equal(saved.players[0].isRoomOwner, true);
@@ -566,8 +565,8 @@ test('quick create offers all three name policies with an ID fallback explanatio
   assert.match(html,/未設定 ID 時使用本名/);
 });
 
-test('explicit registration checkbox opens newly created room without scheduled dates', async () => {
-  const h = createHarness({ enabled: true });
+test('newly created room accepts online registration without scheduled dates', async () => {
+  const h = createHarness();
   await h.run();
   assert.equal(h.creates.length, 1);
   const m = h.creates[0].meta;
@@ -582,7 +581,7 @@ test('explicit registration checkbox opens newly created room without scheduled 
 
 for (const capacity of ['0', '-1', '1.5', 'Infinity', '9007199254740992']) {
   test('new room rejects invalid capacity before creating anything: ' + capacity, async () => {
-    const h = createHarness({ enabled: true, capacity });
+    const h = createHarness({ capacity });
     await h.run();
     assert.equal(h.creates.length, 0);
     assert(h.toasts.some(t => t.error));
@@ -591,7 +590,7 @@ for (const capacity of ['0', '-1', '1.5', 'Infinity', '9007199254740992']) {
 }
 
 test('finite create keeps the exact host capacity with registration enabled', async () => {
-  const h = createHarness({ enabled: true, capacity: '257' });
+  const h = createHarness({ capacity: '257' });
   await h.run();
   assert.equal(h.creates.length, 1);
   assert.equal(h.creates[0].meta.registrationCapacity, 257);
@@ -637,14 +636,14 @@ for (const result of [true, false]) {
 }
 
 test('new room creation rejects browser invalid-number state before any cloud write', async () => {
-  const h = createHarness({ enabled: true, fields: { 'community-capacity': { value: '', validity: { badInput: true } } } });
+  const h = createHarness({ fields: { 'community-capacity': { value: '', validity: { badInput: true } } } });
   await h.run();
   assert.equal(h.creates.length, 0);
   assert(h.toasts.some(t => t.error));
 });
 
 test('double-clicking create only creates one room', async () => {
-  const h = createHarness({ enabled: true });
+  const h = createHarness();
   let finish;
   h.ctx.window.cloudSync.createCommunityRoom = state => { h.creates.push(clone(state)); return new Promise(resolve => { finish = resolve; }); };
   await h.run();
@@ -665,7 +664,7 @@ for (const saveResult of [true, false]) {
       const html = h.ctx.window.BXHCommunityHostFeature.renderCommunitySettings();
       const tag = html.match(/<button\b[^>]*data-action="community-save-settings"[^>]*>/)?.[0];
       assert(tag, 'Rendered settings still include the save button');
-      renderedButton = { disabled: /\bdisabled\b/.test(tag), textContent: /\bdisabled\b/.test(tag) ? '儲存中…' : '儲存一般賽事設定' };
+      renderedButton = { disabled: /\bdisabled\b/.test(tag), textContent: /\bdisabled\b/.test(tag) ? '儲存中…' : '儲存房間設定' };
     };
     h.ctx.document.querySelector = selector => selector.includes('community-save-settings') ? renderedButton : null;
     await h.run();
@@ -883,7 +882,7 @@ test('private local participant counting uses strong identity aliases and never 
 });
 
 test('frontend creation with capacity one includes the host and starts full', async () => {
-  const h = createHarness({ enabled: true, capacity: '1' });
+  const h = createHarness({ capacity: '1' });
   await h.run();
   assert.equal(h.creates.length, 1);
   assert.equal(h.creates[0].communityParticipantCount, 1);
@@ -1147,7 +1146,7 @@ for (const revision of ['callRevision', 'entrySelectionRevision']) {
 for (const interruption of ['identity-change', 'auth-lost', 'navigation']) {
   for (const stage of ['connect', 'create-request']) {
     test('create ignores stale completion after ' + interruption + ' during ' + stage, async () => {
-      const h = createHarness({ enabled: true });
+      const h = createHarness();
       const effects = { records: 0, ids: 0, subscriptions: 0, renders: 0 };
       h.ctx.state = { id: 'existing-local-state', meta: { name: 'Before' } };
       h.ctx.saveRecord = async () => { effects.records++; return true; };
