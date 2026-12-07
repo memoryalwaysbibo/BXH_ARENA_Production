@@ -22381,6 +22381,7 @@ function renderApp(){
   if(!hasAdminAccess()&&state.meta?.eventAuthority==='community'&&canUseRefereeSeatCommands())tabs.splice(2,0,['referee','裁判台']);
   if(hasAdminAccess()&&canManageMemberRaffles())tabs.splice(1,0,["member-raffles","會員抽獎管理"]);
   if(isSuperAdmin())tabs.splice(1,0,["inventory-admin","道具管理"],["commerce-admin","商城管理"]);
+  if(currentAuthUid())tabs.splice(1,0,["account-items","我的道具"]);
   if(isPartnerOrganizerMode())tabs.splice(1,0,["commerce-shop","商城"],["commerce-orders","我的訂單"]);
   if(window.BXH_REFEREE_CERTIFICATES_V1===true){
     tabs=tabs.filter(t=>t[0]!=='duty');
@@ -22400,6 +22401,7 @@ function renderApp(){
   if(isSuperAdmin()&&adminMail.open) content = renderMailboxPage();
   else if(activeTab==="management") content = renderTournamentManagementTab();
   else if(activeTab==="member-raffles") content = renderRafflePage();
+  else if(activeTab==="account-items" && currentAuthUid()) content = renderInventoryPage();
   else if(activeTab==="inventory-admin") content = renderInventoryAdminPage();
   else if(activeTab==="commerce-admin") content = window.BXHCommerce.adminPage();
   else if(activeTab==="commerce-shop") content = window.BXHCommerce.shop();
