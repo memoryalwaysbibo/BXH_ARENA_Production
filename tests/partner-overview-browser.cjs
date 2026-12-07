@@ -38,7 +38,7 @@ async function mount(page){
     window.hasAdminAccess=()=>true;window.isAdminTierOrAbove=()=>false;window.canCreateOfficialTournament=()=>false;window.canSupportCommunityRooms=()=>false;
     window.firebaseUser={uid:'host'};window.state={};
     window.managementCreateMenu=false;window.adminTournamentListLoaded=true;window.adminTournamentListBusy=false;window.adminTournamentListError='';window.adminTournamentListFilter='all';window.adminTournamentListItems=[];
-    window.adminTournamentListSearch='';window.adminTournamentListSearchDraft='';window.adminTournamentListKind='official';window.adminTournamentListRoomType='ranked';window.adminTournamentListCounts=null;window.adminTournamentListHasMore=false;
+    window.adminTournamentListSearch='';window.adminTournamentListSearchDraft='';window.adminTournamentListKind='official';window.adminTournamentListRoomType='ranked';window.adminTournamentListSort='default';window.adminTournamentListCounts=null;window.adminTournamentListHasMore=false;
     window.esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     window.registrationStatusLabel=()=>'';
     // This fixture only renders the overview; summary refresh is exercised by
