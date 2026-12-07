@@ -21903,8 +21903,8 @@ function renderTournamentManagementTab(){
   const ticketCreation=window.BXHCommerce?.ticketCreationPage?.();
   if(ticketCreation)return ticketCreation;
   if((typeof isPtnWorkspace==='function'&&isPtnWorkspace()))return window.BXHCommerce?.ptnStandardManagementPage?.()||'<div class="panel">合作主辦賽事尚未確認，請重新登入。</div>';
+  const createAction=window.BXHCommerce?.ticketPilot?.()?'commerce-open-ticket-create':canCreateOfficialTournament()?'cloud-admin-new-tournament':isTester()&&!isPartnerOrganizerMode()?'new-tournament-blank':null;
   if(managementCreateMenu){
-    const createAction=window.BXHCommerce?.ticketPilot?.()?'commerce-open-ticket-create':canCreateOfficialTournament()?'cloud-admin-new-tournament':isTester()?'new-tournament-blank':null;
     return `<section class="management-v6-page"><button class="btn btn-ghost btn-sm" data-action="management-back-list">← 賽事管理</button><h2>新增賽事</h2><div class="panel btn-row">${createAction?`<button class="btn btn-primary" data-action="${createAction}">建立新賽事</button>`:""}<button class="btn btn-ghost" data-action="management-drafts">草稿</button></div></section>`;
   }
   if(!adminTournamentListLoaded && !adminTournamentListBusy){
@@ -21974,7 +21974,7 @@ function renderTournamentManagementTab(){
   }
 
   if(savedNotice)locateSettingsSavedCard();
-  return `<section class="management-v6-page">${savedNotice?`<div class="banner" role="status">✓ 賽事設定已儲存｜${esc(savedNotice.code)}</div>`:""}<div class="management-v6-heading"><h2>賽事管理</h2><div class="btn-row"><button class="btn btn-ghost btn-sm management-v6-refresh" data-action="cloud-refresh-admin-list" aria-label="重新整理" title="重新整理">↻</button><button class="btn btn-primary btn-sm" data-action="management-create-menu">＋ 新增賽事</button></div></div>
+  return `<section class="management-v6-page">${savedNotice?`<div class="banner" role="status">✓ 賽事設定已儲存｜${esc(savedNotice.code)}</div>`:""}<div class="management-v6-heading"><h2>賽事管理</h2><div class="btn-row"><button class="btn btn-ghost btn-sm management-v6-refresh" data-action="cloud-refresh-admin-list" aria-label="重新整理" title="重新整理">↻</button>${createAction?'<button class="btn btn-primary btn-sm" data-action="management-create-menu">＋ 新增賽事</button>':''}</div></div>
     ${lastManaged?`<div class="panel management-v6-resume"><div><small>上次管理</small><strong>${esc(lastManaged.code)}</strong></div><button class="btn btn-ghost btn-sm" aria-label="返回上次管理" data-action="cloud-admin-open-tournament" data-code="${esc(lastManaged.code)}">返回管理 ›</button></div>`:''}
     <div class="panel management-v6-filters">
     ${filterBar}

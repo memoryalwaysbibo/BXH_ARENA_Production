@@ -70,7 +70,7 @@ const isSuperAdmin = () => userProfile?.role === 'super_admin';
 const isPartnerOrganizerMode = () => activeMode === 'partner_organizer';
 const isEventStaffMode = () => activeMode === 'event_staff';
 const partnerOrganizerGrant = () => userProfile?.partnerOrganizer || {};
-const cloudAvailable = () => true, canCreateOfficialTournament = () => false, canManageMemberRaffles = () => false;
+const cloudAvailable = () => true, canCreateOfficialTournament = () => !!userProfile?.active && ['admin','super_admin','staff'].includes(userProfile.role), canManageMemberRaffles = () => false;
 const registrationStatusLabel = status => ({open:'報名中',scheduled:'即將開放',closed:'已關閉',full:'額滿'})[status]||status;
 const computeTournamentPhase = data => data.tournamentPhase || 'waiting';
 const LOGO_SRC = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';

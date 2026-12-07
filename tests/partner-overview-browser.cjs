@@ -16,7 +16,7 @@ const core=fs.readFileSync(path.join(root,'modules/main-app/core.js'),'utf8');
 const start=core.indexOf('function renderTournamentManagementTab(){');
 const end=core.indexOf('function renderAdminTournamentListModal(){',start);
 assert(start>=0&&end>start,'real management renderer not found');
-const controlsStart=core.indexOf('function adminTournamentListControlsHtml(');
+const controlsStart=core.indexOf('function managementRoomTypesHtml(');
 const controlsEnd=core.indexOf('function changeAdminTournamentListQuery(',controlsStart);
 assert(controlsStart>=0&&controlsEnd>controlsStart,'real summary controls not found');
 const testerStart=core.indexOf('function isTester(){');
@@ -37,7 +37,7 @@ async function mount(page){
     window.isPartnerOrganizerMode=()=>!!window.partnerOrganizerGrant();
     window.hasAdminAccess=()=>true;window.isAdminTierOrAbove=()=>false;window.canCreateOfficialTournament=()=>false;window.canSupportCommunityRooms=()=>false;
     window.firebaseUser={uid:'host'};window.state={};
-    window.adminTournamentListLoaded=true;window.adminTournamentListBusy=false;window.adminTournamentListError='';window.adminTournamentListFilter='all';window.adminTournamentListItems=[];
+    window.managementCreateMenu=false;window.adminTournamentListLoaded=true;window.adminTournamentListBusy=false;window.adminTournamentListError='';window.adminTournamentListFilter='all';window.adminTournamentListItems=[];
     window.adminTournamentListSearch='';window.adminTournamentListSearchDraft='';window.adminTournamentListKind='official';window.adminTournamentListRoomType='ranked';window.adminTournamentListCounts=null;window.adminTournamentListHasMore=false;
     window.esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     window.registrationStatusLabel=()=>'';
