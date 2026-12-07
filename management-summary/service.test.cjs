@@ -181,3 +181,21 @@ test('V6 scheduling order uses start time, event date, immutable creation time a
  assert.deepEqual(seen,['LIVE-A','LIVE-B','NEXT-A','OPEN-LATE','NEXT-B','OPEN-EARLY','CLOSED-A','CLOSED-B','DONE-B','DONE-A','DRAFT-B','DRAFT-A']);
  data.find(x=>x.code==='DRAFT-A').updatedAt=999999999;assert.equal((await t.call({...q,status:'draft'})).items[0].code,'DRAFT-B');
 });
+
+test('V7 counts published rooms before pagination and groups scheduled rooms under registration',async()=>{
+ const data=[
+  ['OPEN',{}],['SCHEDULED',{registrationOpenAt:NOW+1}],['FULL',{registrationStatus:'full'}],
+  ['ENDTIME',{registrationCloseAt:NOW}],['MANUAL',{registrationStatus:'closed'}],
+  ['LIVE',{tournamentPhase:'live'}],['SETTLE',{tournamentPhase:'settling'}],['DONE',{archiveStatus:'completed'}],
+  ['VOID',{eventCancelled:true}],['DRAFT',{registrationStatus:'draft'}]
+ ].map(([code,extra])=>room(code,{ladderMode:'ranked',...extra}));
+ const t=fixture(profile,data),q={viewVersion:7,roomType:'ranked'};
+ const all=await t.call({...q,status:'all'}),next=await t.call({...q,status:'all',cursor:all.nextCursor});
+ assert.equal(all.viewVersion,7);assert.equal(all.items.length,5);
+ assert.deepEqual(all.counts,{all:9,open:3,upcoming:0,closed:0,draft:1,live:2,done:1,registration_closed:2});
+ assert.deepEqual([...all.items,...next.items].map(r=>r.code).sort(),data.map(r=>r.code).filter(c=>c!=='DRAFT').sort());
+ for(const [status,codes] of Object.entries({open:['FULL','OPEN','SCHEDULED'],registration_closed:['ENDTIME','MANUAL'],live:['LIVE','SETTLE'],done:['DONE'],draft:['DRAFT']})){
+  assert.deepEqual((await t.call({...q,status})).items.map(r=>r.code).sort(),codes);
+ }
+ await assert.rejects(t.call({...q,viewVersion:6,status:'all',cursor:all.nextCursor}),/invalid-cursor/);
+});
