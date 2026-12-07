@@ -559,7 +559,78 @@ function ticketPeoplePanel(c,room,pending,drawPanel,delegate){
  const panels={confirmed:rosterPanel,pending:'<div class="panel"><div class="panel-title">待報到（0）</div><div class="empty-state">此 PTN 房間目前設定為免報到；線上報名成功即列入正取。</div></div>',waitlist:'<div class="panel"><div class="panel-title">備取／現場抽籤</div><div class="empty-state">這間 PTN 房尚未啟用備取與現場抽籤。</div></div>',tools:`${guestForm(c,room,pending)}<div class="panel"><div class="panel-title">線上名單同步</div><p class="hint">線上報名會更新正取名單。可手動重新讀取最新房間資料。</p><button type="button" class="btn btn-primary" data-action="commerce-ticket-refresh" ${pending?'disabled':''}>同步最新正取名單</button>${ticketGuestRoster(room)?'':'<p class="hint">積分賽選手須以帳號報名；目前不提供無帳號的現場新增。</p>'}</div>`,staff:delegate||'<div class="panel"><div class="panel-title">工作人員</div><p>目前沒有指定房間代理人。</p></div>',bracket:drawPanel};
  return subnav+`<div id="people-roster-view">${section==='confirmed'?roomExpansionPanel(c,room,pending):''}${tools}${panels[section]||rosterPanel}</div>`;
 }
-function ticketHostManagementPanel(c,room,pending,scheduleForm,tab){
+function ticketSettingsPage(c,room,pending,delegate,status){
+ const waiting=room.phase==='waiting';
+ const localTime=key=>{
+  const time=new Date(room[key]+8*3600000);
+  return Number.isSafeInteger(room[key])&&room[key]>0&&Number.isFinite(time.getTime())?time.toISOString().slice(0,16):'';
+ };
+ const scheduleEditable=waiting&&['startAt','registrationOpenAt','registrationCloseAt'].every(key=>localTime(key));
+ const roomKey=room.code+':'+(room.roomId||'');
+ const open=captureSettingsLayoutOpen(roomKey);
+ const sections=[
+  ['basic','01','活動資訊','活動資訊','名稱、日期、時間與場地'],
+  ['battle','02','對戰','對戰架構','對戰形式、賽制與裁判台'],
+  ['registration','03','報名','線上報名設定','組別、名額、費用與發布狀態']
+ ];
+ const section=(i,body)=>{
+  const [key,num,,title,description]=sections[i];
+  return settingsLayoutSectionStart(key,num,title,description,open)+body+'</div></details>';
+ };
+ const locked=(label,value)=>`<label class="field">${label}<input disabled value="${esc(value??'未開放')}"></label>`;
+ const lockedChoices=(label,choices,selected)=>`<div class="field"><label>${label}</label><div class="settings-choice-row">${choices.map(choice=>`<button type="button" disabled aria-pressed="${choice===selected}" class="btn ${choice===selected?'btn-primary':'btn-ghost'}">${choice}</button>`).join('')}</div></div>`;
+ const timeField=(name,label,type,value)=>{
+  const displayValue=scheduleEditable?(c.scheduleDraft?.[name]??value):value;
+  const editable=scheduleEditable&&!pending;
+  const precision=editable&&type!=='date'?' data-minute-precision="true"':'';
+  return `<label class="field">${label}<span class="review-native-picker"><input name="${name}" type="${editable?type:'text'}" value="${esc(editable?displayValue:displayValue.replace('T',' '))}"${precision} ${editable?'form="ptn-settings-schedule" required':'disabled'}></span></label>`;
+ };
+ const lobbyKnown=typeof room.lobbyListed==='boolean';
+ const lobbyEditable=waiting&&lobbyKnown&&window.BXH_LOBBY_LISTING_V1===true;
+ const lobby=`<div class="field"><label>大廳顯示</label><div class="settings-choice-row">${[true,false].map(listed=>{
+  const selected=lobbyKnown&&room.lobbyListed===listed;
+  return `<form data-commerce-form="ticket-lobby-listing"><input type="hidden" name="lobbyListed" value="${listed}"><button class="btn btn-sm ${selected?'btn-primary':'btn-ghost'}" aria-pressed="${selected}" ${!lobbyEditable||pending?'disabled':''}>${listed?'ON':'OFF'}</button></form>`;
+ }).join('')}</div></div>`;
+ const start=localTime('startAt');
+ const basic=`${lobby}${lockedChoices('賽事類型',['一般賽事','積分賽事'],'積分賽事')}
+  <div class="settings-basic-stack">${locked('賽事名稱',room.name)}
+  ${timeField('startDate','活動日期','date',start.slice(0,10))}
+  <div class="review-two-col ptn-time-pair">${timeField('startTime','開賽時間','time',start.slice(11))}<label class="field">報到時間<span class="review-native-picker"><input type="text" disabled value="免報到"></span></label></div>
+  ${lockedChoices('報到規則',['需要報到','免報到'],'免報到')}
+  <div class="venue-settings-grid">${locked('場地／店家名稱',room.location||'未設定')}${locked('活動地址')}${locked('Google Maps 連結（選填）')}</div>
+  ${lockedChoices('玩家端導航',['顯示導航按鈕'])}</div>`;
+ const validStations=Number.isInteger(room.stations)&&room.stations>=1&&room.stations<=12;
+ const control=ticketCourtControl(room),stationsEditable=validStations&&(waiting||control);
+ const stationCount=control?.targetCount??room.stations;
+ const stationField=stationsEditable?`<form data-commerce-form="ticket-stations">
+  ${input('stations','裁判台／戰鬥台數量（請確認）',c.stationDraft??stationCount,'number','min="1" max="12" step="1" required'+(pending?' disabled':''))}
+  <button class="btn btn-primary btn-sm" ${pending?'disabled':''}>儲存裁判台數量</button></form>`:locked('裁判台／戰鬥台數量（請確認）',validStations?room.stations:'待確認');
+ const fixedSelect=(label,options)=>`<label class="field">${label}<select disabled>${options.map(option=>`<option>${option}</option>`).join('')}</select></label>`;
+ const battle=`<div class="settings-match-grid settings-match-grid-single"><div>
+  ${fixedSelect('對戰形式',['個人戰','團體戰'])}${fixedSelect('賽事制度',['單淘汰賽','雙敗制','單循環賽'])}${fixedSelect('戰鬥規則',['標準規則','附魔之戰'])}
+  <div class="field settings-station-highlight review-station-compact">${stationField}
+  <p class="hint">目前裁判台：${validStations?room.stations:'待確認'} 台${control&&stationCount!==room.stations?'（目標 '+Number(stationCount)+' 台，等待退場）':''}</p>
+  ${control?'<p class="hint">已指派賽事的台須完成或退場後才會移除。</p>':''}</div>
+  ${locked('四強敗者加賽季軍賽')}</div></div>`;
+ const registration=`<div class="settings-integrated-registration">
+  <div class="review-two-col">${lockedChoices('參賽名稱顯示',['本名','遊戲 ID'])}${lockedChoices('活動組別',['公開組','兒童組'])}</div>
+  <div class="review-two-col">${timeField('registrationOpenAt','報名開放時間','datetime-local',localTime('registrationOpenAt'))}
+  ${timeField('registrationCloseAt','報名截止時間','datetime-local',localTime('registrationCloseAt'))}</div>
+  <div class="review-two-col">${locked('正取人數上限',room.capacity)}${locked('備取人數上限（選填）')}</div>
+  <div class="review-two-col">${locked('報名費（元，選填）')}${locked('賽事公版')}</div>
+  ${locked('活動說明（選填）')}${lockedChoices('發布設定',['公開顯示','不公開顯示','將賽事標記為取消'])}
+  <p class="hint">報名狀態：${esc(status)}</p></div>`;
+ return `<section class="settings-compact-page ptn-room-settings" data-settings-layout-room="${esc(roomKey)}">
+  <div class="settings-toolbar"><div class="settings-toolbar-heading"><div class="settings-page-title">賽事設定</div></div>
+  <button type="button" class="btn btn-ghost btn-sm ai-create-assist-btn" disabled>AI協助</button></div>
+  <div class="settings-layout-nav" role="group" aria-label="快速前往設定區段">${sections.map(([key,num,label])=>`<button type="button" class="btn btn-ghost btn-sm" data-settings-jump="${key}"><span class="settings-nav-number">${num}</span><span class="settings-nav-label">${label}</span></button>`).join('')}</div>
+  ${section(0,basic)}${section(1,battle)}${section(2,registration)}${delegate}
+  ${scheduleEditable?'<form id="ptn-settings-schedule" data-commerce-form="ticket-schedule"></form>':''}
+  <div class="settings-save-bar"><div><strong>${waiting?'報名與開賽時間':'報名與開賽時間已鎖定'}</strong><span>${scheduleEditable?'時間以台灣時間儲存':waiting?'房間時間資料待確認':'開賽後不能調整報名時間。'}</span></div>
+  <button class="btn btn-primary" form="ptn-settings-schedule" ${scheduleEditable&&!pending?'':'disabled'}>儲存賽事時間</button>
+  <button type="button" class="btn btn-ghost" disabled>更新並重新發布</button></div></section>`;
+}
+function ticketHostManagementPanel(c,room,pending,tab){
  const now=Date.now(),status=room.phase!=='waiting'?'報名已關閉':room.registrationEnabled===false?'已關閉':room.registrationOpenAt>now?'尚未開放':room.registrationCloseAt<=now?'報名已截止':'報名中';
  const roster=ticketRosterRows(room);
  const count=ticketOccupiedCount(room),capacity=Number(room.capacity||0);
@@ -577,16 +648,13 @@ function ticketHostManagementPanel(c,room,pending,scheduleForm,tab){
  const rosterPanel=`<div class="panel registration-list-panel"><div class="panel-title">正取名單（${count}）</div>${roster.length?
   `<div class="registration-desktop-table"><div class="table-scroll admin-registration-scroll"><table class="data-table admin-registration-table"><thead><tr><th>#</th><th>選手</th><th>來源</th>${waiting?'<th>操作</th>':''}</tr></thead><tbody>${table}</tbody></table></div></div><div class="registration-mobile-list">${mobile}</div>`:
   '<div class="empty-state">目前沒有已報名的選手。</div>'}</div>`;
- const registrationPanel=`<div class="panel"><div class="panel-title">報名資訊</div><div class="grid grid-3"><div class="stat-box"><div class="label">報名狀態</div><div class="value small">${esc(status)}</div></div><div class="stat-box"><div class="label">正取</div><div class="value small">${count} / ${capacity}</div></div><div class="stat-box"><div class="label">抽籤</div><div class="value small">${room.drawId?room.drawReady===false?'需重抽':'已完成':'尚未抽籤'}</div></div></div><p class="hint">報名開放：${date(room.registrationOpenAt)}<br>報名截止：${date(room.registrationCloseAt)}（台灣時間）</p>${status==='報名已截止'&&room.phase==='waiting'?'<div class="banner warn">報名已截止；請至「合作主辦設定」調整時間後再請玩家報名。</div>':''}</div>`;
+ const registrationPanel=`<div class="panel"><div class="panel-title">報名資訊</div><div class="grid grid-3"><div class="stat-box"><div class="label">報名狀態</div><div class="value small">${esc(status)}</div></div><div class="stat-box"><div class="label">正取</div><div class="value small">${count} / ${capacity}</div></div><div class="stat-box"><div class="label">抽籤</div><div class="value small">${room.drawId?room.drawReady===false?'需重抽':'已完成':'尚未抽籤'}</div></div></div><p class="hint">報名開放：${date(room.registrationOpenAt)}<br>報名截止：${date(room.registrationCloseAt)}（台灣時間）</p>${status==='報名已截止'&&room.phase==='waiting'?'<div class="banner warn">報名已截止；請至「賽事設定」調整時間後再請玩家報名。</div>':''}</div>`;
  const drawPanel=`<div class="panel"><div class="panel-title">抽籤與開賽</div><p class="hint">可出賽 ${Number(room.eligibleCount||0)} 人｜${room.drawId?(room.drawReady===false?'名單已變更，請重新抽籤':'已抽籤'):'尚未抽籤'}</p>${room.ticketStatus==='consumed'?'<div class="banner">啟動券已扣用。</div>':room.ticketStatus==='reserved'?'<div class="banner">啟動券已綁定，正式開賽時扣用。</div>':''}${room.phase==='waiting'?`<div class="btn-row"><button class="btn btn-ghost" data-action="commerce-ticket-draw" ${pending||room.eligibleCount<2?'disabled':''}>${room.drawId?'重新抽籤':'抽籤'}</button><button class="btn btn-primary" data-action="commerce-ticket-start" ${pending||!room.drawId||room.drawReady===false||room.eligibleCount<2?'disabled':''}>正式開賽並扣券</button></div>`:'<p class="hint">此賽事已離開候賽階段。</p>'}${ticketForfeitPanel(room,pending)}</div>`;
  const delegate=room.canAssignDelegate?`<div class="panel"><div class="panel-title">房間代理人（最多一名）</div><p>目前代理人：${room.delegateUid?`${esc(room.delegateName||'未設定姓名')}（${esc(room.delegateGameId||'未設定遊戲 ID')}）`:'尚未指定'}</p><form data-commerce-form="ticket-delegate-search">${input('query','搜尋本名或遊戲 ID','','text','minlength="2" maxlength="80" required')}<button class="btn btn-primary" ${pending?'disabled':''}>搜尋帳號</button></form>${c.delegateSearch?.code===room.code?`<p>搜尋「${esc(c.delegateSearch.query)}」：${c.delegateSearch.players.length} 筆結果</p><ul>${c.delegateSearch.players.map((player,i)=>`<li>${esc(player.name)}（${esc(player.gameId||'未設定遊戲 ID')}） <button type="button" class="btn btn-ghost" data-action="commerce-ticket-select-delegate" data-id="${i}" ${pending?'disabled':''}>選為代理人</button></li>`).join('')}</ul>`:''}${room.delegateUid?`<button class="btn btn-ghost" data-action="commerce-ticket-revoke-delegate" ${pending?'disabled':''}>撤銷代理權</button>`:''}</div>`:room.delegateUid?`<div class="panel"><div class="panel-title">房間代理人</div><p>${esc(room.delegateName||'未設定姓名')}（${esc(room.delegateGameId||'未設定遊戲 ID')}）</p></div>`:'';
- const stationsValid=Number.isInteger(room.stations)&&room.stations>=1&&room.stations<=12;
- const courtControl=ticketCourtControl(room);
- const stationPanel=`<div class="panel"><div class="panel-title">裁判台設定</div><p class="hint">目前裁判台：${stationsValid?room.stations:'待確認'} 台${courtControl&&courtControl.targetCount!==room.stations?'（目標 '+Number(courtControl.targetCount)+' 台，等待退場）':''}</p>${(room.phase==='waiting'||courtControl)&&stationsValid?`<form data-commerce-form="ticket-stations">${input('stations','戰鬥台數量',c.stationDraft??courtControl?.targetCount??room.stations,'number','min="1" max="12" step="1" required')}<p class="hint">${courtControl?'已指派賽事的台須完成或退場後才會移除。':'調整台數不影響抽籤對戰組合。'}</p><button class="btn btn-primary" ${pending?'disabled':''}>儲存裁判台數量</button></form>`:`<p class="hint">${room.phase==='waiting'?'請重新整理房間確認裁判台數量。':'正式開賽後台數設定唯讀。'}</p>`}</div>`;
- const settings=`<div class="panel"><div class="panel-title">合作主辦設定</div><div class="grid grid-2"><div class="stat-box"><div class="label">賽事名稱</div><div class="value small">${esc(room.name)}</div></div><div class="stat-box"><div class="label">場地</div><div class="value small">${esc(room.location||'未設定')}</div></div></div>${scheduleForm||'<p class="hint">開賽後不能調整報名時間。</p>'}${window.BXH_LOBBY_LISTING_V1===true&&room.phase==='waiting'&&typeof room.lobbyListed==='boolean'?`<form data-commerce-form="ticket-lobby-listing"><label>大廳顯示<select name="lobbyListed"><option value="true" ${room.lobbyListed?'selected':''}>ON</option><option value="false" ${!room.lobbyListed?'selected':''}>OFF</option></select></label><button class="btn btn-primary btn-sm" ${pending?'disabled':''}>儲存顯示設定</button></form>`:''}</div>${stationPanel}${delegate}`;
  const operations=`<div class="panel"><div class="panel-title">賽事操作</div><p class="hint">合作積分賽由系統在所有對戰與名次確認後自動結算。請於「對戰表」確認賽果，並在房間結束後核對積分入帳。</p>${room.phase==='live'&&room.championName?'<div class="banner warn">冠軍已產生，正在等待自動結算；請重新整理房間確認狀態。</div>':''}</div>`;
- const content=tab==='settings'?settings:tab==='people'?ticketPeoplePanel(c,room,pending,drawPanel,delegate):tab==='registrations'?`${waiting?registrationPanel:'<div class="banner warn"><span>報名管理已鎖定，名單僅供查看。</span></div>'}${rosterPanel}${waiting?drawPanel:ticketForfeitPanel(room,pending)}`:tab==='bracket'?ticketBracketPanel(room):tab==='live'?ticketLivePanel(room):tab==='referee'?ticketRefereePanel(room,pending):operations;
- return `<section class="commerce commerce-ptn-management"><div class="panel-title"><button type="button" class="btn btn-ghost" data-action="commerce-ticket-back">← 返回賽事管理／切換房間</button><button class="btn btn-ghost btn-sm" data-action="commerce-ticket-refresh" ${c.loading?'disabled':''}>重新整理房間</button></div>${notices(c)}${c.loading?'<p role="status">正在讀取房間資料……</p>':''}${content}</section>`;
+ const content=tab==='settings'?ticketSettingsPage(c,room,pending,delegate,status):tab==='people'?ticketPeoplePanel(c,room,pending,drawPanel,delegate):tab==='registrations'?`${waiting?registrationPanel:'<div class="banner warn"><span>報名管理已鎖定，名單僅供查看。</span></div>'}${rosterPanel}${waiting?drawPanel:ticketForfeitPanel(room,pending)}`:tab==='bracket'?ticketBracketPanel(room):tab==='live'?ticketLivePanel(room):tab==='referee'?ticketRefereePanel(room,pending):operations;
+ const roomNavigation=`<div class="panel-title"><button type="button" class="btn btn-ghost" data-action="commerce-ticket-back">← 返回賽事管理／切換房間</button><button class="btn btn-ghost btn-sm" data-action="commerce-ticket-refresh" ${c.loading?'disabled':''}>重新整理房間</button></div>`;
+ return `<section class="commerce commerce-ptn-management">${tab==='settings'?'':roomNavigation}${notices(c)}${c.loading?'<p role="status">正在讀取房間資料……</p>':''}${content}${tab==='settings'?roomNavigation:''}</section>`;
 }
 function syncTicketHostSeatListener(c,room,tab){
  const key=tab==='referee'&&room?.refereeSeatControl?.version===1&&!c.refereeSession?room.code+':'+room.roomId:null;
@@ -608,8 +676,7 @@ function ticketManagedTab(tab){
  syncTicketHostSeatListener(c,room,tab);
  if(tab==='people'&&expansionAvailable(room)&&(c.peopleSection||'confirmed')==='confirmed')schedule('my-expansion-balance',c.expansionBalance==null);
  const pending=c.loading||c.busy||!!c.pending;
- const scheduleForm=room.phase==='waiting'&&['registrationOpenAt','registrationCloseAt','startAt'].every(key=>Number.isSafeInteger(room[key]))?`<details open><summary>調整報名與開賽時間</summary><form data-commerce-form="ticket-schedule"><p>時間以台灣時間填寫；報名截止與預定開賽必須在未來。</p>${['registrationOpenAt','registrationCloseAt','startAt'].map((key,i)=>input(key,['報名開放','報名截止','預定開賽'][i]+'（台灣時間）',c.scheduleDraft?.[key]||new Date(room[key]+8*3600000).toISOString().slice(0,16),'datetime-local','required')).join('')}<button class="btn btn-primary" ${pending?'disabled':''}>儲存賽事時間</button></form></details>`:'';
- return ticketHostManagementPanel(c,room,pending,scheduleForm,tab);
+ return ticketHostManagementPanel(c,room,pending,tab);
 }
 async function openPtnManagement(code,manual=false,archive=false){
  const c=context();
@@ -630,8 +697,7 @@ function ticketRoomPanel(c){
   return `<section class="panel commerce">${back}<h2>選券建房</h2>${notices(c)}<p>${ptnCreation(c)?'建立時自動產生 PTN 房號':'房號 '+esc(pilotCode())}｜正取上限 ${Number(ticket.capacity)} 人</p><form data-commerce-form="ticket-room">${input('name','賽事名稱',v.name,'text','maxlength="80" required')}${input('location','場地',v.location,'text','maxlength="160"')}${input('stations','裁判台數',v.stations||1,'number','min="1" max="12" step="1" required')}${time('registrationOpenAt','報名開放（台灣時間）')}${time('registrationCloseAt','報名截止（台灣時間）')}${time('startAt','預定開賽（台灣時間）')}${window.BXH_LOBBY_LISTING_V1===true?`<label>大廳顯示<select name="lobbyListed"><option value="true" ${v.lobbyListed!=='false'?'selected':''}>ON</option><option value="false" ${v.lobbyListed==='false'?'selected':''}>OFF</option></select></label><p class="hint">只影響大廳顯示，不改變報名或房號查詢。</p>`:''}<button class="btn btn-primary" ${pending?'disabled':''}>建立房間並綁券</button></form></section>`;
  }
  const room=c.ticketRoom;
- const scheduleForm=room&&ticketManagementView(c)&&room.phase==='waiting'&&['registrationOpenAt','registrationCloseAt','startAt'].every(key=>Number.isSafeInteger(room[key]))?`<details><summary>調整報名與開賽時間</summary><form data-commerce-form="ticket-schedule"><p>時間以台灣時間填寫；報名截止與預定開賽必須在未來。</p>${['registrationOpenAt','registrationCloseAt','startAt'].map((key,i)=>input(key,['報名開放','報名截止','預定開賽'][i]+'（台灣時間）',c.scheduleDraft?.[key]||new Date(room[key]+8*3600000).toISOString().slice(0,16),'datetime-local','required')).join('')}<button class="btn btn-primary" ${pending?'disabled':''}>儲存賽事時間</button></form></details>`:'';
- if(room&&ticketManagementView(c)&&c.roomManageOpen)return ticketHostManagementPanel(c,room,pending,scheduleForm,'registrations');
+ if(room&&ticketManagementView(c)&&c.roomManageOpen)return ticketHostManagementPanel(c,room,pending,'registrations');
  return `<section class="commerce commerce-ptn-management"><div class="panel-title">${back}<button class="btn btn-ghost btn-sm" data-action="commerce-ticket-refresh" ${c.loading?'disabled':''}>重新整理賽事</button></div>${notices(c)}${c.loading?'<div class="panel" role="status">正在驗證票券房管理權限並讀取賽事……</div>':''}${room?`<div class="panel"><div class="ptn-room-card-heading"><h2>${esc(room.name)}</h2><span class="badge ${room.phase==='live'?'badge-neon':'badge-metal'}">${room.phase==='waiting'?'等待開賽':room.phase==='live'?'比賽中':room.phase==='done'?'已結束':'賽事狀態待確認'}</span></div><div class="grid grid-3"><div class="stat-box"><div class="label">房號</div><div class="value small">${esc(room.code)}</div></div><div class="stat-box"><div class="label">正取</div><div class="value small">${ticketOccupiedCount(room)} / ${Number(room.capacity||0)} 人</div></div><div class="stat-box"><div class="label">場地</div><div class="value small">${esc(room.location||'未設定')}</div></div></div>${room.ticketStatus==='consumed'?'<div class="banner">已扣用 1 張啟動券</div>':room.ticketStatus==='reserved'?'<div class="banner">已綁定啟動券，開賽時扣用。</div>':''}<p class="hint">可出賽 ${Number(room.eligibleCount||0)} 人｜${room.drawId?(room.drawReady===false?'名單已變更，請重新抽籤':'已抽籤'):'尚未抽籤'}</p></div>${!ticketManagementView(c)&&room.phase==='waiting'?`<div class="panel"><div class="panel-title">抽籤與開賽</div><div class="btn-row"><button class="btn btn-ghost" data-action="commerce-ticket-draw" ${pending||room.eligibleCount<2?'disabled':''}>${room.drawId?'重新抽籤':'抽籤'}</button><button class="btn btn-primary" data-action="commerce-ticket-start" ${pending||!room.drawId||room.drawReady===false||room.eligibleCount<2?'disabled':''}>正式開賽並扣券</button></div>${room.participants?.length?`<details><summary>管理參賽名單（${room.participants.length} 人）</summary><ul>${room.participants.map(player=>`<li>${esc(player.name)} <button type="button" class="btn btn-ghost" data-action="commerce-ticket-remove" data-id="${esc(player.registrationId)}" ${pending?'disabled':''}>移除</button></li>`).join('')}</ul></details>`:''}</div>`:''}${!ticketManagementView(c)?ticketForfeitPanel(room,pending):''}`:''}</section>`;
 }
 function ticketManagementContext(){
@@ -1075,9 +1141,13 @@ document.addEventListener('submit',async e=>{
  }else if(type==='ticket-schedule'){
   const room=c.ticketRoom;
   if(!ticketManagementView(c)||room?.phase!=='waiting'||room.code!==ticketRoomCode(c))return;
-  const at=key=>Date.parse(values[key]+':00+08:00');
+  const at=value=>Date.parse(value+':00+08:00');
+  const startAt=at(values.startDate+'T'+values.startTime),registrationOpenAt=at(values.registrationOpenAt),registrationCloseAt=at(values.registrationCloseAt);
+  if(![startAt,registrationOpenAt,registrationCloseAt].every(Number.isSafeInteger)||registrationOpenAt>=registrationCloseAt||registrationCloseAt>startAt||registrationCloseAt<=Date.now()){
+   c.error='請確認報名時間：報名截止須在未來，晚於開放時間，且不能晚於開賽。';render();return;
+  }
   payload={action:'ticket-room-schedule',code:room.code,expectedUpdatedAt:room.updatedAt,
-   registrationOpenAt:at('registrationOpenAt'),registrationCloseAt:at('registrationCloseAt'),startAt:at('startAt')};
+   registrationOpenAt,registrationCloseAt,startAt};
  }else if(type==='ptn-create-details'){
   if(!ticketSaleMode()||!ticketCreationView(c)||!c.ptnCreateForm)return;
   c.ptnCreateForm={...values};const at=key=>Date.parse(values[key]+':00+08:00'),times=['registrationOpenAt','registrationCloseAt','startAt'].map(at);
@@ -1116,7 +1186,7 @@ function changeCartQuantity(e){
 document.addEventListener('input',e=>{
  if(e.target.closest?.('[data-commerce-form="ticket-expand"]')&&e.target.name==='quantity'){const c=context(),room=c.ticketRoom,q=Number(e.target.value),total=document.querySelector('[data-room-expansion-total]');if(total&&expansionAvailable(room))total.textContent=Number.isSafeInteger(q)&&q>=1&&q<=expansionUseLimit(c,room)?'擴充後正取上限：'+(room.capacity+q)+' 人':'請輸入有效使用張數。';return;}
  if(e.target.matches?.('[data-expansion-quantity]')){const c=context(),p=visibleProducts(c).find(p=>p.id===c.productId),q=Number(e.target.value),total=document.querySelector('[data-expansion-total]');const limit=purchaseLimit(p);if(limit&&total){const valid=Number.isSafeInteger(q)&&q>=1&&q<=limit;if(valid)c.purchaseQty=q;total.textContent=valid?'合計 '+money(p.priceTwd*q):'請輸入有效購買張數。';}return;}
- const form=e.target.closest?.('[data-commerce-form]');if(!form)return;const c=context(),v=Object.fromEntries(new FormData(form));
+ const form=e.target.form?.dataset.commerceForm?e.target.form:e.target.closest?.('[data-commerce-form]');if(!form)return;const c=context(),v=Object.fromEntries(new FormData(form));
  if(form.dataset.commerceForm==='ticket-guest-add'&&guestEditable(c,c.ticketRoom))c.guestDraft={code:c.ticketRoom.code,roomId:c.ticketRoom.roomId,names:v.names};
  if(form.dataset.commerceForm==='ticket-schedule'&&ticketManagementView(c))c.scheduleDraft=v;
  if(form.dataset.commerceForm==='ticket-stations'&&ticketManagementView(c))c.stationDraft=v.stations;

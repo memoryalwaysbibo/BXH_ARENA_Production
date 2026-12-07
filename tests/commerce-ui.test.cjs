@@ -3,11 +3,12 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const source=fs.readFileSync(path.join(__dirname,'../commerce-ui.js'),'utf8');
 function setup({partner=false}={}){
  const storage=new Map(),calls=[],listeners={};let uid='buyer',epoch=1,admin=false,fail=false;
- const sandbox={window:{engagementService:{commerce:async p=>{calls.push(JSON.parse(JSON.stringify(p)));if(fail)throw Error('network-timeout');return {ok:true,order:{id:'ORDER_TEST'}};}}},currentAuthUid:()=>uid,get engagementSessionEpoch(){return epoch;},isSuperAdmin:()=>admin,isPartnerOrganizerMode:()=>partner,render(){},setTimeout(){},URL,Date,crypto:{randomUUID:()=> 'same-operation'},confirm:()=>true,esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},document:{addEventListener:(k,f)=>listeners[k]=f,querySelector:()=>({checked:true})}};
+ const sandbox={window:{engagementService:{commerce:async p=>{calls.push(JSON.parse(JSON.stringify(p)));if(fail)throw Error('network-timeout');return {ok:true,order:{id:'ORDER_TEST'}};}}},currentAuthUid:()=>uid,get engagementSessionEpoch(){return epoch;},isSuperAdmin:()=>admin,isPartnerOrganizerMode:()=>partner,render(){},setTimeout(){},URL,Date,crypto:{randomUUID:()=> 'same-operation'},confirm:()=>true,esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},document:{addEventListener:(k,f)=>listeners[k]=f,querySelector:s=>s==='.settings-compact-page'?null:{checked:true}}};
  vm.createContext(sandbox);vm.runInContext(source,sandbox);
  const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/match-utils.js'),'utf8'),sandbox);
  const extract=(start,end)=>core.slice(core.indexOf(start),core.indexOf(end,core.indexOf(start)));
+ vm.runInContext(extract('function captureSettingsLayoutOpen(', 'function bindSettingsLayoutNavigation('),sandbox);
  Object.assign(sandbox,{matchStatusClass:()=>'',activeMatchCourtAtmosphereStyle:()=>'',quickModeTagHtml:()=>'',matchScoreCellHtml:(m,side)=>String(m['score'+side]),matchStatusBarHtml:()=>'',wrapBracketWatermark:s=>s,trophySvg:()=>'',state:new Proxy({},{get(){throw Error('PTN must not read official state')}})});
  sandbox.window.BXHFormatUtils={matchSequenceLabel:n=>String(n)};
  Object.assign(sandbox,{bracketViewMode:'board',boardTheme:'gold',boardZoom:1,boardPanX:0,boardPanY:0,boardStageSelection:{key:'',size:0},BOARD_STAGE_SIZES:[128,64,32,16],BOARD_THEMES:{gold:{label:'帝王金'}},FORMAT_LABELS:{single:'單淘汰賽'},LOGO_SRC:'',SHARE_ICON_SVG:'',BOARD_ICON_EXPORT:'',BOARD_ICON_MINUS:'',BOARD_ICON_PLUS:'',BOARD_ICON_FULLSCREEN:'',matchLegendHtml:()=>''});
@@ -564,8 +565,8 @@ test('PTN takeover replaces stale legacy header only after server owner verifica
  assert.match(t.ui.ticketManagedTab('registrations'),/報名已截止/);
  assert.match(t.ui.ticketManagedTab('registrations'),/disabled>抽籤/);
  t.sandbox.activeTab='settings';
- assert.match(t.ui.ticketManagedTab('settings'),/合作主辦設定/);
- assert.match(t.ui.ticketManagedTab('settings'),/調整報名與開賽時間/);
+ assert.match(t.ui.ticketManagedTab('settings'),/賽事設定/);
+ assert.match(t.ui.ticketManagedTab('settings'),/報名與開賽時間/);
  assert.match(t.ui.ticketManagedTab('settings'),/儲存賽事時間/);
  assert.doesNotMatch(t.ui.ticketManagedTab('settings'),/查看玩家報名頁|entry=register/);
  t.sandbox.activeTab='referee';
@@ -825,6 +826,33 @@ test('manual room code entry uses the same single verified navigation flow',asyn
 });
 
 
+test('ticket settings keep the official sections and locked actions visible throughout the room lifecycle',async()=>{
+ const t=setup({partner:true}),code='PTN-TST001';
+ t.sandbox.activeTab='management';
+ const room={ok:true,code,roomId:'settings-room',name:'測試',stations:1,lobbyListed:false,phase:'waiting',
+  registrationOpenAt:Date.UTC(2030,0,1),registrationCloseAt:Date.UTC(2030,0,2),startAt:Date.UTC(2030,0,2,17)};
+ t.sandbox.window.BXH_LOBBY_LISTING_V1=true;
+ t.sandbox.window.engagementService.ticketRoomOperation=async()=>({...room});
+ await t.ui.handle('commerce-open-ticket-room',{dataset:{id:code}});
+ t.sandbox.activeTab='settings';
+ for(const phase of ['waiting','live','done']){
+  room.phase=phase;await t.ui.load('ticket-room-state');
+  const html=t.ui.ticketManagedTab('settings');
+  assert.deepEqual([...html.matchAll(/data-settings-section="(.*?)"/g)].map(m=>m[1]),['basic','battle','registration']);
+  assert.ok(html.includes(`name="startDate" type="${phase==='waiting'?'date':'text'}" value="2030-01-03"`));
+  for(const name of ['startTime','registrationOpenAt','registrationCloseAt']){
+   const field=html.match(new RegExp('<input name="'+name+'"[^>]*>'))[0];
+   assert.equal(field.includes('data-minute-precision="true"'),phase==='waiting');
+  }
+  assert.match(html,/disabled>AI協助/);
+  assert.match(html,/disabled>更新並重新發布/);
+  assert.doesNotMatch(html,/data-action="(?:save-meta|open-registration-publish-preview|ai-create-open)"/);
+  assert.equal(html.includes('data-commerce-form="ticket-schedule"'),phase==='waiting');
+  assert.equal(/name="registrationCloseAt"[^>]+disabled/.test(html),phase!=='waiting');
+  assert.equal(/aria-pressed="true" disabled>OFF/.test(html),phase!=='waiting');
+ }
+});
+
 test('PTN settings adjust station count independently of closed registration, then show all waiting courts',async()=>{
  const t=setup({partner:true}),code='PTN-TST001',calls=[];
  t.sandbox.activeTab='management';
@@ -835,7 +863,7 @@ test('PTN settings adjust station count independently of closed registration, th
  await t.ui.handle('commerce-open-ticket-room',{dataset:{id:code}});
  t.sandbox.activeTab='settings';
  let html=t.ui.ticketManagedTab('settings');
- assert.match(html,/裁判台設定/);assert.match(html,/name="stations" type="number" value="1" min="1" max="12"/);
+ assert.match(html,/裁判台／戰鬥台數量/);assert.match(html,/name="stations" type="number" value="1" min="1" max="12"/);
  t.sandbox.FormData=function(form){return Object.entries(form.values);};
  const form={dataset:{commerceForm:'ticket-stations'},values:{stations:'4'}};
  await t.listeners.submit({target:{closest:()=>form},preventDefault(){}});
