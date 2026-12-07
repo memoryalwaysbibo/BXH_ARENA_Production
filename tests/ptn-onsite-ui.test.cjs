@@ -15,6 +15,8 @@ function setup(){
  document:{addEventListener:(k,f)=>listeners[k]=f,querySelector:()=>({checked:true})},
  FormData:class{constructor(form){return Object.entries(form.values);}}};
  vm.createContext(sandbox);vm.runInContext(source,sandbox);
+ const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
+ vm.runInContext(core.slice(core.indexOf('function registrationMobileCard('),core.indexOf('function renderAdminRegistrationsTab(')),sandbox);
  const ui=sandbox.window.BXHCommerce,c=ui.context();
  c.view='ticket-manage';c.ownedPtn={code};c.ticketRoomOpen=true;c.roomManageOpen=true;
  const room={ok:true,code,roomId,name:'測試',phase:'waiting',rosterRevision:2,capacity:32,confirmedCount:2,eligibleCount:3,
@@ -29,7 +31,7 @@ test('mixed roster displays both online and onsite with escaped local names and 
  assert.match(html,/正取選手（3 \/ 32）/);assert.match(html,/現場新增/);assert.match(html,/&lt;訪客&gt;/);
  assert.match(html,/data-action="commerce-ticket-guest-remove" data-id="guest-1"/);
  assert.match(html,/data-action="commerce-ticket-remove" data-id="r1"/);
- assert.match(t.ui.ticketManagedTab('registrations'),/正取名單（3 \/ 32）/);
+ assert.match(t.ui.ticketManagedTab('registrations'),/正取名單（3）/);
 });
 test('new guest form lives in official people tools; old backend leaves it hidden',async()=>{
  const t=setup();await t.ui.handle('commerce-ticket-people-section',{dataset:{id:'tools'}});

@@ -60,6 +60,51 @@ async function installRoom(role) {
   render();
 }
 
+async function verifyCompletedRoom(page,width) {
+  await page.evaluate(() => {
+    const c=BXHCommerce.context();
+    const players=Array.from({length:31},(_,i)=>({id:'p'+(i+1),name:'選手'+(i+1)}));
+    const order=BXHMatchUtils.seedOrder(32);
+    let slots=order.map(n=>players[n-1]);
+    const bracket=[];
+    for(let round=0;slots.length>1;round++){
+      const winners=[];
+      for(let i=0;i<slots.length;i+=2){
+        const a=slots[i],b=slots[i+1],winner=a||b;
+        bracket.push({id:'m'+bracket.length,seq:bracket.length,round,bracket:'SE',station:1,
+          isBye:!a||!b,completed:true,a,b,winnerId:winner.id,scoreA:a&&b?4:0,scoreB:0});
+        winners.push(winner);
+      }
+      slots=winners;
+    }
+    c.ticketRoom={...c.ticketRoom,phase:'done',bracket,championName:slots[0].name,
+      participants:players.map(p=>({name:p.name})),capacity:32,confirmedCount:31};
+    activeTab='registrations';render();
+  });
+  await page.getByText('正取名單（31）',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-action="commerce-ticket-remove"]').count(),0);
+  if(width<641){
+    const cards=page.locator('.registration-mobile-card:visible');
+    assert.equal(await cards.count(),31);
+    await cards.last().locator('summary').click();
+    assert.match(await cards.last().innerText(),/線上報名/);
+  }else assert.equal(await page.locator('.registration-desktop-table:visible tbody tr').count(),31);
+  await page.evaluate(()=>{activeTab='bracket';render();});
+  await page.locator('.board-locate-self').click();
+  const picker=page.locator('.board-self-picker');
+  await picker.getByRole('searchbox').fill('31');
+  await picker.getByRole('button',{name:'31 號｜選手31'}).click();
+  await page.locator('.se-self-located').waitFor();
+  const own=page.locator('.se-self-player').first();
+  assert.equal(await own.locator('.seed-num').innerText(),'31');
+  await own.click();
+  await page.locator('.se-player-path-dialog[open]').getByText('選手31 的晉級路徑').waitFor();
+  await page.getByRole('button',{name:'返回樹狀圖'}).click();
+  await page.getByRole('button',{name:'裁判台 →'}).click();
+  await page.getByText('賽事已停止計分。').waitFor();
+  console.log('PASS completed PTN room with 31 entrants and one bye',width+'px');
+}
+
 async function verify(browser, role, width) {
   const page = await browser.newPage({viewport: {width, height: 900}, serviceWorkers: 'block'});
   try {
@@ -93,6 +138,10 @@ async function verify(browser, role, width) {
     assert.equal(await page.evaluate(() => scoreRequests.filter(p => p.command === 'confirm').length), 0);
     await dialog.getByRole('button', {name: '確認比分並送出結果'}).click();
     await page.waitForFunction(() => scoreRequests.filter(p => p.command === 'confirm').length === 1);
+    if(role!=='referee'){
+      await page.waitForFunction(()=>!BXHCommerce.context().loading&&!BXHCommerce.context().busy);
+      await verifyCompletedRoom(page,width);
+    }
     console.log('PASS PTN score acknowledgement and confirmation', role, width + 'px');
   } finally {
     await page.close();
