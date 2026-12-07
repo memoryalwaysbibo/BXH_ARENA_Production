@@ -155,7 +155,7 @@ test('an eligible ticket offer replaces its preview and uses its real checkout S
  await t.ui.handle('commerce-product',{dataset:{id:'tournament_activation_32'}});
  const details=t.ui.shop();
  assert.match(details,/有效合作主辦/);assert.match(details,/無使用期限/);
- assert.match(details,/data-action="commerce-buy"[^>]*>建立訂單｜NT\$ 300/);
+ assert.match(details,/data-action="commerce-buy"[^>]*>直接購買｜NT\$ 300/);
  await t.ui.handle('commerce-buy',{dataset:{id:'tournament_activation_32'}});
  assert.deepEqual(t.calls,[{action:'create-order',productId:'activation-32-sku',expectedVersion:4,operationId:'same-operation'}]);
 });
@@ -1211,4 +1211,52 @@ test('PTN retry from a different managed room does not send the previous room re
  f.ctx.order={id:'fixture-order'};
  await f.t.ui.handle('commerce-cancel',{});
  assert.equal(f.calls.length,before);assert.equal(f.ctx.pending.payload.command,'confirm');
+});
+
+test('partner chooses two activation vouchers, sees NT$600 and submits one checkout',async()=>{
+ const t=setup({partner:true});t.ui.shop();
+ const c=t.ui.context();c.storeOpen=true;c.products=[ticketOffer({activationQuantityLimit:100})];
+ const id='tournament_activation_32';
+ await t.ui.handle('commerce-product',{dataset:{id}});
+ assert.match(t.ui.shop(),/購買張數<input[^>]*inputmode="numeric"/);
+ const count={value:'2',matches:s=>s==='[data-expansion-quantity]'},total={};
+ t.sandbox.document.querySelector=s=>s==='[data-expansion-total]'?total:s==='[data-expansion-quantity]'?count:{checked:true};
+ t.listeners.input({target:count});
+ assert.match(total.textContent,/合計 NT\$ 600/);
+ await t.ui.handle('commerce-buy',{dataset:{id}});
+ assert.equal(t.calls.length,1);
+ assert.equal(t.calls[0].quantity,2);
+ assert.equal(t.calls[0].productId,'activation-32-sku');
+});
+
+test('new shop products and tickets share a shopping cart with quantities, totals, and single retry-safe checkout',async()=>{
+ const t=setup({partner:true});t.ui.shop();
+ const c=t.ui.context();c.storeOpen=true;c.cartEnabled=true;
+ c.products=[ticketOffer({activationQuantityLimit:100}),
+  {id:'new-product',name:'新道具',status:'published',version:2,priceTwd:20,purchasable:true,delivery:{kind:'item',assetId:'new',quantity:1,durationDays:0}}];
+ const act='tournament_activation_32';
+ t.sandbox.document.querySelector=s=>s==='[data-expansion-quantity]'?{value:'2'}:{checked:true};
+ await t.ui.handle('commerce-product',{dataset:{id:act}});
+ assert.match(t.ui.shop(),/直接購買/);assert.match(t.ui.shop(),/放入購物車/);
+ await t.ui.handle('commerce-cart-add',{dataset:{id:act}});
+ await t.ui.handle('commerce-cart-add',{dataset:{id:'new-product'}});
+ await t.ui.handle('commerce-cart-open',{});
+ t.listeners.change({target:{dataset:{cartQuantity:'new-product'},value:'5'}});
+ let html=t.ui.shop();assert.match(html,/購物車，7 件商品/);assert.match(html,/合計 NT\$ 700/);
+ assert.equal(t.calls.length,0);
+ t.setFail(true);await t.ui.handle('commerce-cart-checkout',{});
+ assert.deepEqual(t.calls[0].lines,[{productId:'activation-32-sku',expectedVersion:4,quantity:2},{productId:'new-product',expectedVersion:2,quantity:5}]);
+ assert.equal(c.cart.length,2);
+ t.sandbox.window.engagementService.commerce=async p=>{assert.equal(p.operationId,t.calls[0].operationId);return {ok:true,order:{id:'CART',lines:[{},{}]}};};
+ await t.ui.handle('commerce-retry',{});
+ assert.equal(c.cart.length,0);assert.equal(c.order.id,'CART');
+});
+test('switching accounts isolates carts, removing a product restores the empty state',async()=>{
+ const t=setup();t.ui.shop();const c=t.ui.context();c.cartEnabled=true;c.storeOpen=true;
+ c.products=[{id:'skin',name:'外觀',priceTwd:99,version:1,purchasable:true,delivery:{kind:'skin'}}];
+ await t.ui.handle('commerce-cart-add',{dataset:{id:'skin'}});
+ t.setUid('other');assert.equal(t.ui.context().cart.length,0);
+ t.setUid('buyer');t.ui.shop();assert.equal(t.ui.context().cart.length,1);
+ await t.ui.handle('commerce-cart-open',{});await t.ui.handle('commerce-cart-remove',{dataset:{id:'skin'}});
+ assert.match(t.ui.shop(),/購物車是空的/);
 });

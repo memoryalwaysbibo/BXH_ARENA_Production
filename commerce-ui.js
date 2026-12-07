@@ -39,20 +39,33 @@ function expansionBalancePanel(c){return `<p class="hint">我的擴充券：${Nu
 function audienceLabel(audience){
  return ({signed_organizer:'有效簽約活動主辦',partner_organizer:'有效合作主辦'})[audience]||'符合資格的會員';
 }
+const cartKey=()=> 'bxh.commerce.cart.v1:'+currentAuthUid();
+function readCart(){
+ try{
+  const rows=JSON.parse(sessionStorage.getItem(cartKey())||'[]');
+  return Array.isArray(rows)?rows.filter(row=>row&&typeof row.id==='string'&&typeof row.name==='string'&&
+   Number.isSafeInteger(row.price)&&row.price>0&&Number.isSafeInteger(row.limit)&&row.limit>=1&&
+   Number.isSafeInteger(row.quantity)&&row.quantity>=1&&row.quantity<=row.limit).slice(0,20):[];
+ }catch{return [];}
+}
+function saveCart(c,rows){
+ try{sessionStorage.setItem(cartKey(),JSON.stringify(rows));c.cart=rows;return true;}
+ catch{c.error='購物車尚未儲存，請重試。';return false;}
+}
 const storageKey=()=> 'bxh.commerce.pending.v1:'+currentAuthUid();
 function context(){
  const session=currentAuthUid()+':'+engagementSessionEpoch;
  if(!state||state.session!==session){
   state?.refereeSession?.unsubscribe?.();state?.refereeHostListener?.unsubscribe?.();
   let pending=null;try{pending=JSON.parse(sessionStorage.getItem(storageKey())||'null');if(pending?.uid!==currentAuthUid())pending=null;}catch{}
-  state={session,products:null,productsCursor:null,tickets:null,ticketsOpen:false,ticketRoomOpen:false,ticketRoom:null,ticketDraft:null,peopleSection:'confirmed',ptnRoomCards:{},ptnRoomCardScheduled:false,ptnRoomCardLoading:false,ptnRoomLimit:5,orders:null,ordersCursor:null,config:null,capabilities:{},loading:false,busy:false,error:'',success:'',category:'',productId:'',order:null,adminZone:'orders',status:'reported',draft:null,configDraft:null,pending,formDrafts:{},generation:0,storeOpen:null};
+  state={session,cart:readCart(),cartOpen:false,cartEnabled:false,products:null,productsCursor:null,tickets:null,ticketsOpen:false,ticketRoomOpen:false,ticketRoom:null,ticketDraft:null,peopleSection:'confirmed',ptnRoomCards:{},ptnRoomCardScheduled:false,ptnRoomCardLoading:false,ptnRoomLimit:5,orders:null,ordersCursor:null,config:null,capabilities:{},loading:false,busy:false,error:'',success:'',category:'',productId:'',order:null,adminZone:'orders',status:'reported',draft:null,configDraft:null,pending,formDrafts:{},generation:0,storeOpen:null};
  }
  if(state.refereeHostListener&&(state.refereeSession||state.view!=='ticket-manage'||typeof activeTab!=='undefined'&&activeTab!=='referee')){state.refereeHostListener.unsubscribe?.();state.refereeHostListener=null;}
  return state;
 }
 function errorMessage(e){
  const m=String(e?.message||e||'');
- const labels={'commerce-read-timeout':'商品或票券讀取逾時，請按重新整理重試。','commerce-read-response-invalid':'商品或票券資料格式尚未確認，請按重新整理重試。','expansion-unavailable':'擴充券功能尚未開放。','expansion-room-unavailable':'此房間目前不能擴充。','insufficient-expansion-tickets':'擴充券庫存不足，請更新庫存。','invalid-expansion-capacity':'超出可擴充人數，請重新確認容量。','ticket-capacity-invalid':'房間容量資料不一致，請聯絡 BXH。','service-unavailable':'商城服務準備中，請稍後再試。','store-closed':'商城尚未開放購買。','delivery-not-ready':'此類商品的交付功能尚未完成驗證，暫時不能上架或購買。','product-unavailable':'商品目前無法購買，請重新整理商城。','product-changed':'商品內容已更新，請重新整理後確認。','version-conflict':'資料已被更新，請重新整理後再編輯。','contract-required':'此商品限已簽約且授權有效的活動主辦購買。','contract-expired':'主辦合約尚未生效或已到期。','partner-organizer-required':'此商品限授權有效的合作主辦購買。','ticket-holding-limit':'已達同時持有 2 張的上限，待付款訂單也計入預留名額。','ticket-monthly-limit':'本月已達五款合計 4 張的限購上限。','ticket-quota-needs-review':'票券資料需要核對，請聯絡 BXH。','ticket-lifecycle-disabled':'目前沒有開放這間票券房的試點操作。','ticket-unavailable':'這張券目前無法用來建房，請重新整理票券。','ticket-expired':'啟動券已到期，或會在預定開賽前到期。','ticket-binding-invalid':'票券與房間資料不一致，請重新整理。','forfeit-room-not-live':'只有進行中的賽事可以登記棄權。','forfeit-match-stale':'對戰資料已更新，請重新整理後再操作。','forfeit-round-waiting':'這場對戰目前尚未開放。','ticket-ptn-slot-occupied':'PTN 試點房間數已達上限，請聯絡 BXH。','room-code-conflict':'試點房號已使用，請重新整理。','tournament-started':'正式開賽後不能透過此設定調整裁判台。','bracket-version-conflict':'抽籤資料已變更，請重新整理後再操作。','bracket-roster-changed':'可出賽名單已變更，請重新整理後再操作。','registration-roster-stale':'報名名單已更新，請重新整理後再操作。','registration-queue-pending':'報名資料正在更新，請稍後再試。','registration-queue-disabled':'這間賽事尚未開放 V2 操作。','early-start-confirmation-required':'尚未到預定開賽時間。','not-found':'目前找不到這間票券房。','unpaid-order-exists':'此商品已有未完成訂單，請到我的訂單查看。','already-owned':'你已持有此 Skin，無須重複購買。','bank-receipt-used':'這筆銀行交易已核銷，請確認是否重複使用。','amount-mismatch':'金額不符，請先釐清差額再確認。','payment-window-closed':'已超過付款期限或訂單狀態已變更，請聯絡 BXH。','invalid-remittance':'請填寫匯款末五碼與正確的轉帳時間。','refund-needs-review':'商品已有使用或後續異動，需要人工評估，暫不能自動收回。','transition-forbidden':'訂單狀態已變更，請重新讀取確認。','operation-conflict':'操作識別碼與原請求不一致，請保留訂單編號聯絡 BXH。','storage-unavailable':'瀏覽器無法保存待確認操作，請允許工作階段儲存後再試。','super-admin-required':'只有最高管理員可以執行此操作。','account-inactive':'帳號目前不可購買。','invalid-bank':'請確認三碼銀行代碼及收款帳號。','invalid-number':'請檢查金額、數量或期限。','invalid-text':'請完整填寫欄位。','invalid-image':'商品圖片請使用 HTTPS 網址。','invalid-vip-duration':'VIP 須設定有效天數，數量為 1。','invalid-quota-duration':'場次額度的期限沿用合約，商品天數請填 0。','cancel-unavailable':'這筆訂單已無法自行取消。','order-unavailable':'找不到可查看的訂單。','invalid-operation':'操作資料不符合規則，請核對欄位與時間後再試。','invalid-action':'無法執行這項操作。'};
+ const labels={'cart-checkout-unconfirmed':'尚未確認訂單，請按「確認原操作結果」查詢。','invalid-cart-ticket-count':'單筆啟動券總張數過多，請減少張數。','invalid-cart':'購物車內容已變更，請重新核對。','commerce-read-timeout':'商品或票券讀取逾時，請按重新整理重試。','commerce-read-response-invalid':'商品或票券資料格式尚未確認，請按重新整理重試。','expansion-unavailable':'擴充券功能尚未開放。','expansion-room-unavailable':'此房間目前不能擴充。','insufficient-expansion-tickets':'擴充券庫存不足，請更新庫存。','invalid-expansion-capacity':'超出可擴充人數，請重新確認容量。','ticket-capacity-invalid':'房間容量資料不一致，請聯絡 BXH。','service-unavailable':'商城服務準備中，請稍後再試。','store-closed':'商城尚未開放購買。','delivery-not-ready':'此類商品的交付功能尚未完成驗證，暫時不能上架或購買。','product-unavailable':'商品目前無法購買，請重新整理商城。','product-changed':'商品內容已更新，請重新整理後確認。','version-conflict':'資料已被更新，請重新整理後再編輯。','contract-required':'此商品限已簽約且授權有效的活動主辦購買。','contract-expired':'主辦合約尚未生效或已到期。','partner-organizer-required':'此商品限授權有效的合作主辦購買。','ticket-holding-limit':'已達同時持有 2 張的上限，待付款訂單也計入預留名額。','ticket-monthly-limit':'本月已達五款合計 4 張的限購上限。','ticket-quota-needs-review':'票券資料需要核對，請聯絡 BXH。','ticket-lifecycle-disabled':'目前沒有開放這間票券房的試點操作。','ticket-unavailable':'這張券目前無法用來建房，請重新整理票券。','ticket-expired':'啟動券已到期，或會在預定開賽前到期。','ticket-binding-invalid':'票券與房間資料不一致，請重新整理。','forfeit-room-not-live':'只有進行中的賽事可以登記棄權。','forfeit-match-stale':'對戰資料已更新，請重新整理後再操作。','forfeit-round-waiting':'這場對戰目前尚未開放。','ticket-ptn-slot-occupied':'PTN 試點房間數已達上限，請聯絡 BXH。','room-code-conflict':'試點房號已使用，請重新整理。','tournament-started':'正式開賽後不能透過此設定調整裁判台。','bracket-version-conflict':'抽籤資料已變更，請重新整理後再操作。','bracket-roster-changed':'可出賽名單已變更，請重新整理後再操作。','registration-roster-stale':'報名名單已更新，請重新整理後再操作。','registration-queue-pending':'報名資料正在更新，請稍後再試。','registration-queue-disabled':'這間賽事尚未開放 V2 操作。','early-start-confirmation-required':'尚未到預定開賽時間。','not-found':'目前找不到這間票券房。','unpaid-order-exists':'此商品已有未完成訂單，請到我的訂單查看。','already-owned':'你已持有此 Skin，無須重複購買。','bank-receipt-used':'這筆銀行交易已核銷，請確認是否重複使用。','amount-mismatch':'金額不符，請先釐清差額再確認。','payment-window-closed':'已超過付款期限或訂單狀態已變更，請聯絡 BXH。','invalid-remittance':'請填寫匯款末五碼與正確的轉帳時間。','refund-needs-review':'商品已有使用或後續異動，需要人工評估，暫不能自動收回。','transition-forbidden':'訂單狀態已變更，請重新讀取確認。','operation-conflict':'操作識別碼與原請求不一致，請保留訂單編號聯絡 BXH。','storage-unavailable':'瀏覽器無法保存待確認操作，請允許工作階段儲存後再試。','super-admin-required':'只有最高管理員可以執行此操作。','account-inactive':'帳號目前不可購買。','invalid-bank':'請確認三碼銀行代碼及收款帳號。','invalid-number':'請檢查金額、數量或期限。','invalid-text':'請完整填寫欄位。','invalid-image':'商品圖片請使用 HTTPS 網址。','invalid-vip-duration':'VIP 須設定有效天數，數量為 1。','invalid-quota-duration':'場次額度的期限沿用合約，商品天數請填 0。','cancel-unavailable':'這筆訂單已無法自行取消。','order-unavailable':'找不到可查看的訂單。','invalid-operation':'操作資料不符合規則，請核對欄位與時間後再試。','invalid-action':'無法執行這項操作。'};
  for(const [k,v]of Object.entries(labels))if(m.includes(k))return v;
  return '連線尚未確認，請重試；系統會沿用原操作避免重複下單。';
 }
@@ -152,6 +165,7 @@ async function load(kind,more=false,quiet=false){
    }
   }
   if(kind==='ticket-ptn-status')c.ptnStatus=r;
+  if(kind==='catalog')c.cartEnabled=r.cartEnabled===true;
   if(typeof r.storeOpen==='boolean')c.storeOpen=r.storeOpen;
   if(r.products){c.products=more?[...(c.products||[]),...r.products]:r.products;c.productsCursor=r.nextCursor;}
   if(kind==='my-tickets'&&Array.isArray(r.tickets))c.tickets=r.tickets;
@@ -194,8 +208,12 @@ async function mutate(payload){
    if(c.guestDraft?.code===sent.code&&c.guestDraft.roomId===sent.roomId)c.guestDraft=null;
    delete c.ptnRoomCards[sent.code];
   }
+  if(action==='create-order'&&c.pending.payload.lines){
+   if(!r.order?.id||!Array.isArray(r.order.lines))throw Error('cart-checkout-unconfirmed');
+   saveCart(c,[]);c.cartOpen=false;
+  }
   c.pending=null;try{sessionStorage.removeItem(storageKey());}catch{}
-  if(r.order?.expansionPurchase)c.expansionBalance=null;
+  if(r.order?.expansionPurchase||r.order?.lines?.some(line=>line.expansionPurchase))c.expansionBalance=null;
   if(r.order&&view===c.view){delete c.formDrafts[r.order.id];c.order=r.order;c.orders=null;c.productId='';c.category='';}
   if(r.product){c.draft={...r.product,delivery:{...r.product.delivery}};c.products=null;}
   if(r.config){c.config=r.config;c.configDraft=null;}
@@ -247,11 +265,35 @@ function schedule(kind,empty){
   void load(kind);
  },0);
 }
+function purchaseLimit(p){
+ if(p?.delivery?.kind==='room_expansion')return 10000;
+ return p?.delivery?.kind==='ticket'&&Number.isSafeInteger(p.activationQuantityLimit)&&p.activationQuantityLimit>1?p.activationQuantityLimit:0;
+}
+function cartLimit(p){
+ if(['item','room_quota'].includes(p.delivery.kind))return 10000;
+ return purchaseLimit(p)||1;
+}
+function cartButton(c){
+ const count=c.cart.reduce((sum,r)=>sum+r.quantity,0);
+ return `<button type="button" class="btn btn-ghost btn-sm" data-action="commerce-cart-open" aria-label="購物車，${count} 件商品">🛒 購物車 <span aria-live="polite">${count}</span></button>`;
+}
+function cartPanel(c){
+ if(!c.cart.length)return '<h3>購物車</h3><p>購物車是空的。</p><button class="btn btn-ghost" data-action="commerce-cart-close">繼續選購</button>';
+ const locked=c.pending||c.busy||c.loading?'disabled':'';
+ const rows=c.cart.map(row=>`<article class="panel"><h3>${esc(row.name)}</h3><p>單價 ${money(row.price)}</p><details><summary>購買說明</summary><p>${esc(row.description||'')}</p><p>${esc(row.terms||'')}</p></details>
+  <label>數量 <input type="number" inputmode="numeric" step="1" min="1" max="${row.limit}" value="${row.quantity}" data-cart-quantity="${esc(row.id)}" ${locked}></label>
+  <p>小計 ${money(row.price*row.quantity)}</p><button class="btn btn-ghost" data-action="commerce-cart-remove" data-id="${esc(row.id)}" ${locked}>移除</button></article>`).join('');
+ const total=c.cart.reduce((sum,r)=>sum+r.price*r.quantity,0);
+ return `<h3>購物車</h3>${rows}<p><strong>合計 ${money(total)}</strong></p>
+  <label><input type="checkbox" data-cart-consent> 我已確認各項商品內容、數量與購買說明</label>
+  <button class="btn btn-primary" data-action="commerce-cart-checkout" ${locked||(!c.cartEnabled||!c.storeOpen?'disabled':'')}>結帳</button>
+  <button class="btn btn-ghost" data-action="commerce-cart-close">繼續選購</button>`;
+}
 function productDetails(p,c){
- const expansion=p.delivery.kind==='room_expansion';
- const qty=Number.isInteger(c.expansionQty)?c.expansionQty:1;
+ const expansion=p.delivery.kind==='room_expansion',limit=purchaseLimit(p);
+ const qty=Number.isInteger(c.purchaseQty)?c.purchaseQty:1;
  if(p.previewOnly)return `<section class="panel commerce-detail"><button class="btn btn-ghost" data-action="commerce-back-products">返回商品清單</button><img class="commerce-hero" src="${esc(image(p.imageUrl))}" alt="${esc(p.name)}"><h2>${esc(p.name)}</h2><p class="commerce-ticket-status" role="status">尚未開放購買</p><p class="commerce-price">${money(p.priceTwd)}</p><p class="commerce-copy">單場積分賽適用，基本正取上限 ${p.capacity} 人。開房時選券並綁定房間，開賽後使用一張券。</p><dl class="commerce-facts"><dt>購買資格</dt><dd>授權有效的合作主辦</dd><dt>使用期限</dt><dd>無期限，開賽後扣用</dd></dl><button class="btn btn-primary" disabled aria-disabled="true">尚未開放購買</button></section>`;
- return `<section class="panel commerce-detail"><button class="btn btn-ghost" data-action="commerce-back-products">返回商品清單</button>${image(p.imageUrl)?`<img class="commerce-hero" src="${esc(image(p.imageUrl))}" alt="${esc(p.name)}">`:''}<h2>${esc(p.name)}</h2><p class="commerce-price">${money(p.priceTwd)}</p><p class="commerce-copy">${esc(p.description)}</p><dl class="commerce-facts"><dt>商品類型</dt><dd>${esc(kinds[p.delivery.kind])}</dd><dt>購買資格</dt><dd>${audienceLabel(p.audience)}</dd><dt>內容數量</dt><dd>${Number(p.delivery.quantity)}</dd><dt>持有／使用期限</dt><dd>${p.delivery.kind==='room_quota'?'依主辦合約與商品條款':p.delivery.durationDays?Number(p.delivery.durationDays)+' 天':'無使用期限'}</dd></dl><h3>購買說明</h3><p class="commerce-copy">${esc(p.terms)}</p><p class="hint">銀行轉帳後，請至我的訂單回報匯款資訊。BXH 確認收款後交付。</p>${!purchasable(p)?`<p role="status">${esc(errorMessage(p.unavailableReason))}</p>`:''}${expansion?`<label>購買張數<input type="number" data-expansion-quantity min="1" max="10000" step="1" value="${qty}"></label><p>每張增加 1 人，收款後存入票券庫，無使用期限。</p><p data-expansion-total>合計 ${money(p.priceTwd*qty)}</p>`:''}<label class="commerce-consent"><input type="checkbox" data-commerce-consent> 我已閱讀商品內容、資格、期限與購買說明</label><button class="btn btn-primary" data-action="commerce-buy" data-id="${esc(p.id)}" ${c.busy||c.loading||c.pending||!purchasable(p)?'disabled':''}>建立訂單${expansion?'':'｜'+money(p.priceTwd)}</button></section>`;
+ return `<section class="panel commerce-detail"><button class="btn btn-ghost" data-action="commerce-back-products">返回商品清單</button>${image(p.imageUrl)?`<img class="commerce-hero" src="${esc(image(p.imageUrl))}" alt="${esc(p.name)}">`:''}<h2>${esc(p.name)}</h2><p class="commerce-price">${money(p.priceTwd)}</p><p class="commerce-copy">${esc(p.description)}</p><dl class="commerce-facts"><dt>商品類型</dt><dd>${esc(kinds[p.delivery.kind])}</dd><dt>購買資格</dt><dd>${audienceLabel(p.audience)}</dd><dt>內容數量</dt><dd>${Number(p.delivery.quantity)}</dd><dt>持有／使用期限</dt><dd>${p.delivery.kind==='room_quota'?'依主辦合約與商品條款':p.delivery.durationDays?Number(p.delivery.durationDays)+' 天':'無使用期限'}</dd></dl><h3>購買說明</h3><p class="commerce-copy">${esc(p.terms)}</p><p class="hint">銀行轉帳後，請至我的訂單回報匯款資訊。BXH 確認收款後交付。</p>${!purchasable(p)?`<p role="status">${esc(errorMessage(p.unavailableReason))}</p>`:''}${limit?`<label>購買張數<input type="number" inputmode="numeric" data-expansion-quantity min="1" max="${limit}" step="1" value="${qty}"></label>${expansion?'<p>每張增加 1 人，收款後存入票券庫，無使用期限。</p>':''}<p data-expansion-total>合計 ${money(p.priceTwd*qty)}</p>`:''}<label class="commerce-consent"><input type="checkbox" data-commerce-consent> 我已閱讀商品內容、資格、期限與購買說明</label><button class="btn btn-primary" data-action="commerce-buy" data-id="${esc(p.id)}" ${c.busy||c.loading||c.pending||!purchasable(p)?'disabled':''}>直接購買${limit?'':'｜'+money(p.priceTwd)}</button>${purchasable(p)&&c.cartEnabled?`<button type="button" class="btn btn-ghost" data-action="commerce-cart-add" data-id="${esc(p.id)}" ${c.busy||c.loading||c.pending?'disabled':''}>放入購物車</button>`:''}</section>`;
 }
 function enter(view){const c=context();if(c.view!==view){c.view=view;c.expansionBalance=null;c.generation++;c.loading=false;c.storeOpen=null;c.products=null;c.tickets=null;c.ticketsOpen=false;c.ticketRoomOpen=false;c.ticketRoom=null;c.delegateSearch=null;c.ticketDraft=null;c.roomManageOpen=false;c.roomEntryPending=false;c.roomManageTab='registrations';c.peopleSection='confirmed';c.ptnStatus=null;c.orders=null;c.order=null;c.error='';c.success='';}return c;}
 function ticketWallet(c){
@@ -731,15 +773,17 @@ function shop(){
  if(c.category&&c.category!=='all'&&!storefrontKindVisible(c.category))c.category='';
  const p=visibleProducts(c).find(p=>p.id===c.productId);
  let body;
- if(p)body=productDetails(p,c);
+ if(c.cartOpen)body=cartPanel(c);
+ else if(p)body=productDetails(p,c);
  else if(!c.category)body=`<div class="commerce-grid">${[['all','全部商品'],...Object.entries(kinds).filter(([id])=>storefrontKindVisible(id))].map(([id,name])=>`<button class="panel commerce-category" data-action="commerce-category" data-id="${id}"><strong>${name}</strong><span>查看商品 →</span></button>`).join('')}</div>`;
- else body=`<button class="btn btn-ghost" data-action="commerce-categories">返回商品分類</button>${c.category==='ticket'?'<button class="btn btn-ghost" data-action="commerce-open-tickets">我的啟動券</button>':''}<h3>${esc(kinds[c.category]||'全部商品')}</h3><div class="commerce-grid">${visibleProducts(c).filter(p=>c.category==='all'||p.delivery.kind===c.category).map(p=>`<article class="panel commerce-card${p.delivery.kind==='ticket'?' commerce-ticket-card':''}">${image(p.imageUrl)?`<img src="${esc(image(p.imageUrl))}" alt="${esc(p.name)}" loading="lazy">`:''}<span class="hint">${esc(kinds[p.delivery.kind])}</span><h3>${esc(p.name)}</h3><strong class="commerce-price">${money(p.priceTwd)}</strong>${p.previewOnly?'<p class="commerce-ticket-status">尚未開放購買</p>':p.delivery.kind==='ticket'?'<p class="hint">合作主辦限定</p>':''}<button class="btn btn-ghost" data-action="commerce-product" data-id="${esc(p.id)}">查看商品</button></article>`).join('')||'<div class="empty-state">此分類目前沒有上架商品。</div>'}</div>${c.productsCursor?'<button class="btn btn-ghost" data-action="commerce-products-more">載入更多商品</button>':''}`;
- return `<section class="commerce"><div class="panel-title"><h2>商城</h2><button class="btn btn-ghost" data-action="commerce-refresh-products">重新整理</button></div>${notices(c)}${c.storeOpen===false?'<p class="banner" role="status">商城準備中，目前尚未開放購買。</p>':''}${c.loading?'<p role="status">正在讀取商品……</p>':''}${c.category==='room_expansion'&&canSeeTickets()?expansionBalancePanel(c):''}${body}</section>`;
+ else body=`<button class="btn btn-ghost" data-action="commerce-categories">返回商品分類</button>${c.category==='ticket'?'<button class="btn btn-ghost" data-action="commerce-open-tickets">我的啟動券</button>':''}<h3>${esc(kinds[c.category]||'全部商品')}</h3><div class="commerce-grid">${visibleProducts(c).filter(p=>c.category==='all'||p.delivery.kind===c.category).map(p=>`<article class="panel commerce-card${p.delivery.kind==='ticket'?' commerce-ticket-card':''}">${image(p.imageUrl)?`<img src="${esc(image(p.imageUrl))}" alt="${esc(p.name)}" loading="lazy">`:''}<span class="hint">${esc(kinds[p.delivery.kind])}</span><h3>${esc(p.name)}</h3><strong class="commerce-price">${money(p.priceTwd)}</strong>${p.previewOnly?'<p class="commerce-ticket-status">尚未開放購買</p>':p.delivery.kind==='ticket'?'<p class="hint">合作主辦限定</p>':''}<button class="btn btn-ghost" data-action="commerce-product" data-id="${esc(p.id)}">${purchasable(p)&&c.cartEnabled?'直接購買':'查看商品'}</button>${purchasable(p)&&c.cartEnabled?`<button class="btn btn-ghost" data-action="commerce-cart-add" data-id="${esc(p.id)}">放入購物車</button>`:''}</article>`).join('')||'<div class="empty-state">此分類目前沒有上架商品。</div>'}</div>${c.productsCursor?'<button class="btn btn-ghost" data-action="commerce-products-more">載入更多商品</button>':''}`;
+ return `<section class="commerce"><div class="panel-title"><h2>商城</h2>${cartButton(c)}<button class="btn btn-ghost" data-action="commerce-refresh-products">重新整理</button></div>${notices(c)}${c.storeOpen===false?'<p class="banner" role="status">商城準備中，目前尚未開放購買。</p>':''}${c.loading?'<p role="status">正在讀取商品……</p>':''}${c.category==='room_expansion'&&canSeeTickets()?expansionBalancePanel(c):''}${body}</section>`;
 }
 function orderList(c,adminMode){return `${adminMode?`<label>付款狀態<select data-commerce-status>${[['reported','待對帳'],['pending','待付款'],['paid','已確認收款'],['refund_pending','退款處理中'],['refunded','已退款'],['cancelled','已取消'],['','全部']].map(([id,l])=>`<option value="${id}" ${c.status===id?'selected':''}>${l}</option>`).join('')}</select></label>`:''}<div class="commerce-orders">${(c.orders||[]).map(o=>`<button class="panel commerce-order" data-action="commerce-order" data-id="${esc(o.id)}"><span><strong>${esc(o.productSnapshot.name)}</strong><small>${esc(o.id)}<br>${date(o.createdAt)}${adminMode?'<br>'+esc(o.buyerName):''}</small></span><span><strong>${money(o.amountTwd)}</strong><small>${esc(paymentLabels[o.paymentStatus])}<br>${esc(deliveryLabels[o.deliveryStatus])}</small></span></button>`).join('')||'<div class="empty-state">目前沒有訂單。</div>'}</div>${c.ordersCursor?'<button class="btn btn-ghost" data-action="commerce-orders-more">載入更多訂單</button>':''}`;}
 function orderDetail(o,c,adminMode){
+ const purchased=o.expansionPurchase||(o.activationQuantity?{quantity:o.activationQuantity,unitPriceTwd:o.productSnapshot.priceTwd}:null);
  const pending=['pending','reported'].includes(o.paymentStatus),expired=o.paymentStatus==='pending'&&o.expiresAt<=Date.now(),draft=c.formDrafts[o.id]||{};
- return `<section class="panel commerce"><div class="panel-title"><h2>訂單詳情</h2><button class="btn btn-ghost" data-action="commerce-back-orders">返回</button></div>${notices(c)}<h3>${esc(o.productSnapshot.name)}</h3><p class="hint">${esc(o.id)}${adminMode?'<br>買家：'+esc(o.buyerName)+'（'+esc(o.ownerUid)+'）':''}</p><dl class="commerce-facts">${o.expansionPurchase?`<dt>購買張數</dt><dd>${Number(o.expansionPurchase.quantity)} 張</dd><dt>成交單價</dt><dd>${money(o.expansionPurchase.unitPriceTwd)}</dd>`:''}<dt>應付金額</dt><dd>${money(o.amountTwd)}</dd><dt>付款狀態</dt><dd>${esc(paymentLabels[o.paymentStatus])}</dd><dt>交付狀態</dt><dd>${esc(deliveryLabels[o.deliveryStatus])}</dd><dt>成立時間</dt><dd>${date(o.createdAt)}</dd><dt>付款期限</dt><dd>${date(o.expiresAt)}（台灣時間）</dd></dl><details><summary>購買時的商品內容與說明</summary><p class="commerce-copy">${esc(o.productSnapshot.description)}\n${esc(o.productSnapshot.terms)}</p></details>${pending&&!expired?`<div class="commerce-bank"><h3>銀行轉帳資訊</h3><p>${esc(o.bankSnapshot.bankName)}（${esc(o.bankSnapshot.bankCode)}） ${esc(o.bankSnapshot.branch)}<br>戶名：${esc(o.bankSnapshot.accountName)}<br>帳號：<strong>${esc(o.bankSnapshot.accountNumber)}</strong><br>金額：${money(o.amountTwd)}</p></div>`:''}${o.reviewNote?`<p class="commerce-error">BXH 提醒：${esc(o.reviewNote)}</p>`:''}${o.report?`<p>已回報：末五碼 ${esc(o.report.lastFive)}｜${date(o.report.transferredAt)}<br>${esc(o.report.note)}</p>`:''}${expired&&!adminMode?'<p class="commerce-error">付款期限已過，請勿再轉帳；若已完成匯款，請聯絡 BXH 並提供訂單編號。</p>':''}${o.paymentStatus==='pending'&&!expired&&!adminMode?`<form data-commerce-form="report"><h3>已轉帳，回報付款</h3><label>匯款帳號末五碼<input name="lastFive" value="${esc(draft.report?.lastFive||'')}" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required></label><label>轉帳時間（台灣時間）<input name="transferredAt" value="${esc(draft.report?.transferredAt||'')}" type="datetime-local" data-minute-precision="true" required></label><label>備註（選填）<textarea name="note" maxlength="300">${esc(draft.report?.note||'')}</textarea></label><p class="hint">回報後由 BXH 核對銀行入帳。逾期已轉帳，請聯絡 BXH 並提供訂單編號。</p><button class="btn btn-primary" ${c.busy||c.pending?'disabled':''}>送出匯款資料</button><button type="button" class="btn btn-ghost" data-action="commerce-cancel" ${c.busy||c.pending?'disabled':''}>取消未付款訂單</button></form>`:''}${o.paymentStatus==='reported'&&!adminMode?'<p role="status">匯款資料已送出，等待 BXH 核對。</p>':''}${o.paymentStatus==='paid'&&o.deliveryStatus!=='delivered'&&!adminMode?'<p role="status">已確認收款，商品交付處理中，無須再次付款。</p>':''}${o.paidAt?'<p class="hint">確認收款：'+date(o.paidAt)+'</p>':''}${o.deliveredAt?'<p class="hint">成功交付：'+date(o.deliveredAt)+'</p>':''}${adminMode?adminOrderControls(o,c):''}<button class="btn btn-ghost" data-action="commerce-refresh-order">更新訂單狀態</button></section>`;
+ return `<section class="panel commerce"><div class="panel-title"><h2>訂單詳情</h2><button class="btn btn-ghost" data-action="commerce-back-orders">返回</button></div>${notices(c)}<h3>${esc(o.productSnapshot.name)}</h3>${o.lines?`<ul>${o.lines.map(line=>`<li>${esc(line.productSnapshot.name)} · ${money(line.productSnapshot.priceTwd)} × ${Number(line.purchaseQuantity)} ＝ ${money(line.amountTwd)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(o.id)}${adminMode?'<br>買家：'+esc(o.buyerName)+'（'+esc(o.ownerUid)+'）':''}</p><dl class="commerce-facts">${purchased?`<dt>購買張數</dt><dd>${Number(purchased.quantity)} 張</dd><dt>成交單價</dt><dd>${money(purchased.unitPriceTwd)}</dd>`:''}<dt>應付金額</dt><dd>${money(o.amountTwd)}</dd><dt>付款狀態</dt><dd>${esc(paymentLabels[o.paymentStatus])}</dd><dt>交付狀態</dt><dd>${esc(deliveryLabels[o.deliveryStatus])}</dd><dt>成立時間</dt><dd>${date(o.createdAt)}</dd><dt>付款期限</dt><dd>${date(o.expiresAt)}（台灣時間）</dd></dl><details><summary>購買時的商品內容與說明</summary><p class="commerce-copy">${esc(o.productSnapshot.description)}\n${esc(o.productSnapshot.terms)}</p></details>${pending&&!expired?`<div class="commerce-bank"><h3>銀行轉帳資訊</h3><p>${esc(o.bankSnapshot.bankName)}（${esc(o.bankSnapshot.bankCode)}） ${esc(o.bankSnapshot.branch)}<br>戶名：${esc(o.bankSnapshot.accountName)}<br>帳號：<strong>${esc(o.bankSnapshot.accountNumber)}</strong><br>金額：${money(o.amountTwd)}</p></div>`:''}${o.reviewNote?`<p class="commerce-error">BXH 提醒：${esc(o.reviewNote)}</p>`:''}${o.report?`<p>已回報：末五碼 ${esc(o.report.lastFive)}｜${date(o.report.transferredAt)}<br>${esc(o.report.note)}</p>`:''}${expired&&!adminMode?'<p class="commerce-error">付款期限已過，請勿再轉帳；若已完成匯款，請聯絡 BXH 並提供訂單編號。</p>':''}${o.paymentStatus==='pending'&&!expired&&!adminMode?`<form data-commerce-form="report"><h3>已轉帳，回報付款</h3><label>匯款帳號末五碼<input name="lastFive" value="${esc(draft.report?.lastFive||'')}" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required></label><label>轉帳時間（台灣時間）<input name="transferredAt" value="${esc(draft.report?.transferredAt||'')}" type="datetime-local" data-minute-precision="true" required></label><label>備註（選填）<textarea name="note" maxlength="300">${esc(draft.report?.note||'')}</textarea></label><p class="hint">回報後由 BXH 核對銀行入帳。逾期已轉帳，請聯絡 BXH 並提供訂單編號。</p><button class="btn btn-primary" ${c.busy||c.pending?'disabled':''}>送出匯款資料</button><button type="button" class="btn btn-ghost" data-action="commerce-cancel" ${c.busy||c.pending?'disabled':''}>取消未付款訂單</button></form>`:''}${o.paymentStatus==='reported'&&!adminMode?'<p role="status">匯款資料已送出，等待 BXH 核對。</p>':''}${o.paymentStatus==='paid'&&o.deliveryStatus!=='delivered'&&!adminMode?'<p role="status">已確認收款，商品交付處理中，無須再次付款。</p>':''}${o.paidAt?'<p class="hint">確認收款：'+date(o.paidAt)+'</p>':''}${o.deliveredAt?'<p class="hint">成功交付：'+date(o.deliveredAt)+'</p>':''}${adminMode?adminOrderControls(o,c):''}<button class="btn btn-ghost" data-action="commerce-refresh-order">更新訂單狀態</button></section>`;
 }
 function adminOrderControls(o,c){
  const locked=c.busy||!!c.pending,draft=c.formDrafts[o.id]||{};
@@ -789,12 +833,38 @@ async function handle(action,target){
   return;
  }
  if(action==='commerce-retry'){if(c.pending)return mutate(c.pending.payload);return;}
+ if(action.startsWith('commerce-cart-')){
+  if(c.view!=='shop'||c.pending)return;
+  c.error='';c.success='';
+  if(action==='commerce-cart-open'){c.cartOpen=true;c.order=null;}
+  if(action==='commerce-cart-close')c.cartOpen=false;
+  if(action==='commerce-cart-remove')saveCart(c,c.cart.filter(row=>row.id!==id));
+  if(action==='commerce-cart-add'){
+   const p=visibleProducts(c).find(product=>product.id===id);
+   if(!c.cartEnabled||!c.storeOpen||!purchasable(p))return;
+   const sku=p.orderProductId||p.id,limit=cartLimit(p),old=c.cart.find(row=>row.id===sku);
+   const increment=c.productId===id&&purchaseLimit(p)?Number(document.querySelector('[data-expansion-quantity]')?.value):1;
+   const quantity=(old?.quantity||0)+increment;
+   if(!Number.isSafeInteger(increment)||increment<1||quantity>limit)c.error='此商品最多可選 '+limit+' 件，請核對數量。';
+   else if(!old&&c.cart.length>=20)c.error='購物車最多可放 20 種商品。';
+   else{
+    const row={id:sku,name:p.name,description:p.description||'',terms:p.terms||'',price:p.priceTwd,version:p.version,quantity,limit};
+    if(saveCart(c,old?c.cart.map(it=>it.id===sku?row:it):[...c.cart,row]))c.success='已放入購物車';
+   }
+  }
+  if(action==='commerce-cart-checkout'){
+   if(!c.cartEnabled||!c.storeOpen||!c.cart.length)return;
+   if(!document.querySelector('[data-cart-consent]')?.checked)c.error='請先核對購物車內容並勾選確認。';
+   else return mutate({action:'create-order',lines:c.cart.map(row=>({productId:row.id,expectedVersion:row.version,quantity:row.quantity}))});
+  }
+  render();return;
+ }
  if(action==='commerce-order')return readOrder(id);
  if(action==='commerce-refresh-order')return readOrder(c.order.id);
  if(action==='commerce-back-orders'){c.order=null;c.error='';c.success='';render();return;}
  if(action==='commerce-category'){if(id!=='all'&&!storefrontKindVisible(id))return;c.category=id;c.order=null;c.productId='';render();return;}
  if(action==='commerce-categories'){c.category='';render();return;}
- if(action==='commerce-product'){if(!visibleProducts(c).some(p=>p.id===id))return;c.productId=id;c.expansionQty=1;render();return;}
+ if(action==='commerce-product'){if(!visibleProducts(c).some(p=>p.id===id))return;c.productId=id;c.purchaseQty=1;render();return;}
  if(action==='commerce-back-products'){c.productId='';render();return;}
  if(action==='commerce-open-tickets'||action==='commerce-close-tickets'){
   if(c.view!=='shop'||!canSeeTickets())return;
@@ -912,8 +982,9 @@ async function handle(action,target){
   const p=visibleProducts(c).find(p=>p.id===id);
   if(!purchasable(p)||p.delivery.kind==='room_expansion'&&c.storeOpen!==true)return;
   if(!document.querySelector('[data-commerce-consent]')?.checked){c.error='請先閱讀並勾選購買說明。';render();return;}
-  const quantity=p.delivery.kind==='room_expansion'?Number(document.querySelector('[data-expansion-quantity]')?.value):null;
-  if(p.delivery.kind==='room_expansion'&&(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)){c.error='請輸入有效購買張數。';render();return;}
+  const limit=purchaseLimit(p);
+  const quantity=limit?Number(document.querySelector('[data-expansion-quantity]')?.value):null;
+  if(limit&&(!Number.isSafeInteger(quantity)||quantity<1||quantity>limit)){c.error='請輸入有效購買張數。';render();return;}
   return mutate({action:'create-order',productId:p.orderProductId||p.id,expectedVersion:p.version,...(quantity===null?{}:{quantity})});
  }
  if(action==='commerce-cancel'&&confirm('確定取消這筆未付款訂單？'))return mutate({action:'cancel-order',orderId:c.order.id});
@@ -1015,9 +1086,19 @@ document.addEventListener('submit',async e=>{
  }
  if(payload)await mutate(payload);
 });
+function changeCartQuantity(e){
+ const id=e.target.dataset?.cartQuantity;if(!id)return;
+ const c=context(),row=c.cart.find(item=>item.id===id);
+ if(!row||c.pending||c.busy||!c.cartOpen)return;
+ const quantity=Number(e.target.value);
+ c.error='';c.success='';
+ if(!Number.isSafeInteger(quantity)||quantity<1||quantity>row.limit)c.error='請輸入 1 到 '+row.limit+' 的整數。';
+ else saveCart(c,c.cart.map(item=>item.id===id?{...item,quantity}:item));
+ render();
+}
 document.addEventListener('input',e=>{
  if(e.target.closest?.('[data-commerce-form="ticket-expand"]')&&e.target.name==='quantity'){const c=context(),room=c.ticketRoom,q=Number(e.target.value),total=document.querySelector('[data-room-expansion-total]');if(total&&expansionAvailable(room))total.textContent=Number.isSafeInteger(q)&&q>=1&&q<=expansionUseLimit(c,room)?'擴充後正取上限：'+(room.capacity+q)+' 人':'請輸入有效使用張數。';return;}
- if(e.target.matches?.('[data-expansion-quantity]')){const c=context(),p=visibleProducts(c).find(p=>p.id===c.productId),q=Number(e.target.value),total=document.querySelector('[data-expansion-total]');if(p?.delivery.kind==='room_expansion'&&total){const valid=Number.isSafeInteger(q)&&q>=1&&q<=10000;if(valid)c.expansionQty=q;total.textContent=valid?'合計 '+money(p.priceTwd*q):'請輸入有效購買張數。';}return;}
+ if(e.target.matches?.('[data-expansion-quantity]')){const c=context(),p=visibleProducts(c).find(p=>p.id===c.productId),q=Number(e.target.value),total=document.querySelector('[data-expansion-total]');const limit=purchaseLimit(p);if(limit&&total){const valid=Number.isSafeInteger(q)&&q>=1&&q<=limit;if(valid)c.purchaseQty=q;total.textContent=valid?'合計 '+money(p.priceTwd*q):'請輸入有效購買張數。';}return;}
  const form=e.target.closest?.('[data-commerce-form]');if(!form)return;const c=context(),v=Object.fromEntries(new FormData(form));
  if(form.dataset.commerceForm==='ticket-guest-add'&&guestEditable(c,c.ticketRoom))c.guestDraft={code:c.ticketRoom.code,roomId:c.ticketRoom.roomId,names:v.names};
  if(form.dataset.commerceForm==='ticket-schedule'&&ticketManagementView(c))c.scheduleDraft=v;
@@ -1028,7 +1109,7 @@ document.addEventListener('input',e=>{
  if(c.order){(c.formDrafts[c.order.id]||={})[form.dataset.commerceForm]=v;}
  if(form.dataset.commerceForm==='config')c.configDraft={...v,enabled:v.enabled==='on'};
 });
-document.addEventListener('change',e=>{if(!e.target.matches?.('[data-commerce-status]'))return;const c=context();if(c.loading||c.busy)return;c.status=e.target.value;c.orders=null;void load('admin-orders');});
+document.addEventListener('change',e=>{if(e.target.dataset?.cartQuantity)return changeCartQuantity(e);if(!e.target.matches?.('[data-commerce-status]'))return;const c=context();if(c.loading||c.busy)return;c.status=e.target.value;c.orders=null;void load('admin-orders');});
 document.addEventListener('click',event=>{const target=event.target.closest?.('[data-ptn-seat-action]');if(!target)return;event.preventDefault();event.stopImmediatePropagation();void ticketSeatClick(target);},true);
 window.BXHCommerce={ticketInviteHostRoom,ticketInviteCommand,openTicketRefereeSession,ticketRefereeSessionView,ticketRefereeSupportPanel,renderTicketSeatGrid,shop,orders,adminPage,handle,context,load,loadPtnRoomCards,ticketPilot,ticketCreationPage,ptnStandardManagementPage,activatePtnRoomTab,ownedTicketRoomCard,ticketManagementContext,ticketManagedTab,verifiedBracketRoom(){const c=context();return ticketManagementView(c)&&c.ticketRoom?.ok&&c.ticketRoom.code===ticketRoomCode(c)?c.ticketRoom:null;}};
 })();
