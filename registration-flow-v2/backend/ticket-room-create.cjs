@@ -60,6 +60,21 @@ function roomDocuments({input,capacity,owner,grant,roomId,now}){
  };
 }
 
+function purchaseId(ticket,ticketId){
+ const id=ticket?.purchaseOrderId ?? ticketId;
+ if(!/^BXH-SO-[A-Z0-9]{24}$/.test(id))throw Error('ticket-binding-invalid');
+ return id;
+}
+function saleUnitMatches(order,ticket,ticketId,unitPrice){
+ const count=order.activationQuantity===undefined?1:order.activationQuantity;
+ if(!Number.isSafeInteger(count)||count<1||count>100||order.amountTwd!==unitPrice*count)return false;
+ if(count===1)return order.id===ticketId&&ticket?.purchaseOrderId==null;
+ const index=ticket?.purchaseIndex;
+ if(ticket?.purchaseOrderId!==order.id||!Number.isSafeInteger(index)||index<0||index>=count)return false;
+ const expected=index===0?order.id:'BXH-SO-'+digest(['activation-ticket',order.id,index]).slice(0,24).toUpperCase();
+ return expected===ticketId;
+}
+
 function createSaleTicketRoomHandler({db,clock,newPartnerCode}){
  return async request=>{
   const uid=request.auth?.uid;
@@ -68,14 +83,14 @@ function createSaleTicketRoomHandler({db,clock,newPartnerCode}){
   const input=requestData(request.data);
   if(input.code!==undefined)throw Error('invalid-operation');
   const {ticketId,operationId}=input,requestHash=digest(input);
-  const ticketRef=db.doc('commerceTickets/'+ticketId),orderRef=db.doc('commerceOrders/'+ticketId);
+  const ticketRef=db.doc('commerceTickets/'+ticketId);
   const saleRef=db.doc(ptnSalePath),indexRef=db.doc('commerceTicketHostIndex/'+uid);
   const operationRef=db.doc('commerceTicketRoomCreateOps/'+digest([uid,operationId]));
   const attempt=candidate=>db.runTransaction(async tx=>{
    const now=clock();
-   const [actor,ticketSnap,orderSnap,saleSnap,operationSnap,indexSnap]=await tx.getAll(
-    db.doc('users/'+uid),ticketRef,orderRef,saleRef,operationRef,indexRef);
-   const grant=ticketHostGrant(actor.data(),now),ticket=ticketSnap.data(),order=orderSnap.data(),sale=saleSnap.data();
+   const [actor,ticketSnap,saleSnap,operationSnap,indexSnap]=await tx.getAll(
+    db.doc('users/'+uid),ticketRef,saleRef,operationRef,indexRef);
+   const grant=ticketHostGrant(actor.data(),now),ticket=ticketSnap.data(),sale=saleSnap.data();
    if(!grant)throw Error('permission-denied');
    if(sale?.enabled!==true)throw Error('ticket-lifecycle-disabled');
    const code=operationSnap.exists?operationSnap.data().code:candidate;
@@ -93,13 +108,15 @@ function createSaleTicketRoomHandler({db,clock,newPartnerCode}){
     return {ok:true,code,roomId:prior.roomId,replayed:true};
    }
    if(roomSnap.exists||pubSnap.exists||gateSnap.exists)throw Error('room-code-conflict');
+   const parentId=purchaseId(ticket,ticketId);
+   const order=(await tx.get(db.doc('commerceOrders/'+parentId))).data();
    const spec=order?.productSnapshot?.delivery,capacity=Number(spec?.assetId);
-   if(order?.id!==ticketId||order.ownerUid!==uid||order.ticketPurchaseVersion!==3||
+   if(order?.id!==parentId||order.ownerUid!==uid||order.ticketPurchaseVersion!==3||
       order.paymentStatus!=='paid'||order.deliveryStatus!=='delivered'||
       order.ticketOrganizationId!==grant.organizationId||(order.contractCode||null)!==grant.order||
       spec?.kind!=='ticket'||spec?.quantity!==1||spec?.durationDays!==0||
       sale.productIds?.[spec.assetId]!==order.productSnapshot.id||
-      ptnPrices[spec.assetId]!==order.amountTwd||
+      !saleUnitMatches(order,ticket,ticketId,ptnPrices[spec.assetId])||
       ticket?.version!==2||ticket.id!==ticketId||ticket.orderId!==ticketId||
       ticket.ownerUid!==uid||ticket.status!=='available'||ticket.usedAt||
       ticket.boundRoomCode!==null||ticket.boundRoomId!=null||ticket.expiresAt!==null||
@@ -134,7 +151,10 @@ function createTicketRoomHandler({db,clock=Date.now,newPartnerCode=()=>`PTN-${ra
   const input=requestData(request.data),{ticketId,operationId}=input;
   const auto=input.code===undefined;
   const ticket=db.doc('commerceTickets/'+ticketId),order=db.doc('commerceOrders/'+ticketId);
-  if(auto&&(await order.get()).data()?.ticketPurchaseVersion===3)return saleCreate(request);
+  if(auto){
+   const held=(await ticket.get()).data();
+   if(held?.version===2||(!held&&(await order.get()).data()?.ticketPurchaseVersion===3))return saleCreate(request);
+  }
   const release=db.doc(auto?ptnReleasePath:ticketLifecyclePath(input.code));
   const requestHash=digest(input);
   const createOperation=auto?db.doc('commerceTicketRoomCreateOps/'+digest([uid,operationId])):null;

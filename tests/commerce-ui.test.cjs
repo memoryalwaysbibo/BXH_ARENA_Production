@@ -1208,3 +1208,19 @@ test('PTN retry from a different managed room does not send the previous room re
  await f.t.ui.handle('commerce-cancel',{});
  assert.equal(f.calls.length,before);assert.equal(f.ctx.pending.payload.command,'confirm');
 });
+
+test('partner chooses two activation vouchers, sees NT$600 and submits one checkout',async()=>{
+ const t=setup({partner:true});t.ui.shop();
+ const c=t.ui.context();c.storeOpen=true;c.products=[ticketOffer({activationQuantityLimit:100})];
+ const id='tournament_activation_32';
+ await t.ui.handle('commerce-product',{dataset:{id}});
+ assert.match(t.ui.shop(),/購買張數<input[^>]*inputmode="numeric"/);
+ const count={value:'2',matches:s=>s==='[data-expansion-quantity]'},total={};
+ t.sandbox.document.querySelector=s=>s==='[data-expansion-total]'?total:s==='[data-expansion-quantity]'?count:{checked:true};
+ t.listeners.input({target:count});
+ assert.match(total.textContent,/合計 NT\$ 600/);
+ await t.ui.handle('commerce-buy',{dataset:{id}});
+ assert.equal(t.calls.length,1);
+ assert.equal(t.calls[0].quantity,2);
+ assert.equal(t.calls[0].productId,'activation-32-sku');
+});
