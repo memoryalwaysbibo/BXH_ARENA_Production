@@ -3186,8 +3186,12 @@ function restoreCommunitySettingsInputs(draft){
 }
 function renderCommunityRoomPreservingSettings(app){
   const context=communitySettingsDraftContext();
+  const html=renderCommunityRoomApp();
+  // Preserve native selection and partially typed numbers across identical subscription updates.
+  if(context && context===communitySettingsRenderedContext && app.firstElementChild?.__communitySettingsHtml===html)return;
   const draft=!communitySettingsSaving && context && context===communitySettingsRenderedContext ? captureCommunitySettingsInputs() : null;
-  renderRefereeCourtView(app,renderCommunityRoomApp());
+  renderRefereeCourtView(app,html);
+  if(context && app.firstElementChild)app.firstElementChild.__communitySettingsHtml=html;
   communitySettingsRenderedContext=context;
   bindDynamicInputs();
   restoreCommunitySettingsInputs(draft);

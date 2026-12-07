@@ -91,6 +91,12 @@ const styles=['core-competition','auth-player','player-center-hunter','lobby-com
    assert.equal(await overview.getByRole('button',{name:'分享／QR'}).isVisible(),true);
    assert.equal(await overview.getByRole('button',{name:'抽籤與開賽'}).getAttribute('data-section'),'bracket');
    await page.evaluate(()=>render());
+   const capacityField=page.locator('#cset-capacity');
+   await capacityField.focus();
+   await capacityField.press('ControlOrMeta+a');
+   assert(await capacityField.evaluate(input=>{render();return input===document.activeElement;}),'An unchanged update must keep the selected number field mounted');
+   await page.keyboard.insertText('40');
+   assert.equal(await capacityField.inputValue(),'40');
    await page.locator('#cset-capacity').fill('');await page.locator('#cset-registration-enabled').check();
    const schedule=page.locator('#community-settings-schedule');
    assert.equal(await schedule.getAttribute('open'),'');
@@ -136,7 +142,7 @@ const styles=['core-competition','auth-player','player-center-hunter','lobby-com
    assert.equal(await schedule.getAttribute('open'),'');
    assert.equal(await page.locator('#cset-registration-enabled').isChecked(),true);
    assert.equal(await page.locator('#cset-access-password').inputValue(),'local-review-pass');
-   assert.equal(await page.locator('#cset-capacity').evaluate(input=>input.dataset.communityDraftInvalid),'true');
+   assert.equal(await page.locator('#cset-capacity').evaluate(input=>input.validity.badInput||input.dataset.communityDraftInvalid==='true'),true);
    if(size.name==='narrow-mobile'){
      assert.deepEqual(errors,[]);
      await page.screenshot({path:path.join(output,size.name+'-settings.png'),animations:'disabled'});
