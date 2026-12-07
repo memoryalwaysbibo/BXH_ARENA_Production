@@ -17,7 +17,7 @@ function setup(query=async()=>page()){
  firebaseUser:{uid:'owner'},userProfile:{role:'admin',active:true},currentRole:'admin',activeMode:'admin',appPhase:'app',activeTab:'management',document:{hidden:false,addEventListener(){}},state:{cloudCode:null},pendingModal:null,
  currentAuthUid:()=>s.firebaseUser?.uid||'',hasAdminAccess:()=>!!s.firebaseUser&&s.currentRole==='admin',isAdminTierOrAbove:()=>['admin','super_admin'].includes(s.userProfile?.role),isPartnerOrganizerMode:()=>s.activeMode==='partner_organizer',isEventStaffMode:()=>s.activeMode==='event_staff',partnerOrganizerGrant:()=>s.userProfile?.partnerOrganizer||{},cloudAvailable:()=>true,canCreateOfficialTournament:()=>false,
  registrationStatusLabel:status=>({open:'報名中',full:'額滿',scheduled:'即將開放',closed:'已關閉'})[status]||status,esc:value=>String(value??''),
- window:{cloudSync:{connect:async()=>true,queryAdminTournamentSummaries:request=>{calls.push(JSON.parse(JSON.stringify(request)));return Promise.resolve(query(request)).then(result=>({viewVersion:6,roomType:request.roomType??null,...result}));},queryAdminTournaments:()=>{throw Error('full tournament downloads forbidden');},repairTournamentLifecycle:()=>{throw Error('list must not repair room state');},enrichAdminTournamentCreatorNames:()=>{throw Error('optional user-profile reads forbidden');}}},
+ window:{cloudSync:{connect:async()=>true,queryAdminTournamentSummaries:request=>{calls.push(JSON.parse(JSON.stringify(request)));return Promise.resolve(query(request)).then(result=>({viewVersion:7,roomType:request.roomType??null,...result}));},queryAdminTournaments:()=>{throw Error('full tournament downloads forbidden');},repairTournamentLifecycle:()=>{throw Error('list must not repair room state');},enrichAdminTournamentCreatorNames:()=>{throw Error('optional user-profile reads forbidden');}}},
  render(){s.reconcileAdminTournamentListContext();}};
  vm.createContext(s);vm.runInContext(entryUtils,s);s.isValidRoomCode=s.window.BXHTournamentEntryUtils.isValidRoomCode;
  vm.runInContext(source,s);const evaluate=code=>vm.runInContext(code,s);s.reconcileAdminTournamentListContext();
@@ -105,12 +105,12 @@ test('connection timeout ends loading without requesting summaries',async()=>{
 });
 test('primary controls use status tabs and search rather than owner tabs; draft and community remain available',async()=>{
  const t=setup();await t.load();const controls=t.s.adminTournamentListControlsHtml();
- for(const label of ['報名中','即將開放','開賽中','已結束','已關閉','草稿','一般房間','搜尋賽事名稱、房號或地點'])assert.match(controls,new RegExp(label));
- assert.doesNotMatch(controls,/我的賽事|其他賽事|全部賽事/);assert.match(controls,/<span>報名中<\/span><b>10<\/b>/);
+ for(const label of ['報名中','比賽中','已結束','已關閉','一般房','玩家房','搜尋賽事名稱、房號或地點'])assert.match(controls,new RegExp(label));
+ assert.doesNotMatch(controls,/我的賽事|其他賽事|全部賽事|其他分類|data-filter="draft"|data-filter="upcoming"/);assert.match(controls,/<span>報名中<\/span><b>10<\/b>/);
 });
 test('active staff can request the community-room scope from client controls',async()=>{
  const t=setup();Object.assign(t.s.userProfile,{role:'staff',active:true});await t.load();
- assert.match(t.s.adminTournamentListControlsHtml(),/data-action="admin-tournament-kind"/);
+ assert.match(t.s.adminTournamentListControlsHtml(),/data-room-type="community"/);
  await t.s.changeAdminTournamentListQuery({kind:'community'});
  assert.equal(t.calls.at(-1).kind,'community');
 });
@@ -235,7 +235,7 @@ test('a delayed location callback cannot scroll another account or mode',async()
 }
 
 test('V6 room-type toggle requests a fresh first page and ignores obsolete responses',async()=>{
- const t=setup();await t.load();assert.equal(t.calls[0].viewVersion,6);assert.equal(t.calls[0].roomType,'ranked');
+ const t=setup();await t.load();assert.equal(t.calls[0].viewVersion,7);assert.equal(t.calls[0].roomType,'ranked');
  const pending=deferred();t.query(()=>pending.promise);const old=t.load({append:true});await tick();
  t.query(async()=>page(50,1,false));await t.s.changeAdminTournamentListQuery({roomType:'general'});
  assert.equal(t.calls.at(-1).roomType,'general');assert.equal(t.calls.at(-1).cursor,null);assert.match(t.view(),/aria-pressed="true"[^>]*data-action="admin-tournament-room-type"/);
@@ -243,4 +243,33 @@ test('V6 room-type toggle requests a fresh first page and ignores obsolete respo
 });
 test('legacy summary response fails closed without showing unfiltered counts',async()=>{
  const t=setup(async()=>({...page(),viewVersion:null}));await t.load();assert.equal(t.state().items.length,0);assert.match(t.view(),/服務版本尚未更新/);
+});
+
+test('a draft is private to its local owner and the nested screen supports resume and confirmed deletion',async()=>{
+ const t=setup();await t.load();await t.s.changeAdminTournamentListQuery({status:'draft'});
+ const draft={id:'draft-a',name:'本機草稿',localDraftOwner:'owner'};
+ const records=new Map([[draft.id,draft]]);
+ Object.assign(t.s,{recordIndex:[draft,{id:'foreign',name:'他人草稿',localDraftOwner:'other'}],
+  loadRecord:async id=>records.get(id),loadIndex:async()=>[...records.values()],recordKey:id=>id,
+  removeFromIndex:async()=>{},showToast(){},cloudSyncPending:false,cloudUnsub:null,stopAdminRosterWatch(){},
+  resetSettingsFormDraft(){},resetRegistrationFormDraft(){},setCurrentId:async()=>{},defaultState:()=>({id:'new'}),
+  openModal:m=>{t.s.pendingModal=m;}});
+ t.s.window.storage={delete:async id=>records.delete(id)};
+ vm.runInContext('async function localAction(action,target){'+between('  if(action==="management-edit-local-draft"','  if(action==="admin-tournament-filter"')+'}',t.s);
+ assert.match(t.view(),/本機草稿/);assert.doesNotMatch(t.view(),/他人草稿/);
+ const target={getAttribute:()=>draft.id};
+ await t.s.localAction('management-delete-local-draft',target);assert.equal(records.size,1);
+ await t.s.localAction('management-edit-local-draft',target);await tick();
+ assert.equal(t.s.activeTab,'settings');assert.equal(t.s.state.id,draft.id);
+ await t.s.pendingModal.onConfirm();assert.equal(records.size,1);
+ t.s.activeTab='management';await t.s.changeAdminTournamentListQuery({status:'draft'});
+ await t.s.localAction('management-delete-local-draft',target);await t.s.pendingModal.onConfirm();
+ assert.equal(records.size,0);assert.equal(t.s.state.id,'new');
+});
+
+test('cloud draft resumes in settings after private entry and archived rooms still open history',async()=>{
+ const t=navigationSetup();
+ await t.entry('BXH-AAAAAA',{editDraft:true});assert.equal(t.s.activeTab,'settings');
+ t.s.previewTournamentByCode=async code=>({ok:true,code,usePublic:false,rawData:{archiveStatus:'completed'}});
+ await t.entry('BXH-BBBBBB',{editDraft:true});assert.equal(t.s.activeTab,'history');
 });

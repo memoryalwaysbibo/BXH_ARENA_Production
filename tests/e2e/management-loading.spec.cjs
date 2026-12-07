@@ -70,7 +70,7 @@ const isSuperAdmin = () => userProfile?.role === 'super_admin';
 const isPartnerOrganizerMode = () => activeMode === 'partner_organizer';
 const isEventStaffMode = () => activeMode === 'event_staff';
 const partnerOrganizerGrant = () => userProfile?.partnerOrganizer || {};
-const cloudAvailable = () => true, canCreateOfficialTournament = () => false, canManageMemberRaffles = () => false;
+const cloudAvailable = () => true, canCreateOfficialTournament = () => !!userProfile?.active && ['admin','super_admin','staff'].includes(userProfile.role), canManageMemberRaffles = () => false;
 const registrationStatusLabel = status => ({open:'報名中',scheduled:'即將開放',closed:'已關閉',full:'額滿'})[status]||status;
 const computeTournamentPhase = data => data.tournamentPhase || 'waiting';
 const LOGO_SRC = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
@@ -86,12 +86,12 @@ function callEngagementFunction(name,request){
  const call={...request,uid:currentAuthUid()};fixture.queries.push(call);
  const result=rows=>{
   const search=String(request.search||'').toLowerCase();
-  const group=row=>row.archiveStatus==='completed'||row.tournamentPhase==='done'?'done':['live','settling'].includes(row.tournamentPhase)?'live':row.registrationStatus==='scheduled'?'upcoming':['closed','cancelled'].includes(row.registrationStatus)?'registration_closed':row.registrationStatus==='draft'?'draft':'open';
+  const group=row=>row.archiveStatus==='completed'||row.tournamentPhase==='done'?'done':['live','settling'].includes(row.tournamentPhase)?'live':row.registrationStatus==='cancelled'?'cancelled':row.registrationStatus==='closed'?'registration_closed':row.registrationStatus==='draft'?'draft':'open';
   const all=copy(rows).filter(row=>(request.kind==='community'?row.eventAuthority==='community':row.eventAuthority!=='community')&&(request.kind==='community'||(row.ladderMode||'general')===request.roomType)&&(!search||[row.name,row.code,row.location||''].some(value=>value.toLowerCase().includes(search))));
-  const counts={all:all.length,open:0,upcoming:0,registration_closed:0,live:0,done:0,draft:0};all.forEach(row=>counts[group(row)]++);
-  const filtered=all.filter(row=>request.status==='all'||group(row)===request.status).sort((a,b)=>Number(b.code===request.pinCode)-Number(a.code===request.pinCode)||Number(group(b)==='live')-Number(group(a)==='live')||a.code.localeCompare(b.code));
+  const counts={all:all.filter(r=>group(r)!=="draft").length,open:0,upcoming:0,registration_closed:0,live:0,done:0,draft:0};all.forEach(row=>counts[group(row)]++);
+  const filtered=all.filter(row=>request.status==='all'?group(row)!=='draft':group(row)===request.status).sort((a,b)=>Number(b.code===request.pinCode)-Number(a.code===request.pinCode)||Number(group(b)==='live')-Number(group(a)==='live')||a.code.localeCompare(b.code));
   const offset=Number(request.cursor||0),items=filtered.slice(offset,offset+5),hasMore=offset+5<filtered.length;
-  return {ok:true,viewVersion:6,roomType:request.roomType??null,items,counts,pageSize:5,hasMore,nextCursor:hasMore?String(offset+5):null};
+  return {ok:true,viewVersion:7,roomType:request.roomType??null,items,counts,pageSize:5,hasMore,nextCursor:hasMore?String(offset+5):null};
  };
  if(!fixture.holdQuery)return Promise.resolve(result(fixture.rows));
  return new Promise((resolve,reject)=>{call.resolve=rows=>resolve(result(rows));call.reject=reject;});
@@ -215,9 +215,13 @@ test('a later-page timeout preserves cards and retry requests the same cursor',a
  await page.evaluate(()=>fixture.queries[1].resolve(fixture.rows));await expect(cards(page)).toHaveCount(10);
 });
 test('status tabs replace owner tabs and reset the current page',async({page})=>{
- const rows=[...manyRows(),row('Upcoming event',{code:'UPCOMING',registrationStatus:'scheduled'}),row('Closed event',{code:'CLOSED',registrationStatus:'closed'})];
- await openManagement(page,{rows});await settle(page);await expect(page.locator('[data-filter="mine"]')).toHaveCount(0);
- await page.locator('summary').filter({hasText:'其他分類'}).click();await page.locator('[data-filter="upcoming"]').click();await settle(page);await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Upcoming event');
+ const rows=[row('Scheduled event',{code:'AAA',registrationStatus:'scheduled'}),...manyRows(),
+   row('Draft event',{code:'DRAFT',registrationStatus:'draft'}),row('Closed event',{code:'CLOSED',registrationStatus:'closed'})];
+ await openManagement(page,{rows});await settle(page);
+ await expect(cards(page).filter({hasText:'Scheduled event'})).toHaveCount(1);
+ await expect(page.locator('[data-filter="upcoming"]')).toHaveCount(0);
+ await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-drafts"]').click();await settle(page);await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Draft event');
+ await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-back-list"]').click();await settle(page);
  await page.locator('[data-filter="registration_closed"]').click();await settle(page);await expect(cards(page)).toContainText('Closed event');
  expect(await page.evaluate(()=>fixture.queries.at(-1).cursor)).toBeNull();
 });
@@ -233,10 +237,10 @@ test('Enter submits search without automatic downloads while typing',async({page
  await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Paged room 11');
 });
 test('changing status while another response is pending cannot mix categories',async({page})=>{
- const rows=[...manyRows(),row('Upcoming event',{code:'UPCOMING',registrationStatus:'scheduled'})];await openManagement(page,{rows});await settle(page);
+ const rows=[...manyRows(),row('Draft event',{code:'DRAFT',registrationStatus:'draft'})];await openManagement(page,{rows});await settle(page);
  await page.evaluate(()=>fixture.holdQuery=true);await page.locator('[data-action="admin-tournament-load-more"]').click();await expect.poll(()=>page.evaluate(()=>fixture.queries.length)).toBe(2);
- await page.evaluate(()=>fixture.holdQuery=false);await page.locator('summary').filter({hasText:'其他分類'}).click();await page.locator('[data-filter="upcoming"]').click();await settle(page);
- await page.evaluate(()=>fixture.queries[1].resolve(fixture.rows));await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Upcoming event');
+ await page.evaluate(()=>fixture.holdQuery=false);await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-drafts"]').click();await settle(page);
+ await page.evaluate(()=>fixture.queries[1].resolve(fixture.rows));await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Draft event');
 });
 test('refresh failure keeps the last five cards and offers an in-place retry',async({page})=>{
  await openManagement(page);await settle(page);await page.evaluate(()=>fixture.holdQuery=true);await refresh(page).click();
@@ -271,20 +275,28 @@ test('compact cards prioritize live rooms, retain resume shortcut and poster and
  await savedCard.locator('summary').click();
  const tabs=page.locator('[role="tablist"][aria-label="賽事狀態分類"] [role="tab"]');
  for(const tab of await tabs.all())await expect(tab).toBeVisible();
- expect(await tabs.allTextContents()).toEqual(['全部12','報名中11','開賽中1','已結束0','已關閉0']);
+ expect(await tabs.allTextContents()).toEqual(['全部12','報名中11','已關閉0','比賽中1','已結束0']);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  await page.screenshot({path:testInfo.outputPath('management-compact.png'),fullPage:true});expect(errors).toEqual([]);
 });
 
-test('mechanical room switch retains aligned status tabs and requests filtered summaries',async({page})=>{
- const rows=[...manyRows(),row('一般房測試',{code:'BXH-GEN001',ladderMode:'general'})];
+test('room types filter the list and drafts open inside creation',async({page})=>{
+ const rows=[...manyRows(),row('一般房測試',{code:'BXH-GEN001',ladderMode:'general'}),
+   row('玩家房草稿',{code:'BXH-PLR001',eventAuthority:'community',registrationStatus:'draft'})];
  await openManagement(page,{rows});await settle(page);
- const toggle=page.locator('[data-action="admin-tournament-room-type"]');
- await expect(toggle).toHaveAttribute('aria-pressed','false');
- await toggle.click();await settle(page);await expect(toggle).toHaveAttribute('aria-pressed','true');
+ const type=key=>page.locator('[data-room-type="'+key+'"]');
+ await expect(type('ranked')).toHaveAttribute('aria-pressed','true');
+ await type('general').click();await settle(page);
  await expect(cards(page)).toHaveCount(1);await expect(cards(page).first()).toContainText('一般房測試');
  expect(await page.evaluate(()=>fixture.queries.at(-1).roomType)).toBe('general');
- const tabs=page.locator('.management-v6-tabs [role="tab"]');const rects=await tabs.evaluateAll(nodes=>nodes.map(n=>({y:n.offsetTop,w:n.offsetWidth,h:n.offsetHeight})));
- expect(rects.length).toBe(5);expect(rects.every(r=>r.y===rects[0].y&&r.h===rects[0].h&&Math.abs(r.w-rects[0].w)<=1)).toBe(true);
- await toggle.click();await settle(page);await expect(cards(page)).toHaveCount(5);await expect(toggle).toHaveAttribute('aria-pressed','false');
+ await type('community').click();await settle(page);await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-drafts"]').click();await settle(page);
+ await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('玩家房草稿');
+ expect(await page.evaluate(()=>fixture.queries.at(-1).kind)).toBe('community');
+ await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-back-list"]').click();await settle(page);
+ const tabs=page.locator('.management-v6-tabs [role="tab"]');await expect(tabs).toHaveCount(5);
+ const rects=await tabs.evaluateAll(nodes=>nodes.map(n=>({x:n.offsetLeft,y:n.offsetTop,w:n.offsetWidth,h:n.offsetHeight})));
+ expect(rects.every(r=>r.h===rects[0].h&&Math.abs(r.w-rects[0].w)<=1)).toBe(true);
+ expect(new Set(rects.map(r=>r.y)).size).toBe(1);
+ await type('ranked').click();await settle(page);await page.locator('[data-filter="all"]').click();await settle(page);
+ await expect(cards(page)).toHaveCount(5);await expect(type('ranked')).toHaveAttribute('aria-pressed','true');
 });

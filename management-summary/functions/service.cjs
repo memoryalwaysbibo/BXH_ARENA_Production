@@ -57,6 +57,11 @@ function managementBucket(row){
  if(['live','settling'].includes(row.tournamentPhase))return 'live';
  return row.registrationBucket==='closed'?'registration_closed':row.registrationBucket;
 }
+function category(row){
+ if(row.registrationStatus==='cancelled'||row.tournamentPhase==='cancelled')return 'cancelled';
+ const key=managementBucket(row);
+ return key==='upcoming'?'open':key;
+}
 function orderedCompare(pinCode){return (a,b)=>Number(b.code===pinCode)-Number(a.code===pinCode)
  ||Number(managementBucket(b)==='live')-Number(managementBucket(a)==='live')
  ||(a.eventDate===b.eventDate?a.code.localeCompare(b.code):a.eventDate<b.eventDate?1:-1);}
@@ -104,9 +109,9 @@ function options(data={}){
  if(data.cursor!=null&&(typeof data.cursor!=='string'||data.cursor.length>2000))throw Error('invalid-cursor');
  if(data.pinCode!=null&&(typeof data.pinCode!=='string'||!/^BXH-[A-Z0-9]{6}$/.test(data.pinCode)))throw Error('invalid-argument');
  const version=data.viewVersion==null?null:data.viewVersion;
- if(version!==null&&version!==6)throw Error('invalid-argument');
- const roomType=data.roomType??(version===6&&kind==='official'?'ranked':null);
- if(roomType!==null&&(version!==6||kind!=='official'||!['ranked','general'].includes(roomType)))throw Error('invalid-argument');
+ if(version!==null&&version!==6&&version!==7)throw Error('invalid-argument');
+ const roomType=data.roomType??(version>=6&&kind==='official'?'ranked':null);
+ if(roomType!==null&&(version<6||kind!=='official'||!['ranked','general'].includes(roomType)))throw Error('invalid-argument');
  return {status,kind,mode,viewVersion:version,roomType,pinCode:data.pinCode||null,search:norm(data.search||''),cursor:data.cursor||null};
 }
 function partnerGrant(profile,now){
@@ -144,7 +149,7 @@ function createSummaryHandler(db,{now=Date.now}={}){return async request=>{
   else throw Error('permission-denied');
   if(opt.kind==='community'&&!(opt.mode==='admin'&&(admin||staff)))throw Error('permission-denied');
   const ownerProfile=grant?{...user,partnerOrganizer:{...user.partnerOrganizer,orderCode:grant.order}}:user;
-  const baseFields=opt.viewVersion===6?[...FIELDS,'startedAt']:FIELDS;
+  const baseFields=opt.viewVersion>=6?[...FIELDS,'startedAt']:FIELDS;
   const fields=opt.mode==='event_staff'?[...baseFields,'eventStaffAssignments.'+uid]:baseFields;
   const snapshot=await tx.get(query.select(...fields));
   let docs=snapshot.docs.map(doc=>({code:doc.id,data:doc.data(),createdAt:millis(doc.createTime)}));
@@ -158,15 +163,25 @@ function createSummaryHandler(db,{now=Date.now}={}){return async request=>{
   let rows=docs.filter(({data:d})=>d.deletionStatus!=='deleting'
    &&(opt.kind==='community'?d.eventAuthority==='community':d.eventAuthority!=='community')
    &&(!tester||(d.testMode===true&&d.createdBy===uid&&d.eventAuthority==='test'))
-   &&(!grant||ownsEvent(ownerProfile,uid,d,at))).map(({code,data,createdAt})=>({...project(code,data,at),...(opt.viewVersion===6?{createdAt,startedAt:millis(data.startedAt),registrationOpenAt:millis(data.registrationOpenAt)}:{})}));
+   &&(!grant||ownsEvent(ownerProfile,uid,d,at))).map(({code,data,createdAt})=>({...project(code,data,at),...(opt.viewVersion>=6?{createdAt,startedAt:millis(data.startedAt),registrationOpenAt:millis(data.registrationOpenAt)}:{})}));
   rows=rows.filter(row=>row.name.trim()||row.eventDate.trim()||row.location.trim()||row.registrationEnabled
    ||row.confirmedCount||row.waitlistCount||row.tournamentPhase!=='waiting');
   if(opt.roomType)rows=rows.filter(row=>row.ladderMode===opt.roomType);
   if(opt.search)rows=rows.filter(row=>[row.name,row.code,row.location].some(value=>norm(value).includes(opt.search)));
-  const counts={all:rows.length,open:0,upcoming:0,closed:0,draft:0,live:0,done:0,registration_closed:0};
-  rows.forEach(row=>{counts[row.registrationBucket]++;const key=managementBucket(row);if(['live','done','registration_closed'].includes(key))counts[key]++;});
-  const v6=opt.viewVersion===6;
-  const scopeKey=JSON.stringify([uid,scope,opt.mode,opt.kind,opt.status,opt.search,opt.pinCode,...(v6?[6,opt.roomType]:[])]);
+  const v6=opt.viewVersion>=6, grouped=opt.viewVersion===7;
+  const counts={all:0,open:0,upcoming:0,closed:0,draft:0,live:0,done:0,registration_closed:0};
+  for(const row of rows){
+   if(grouped){
+    const key=category(row);
+    if(key!=='draft')counts.all++;
+    if(key!=='cancelled')counts[key]++;
+   }else{
+    counts.all++;counts[row.registrationBucket]++;
+    const key=managementBucket(row);
+    if(['live','done','registration_closed'].includes(key))counts[key]++;
+   }
+  }
+  const scopeKey=JSON.stringify([uid,scope,opt.mode,opt.kind,opt.status,opt.search,opt.pinCode,...(v6?[opt.viewVersion,opt.roomType]:[])]);
   let cursor=null,sortAt=at;
   if(opt.cursor){
    try{cursor=JSON.parse(Buffer.from(opt.cursor,'base64url').toString('utf8'));}catch{throw Error('invalid-cursor');}
@@ -181,7 +196,7 @@ function createSummaryHandler(db,{now=Date.now}={}){return async request=>{
   // A settings-save focus pin is temporary; ordinary last-managed navigation no longer pins.
   const ordering=v6?layoutCompare(opt.status,sortAt):orderedCompare(opt.pinCode);
   const compareRows=v6&&opt.pinCode?(a,b)=>Number(b.code===opt.pinCode)-Number(a.code===opt.pinCode)||ordering(a,b):ordering;
-  rows=rows.filter(row=>opt.status==='all'||(['live','done','registration_closed'].includes(opt.status)?managementBucket(row)===opt.status:row.registrationBucket===opt.status)).sort(compareRows);
+  rows=rows.filter(row=>grouped?(opt.status==='all'?category(row)!=='draft':category(row)===opt.status):opt.status==='all'||(['live','done','registration_closed'].includes(opt.status)?managementBucket(row)===opt.status:row.registrationBucket===opt.status)).sort(compareRows);
   if(cursor)rows=rows.filter(row=>compareRows(row,cursor.after)>0);
   const items=rows.slice(0,PAGE_SIZE),hasMore=rows.length>PAGE_SIZE,last=items.at(-1);
   const nextCursor=hasMore?Buffer.from(JSON.stringify({scope:scopeKey,...(v6?{sortAt}:{}),after:{code:last.code,eventDate:last.eventDate,updatedAt:last.updatedAt,tournamentPhase:last.tournamentPhase,archiveStatus:last.archiveStatus,registrationBucket:last.registrationBucket,...(v6?{startAt:last.startAt,registrationStatus:last.registrationStatus,createdAt:last.createdAt,startedAt:last.startedAt,registrationOpenAt:last.registrationOpenAt}:{})}})).toString('base64url'):null;
@@ -195,7 +210,7 @@ function createSummaryHandler(db,{now=Date.now}={}){return async request=>{
     if(occupied!==null)roomsByCode.get(snapshot.id).confirmedCount=occupied;
    }
   }
-  return {ok:true,items,counts,hasMore,nextCursor,pageSize:PAGE_SIZE,asOf:at,...(v6?{viewVersion:6,roomType:opt.roomType}:{})};
+  return {ok:true,items,counts,hasMore,nextCursor,pageSize:PAGE_SIZE,asOf:at,...(v6?{viewVersion:opt.viewVersion,roomType:opt.roomType}:{})};
  },{readOnly:true});
 };}
 module.exports={FIELDS,PAGE_SIZE,registrationStatus,project,compare,createSummaryHandler};
