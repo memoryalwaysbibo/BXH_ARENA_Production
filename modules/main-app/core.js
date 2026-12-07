@@ -17073,7 +17073,7 @@ function foldSection(key,label,count,body,defaultOpen){
  return `<details class="panel schedule-fold" data-fold-key="${esc(key)}" ${open?'open':''}><summary>${label}<span class="badge badge-metal">${count}</span><span class="fold-arrow">展開／收合</span></summary><div class="schedule-fold-body">${body||'<p class="hint">目前沒有賽事</p>'}</div></details>`;
 }
 function scheduleGroups(key,items,card,phaseOf=schedulePhase){
- return [['live','<span class="schedule-light live" aria-hidden="true"></span> 比賽中',true],['waiting','<span class="schedule-light waiting" aria-hidden="true"></span> 等待中',false],['done','<span class="schedule-light done" aria-hidden="true"></span> 已完成',false],['closed','<span class="schedule-light done" aria-hidden="true"></span> 系統關閉',false],['cancelled','已取消',false]].map(([phase,label,open])=>{const group=items.filter(x=>phaseOf(x)===phase);if(!group.length&&['closed','cancelled'].includes(phase))return '';return foldSection(key+'-'+phase,label,group.length,group.map(card).join(''),open);}).join('');
+ return [['live','<span class="schedule-light live" aria-hidden="true"></span> 比賽中',true],['waiting','<span class="schedule-light waiting" aria-hidden="true"></span> 等待中',false],['done','<span class="schedule-light done" aria-hidden="true"></span> 已完成',false],['closed','<span class="schedule-light done" aria-hidden="true"></span> 系統關閉',false],['cancelled','已取消',false]].map(([phase,label,open])=>{const group=items.filter(x=>phaseOf(x)===phase);if(!group.length&&['closed','cancelled'].includes(phase))return '';return foldSection(key+'-'+phase,label,group.length,group.map(card).join(''),key==='rooms'?(phase==='live'||phase==='waiting')&&group.length>0:open);}).join('');
 }
 document.addEventListener('toggle',e=>{const key=e.target?.dataset?.foldKey;if(key){try{sessionStorage.setItem('bxh-fold:'+currentAuthUid()+':'+key,e.target.open?'1':'0');}catch(err){}}},true);
 const {renderPlayerCommunityHostTab,renderCommunityCreateScreen,renderCommunityRoomApp}=window.BXHCommunityHostFeature;
@@ -24321,7 +24321,6 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     if(stationInput?.validity?.badInput||!Number.isInteger(stations)||stations<1||stations>16){
       showToast("戰鬥台數請填寫 1～16 的整數",true);return;
     }
-    const registrationEnabled=!!document.getElementById("community-registration-enabled")?.checked;
     let capacity;
     try{const input=document.getElementById("community-capacity");if(input?.validity?.badInput)throw new Error("invalid-registration-capacity");capacity=parseCommunityRegistrationCapacity(input?.value);}catch(e){showToast("人數上限請留空，或填寫大於 0 的整數",true);return;}
     const roomAccessMode="public";
@@ -24335,9 +24334,9 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
         st.meta.name=name; st.meta.date=date; st.meta.location=location; st.meta.startTime=startTime;
         st.meta.participantNameMode=participantNameMode;
         st.meta.formatType=formatType; st.meta.format=FORMAT_LABELS[formatType]||"單淘汰賽"; st.meta.stations=stations;
-        st.meta.eventAuthority="community"; st.communityQuickRegistration=true; st.meta.communityQuickRegistration=true; st.meta.ladderMode="general"; st.meta.registrationEnabled=registrationEnabled; st.meta.roomAccessMode=roomAccessMode; st.meta.publishedAt=Date.now();
+        st.meta.eventAuthority="community"; st.communityQuickRegistration=true; st.meta.communityQuickRegistration=true; st.meta.ladderMode="general"; st.meta.registrationEnabled=true; st.meta.roomAccessMode=roomAccessMode; st.meta.publishedAt=Date.now();
         st.meta.registrationOpenAt=null; st.meta.registrationCloseAt=null; st.meta.cancellationDeadline=null;
-        st.meta.registrationCapacity=capacity; st.meta.waitlistCapacity=0; st.meta.registrationVisibility="public"; st.meta.registrationStatus=registrationEnabled?"open":"closed";
+        st.meta.registrationCapacity=capacity; st.meta.waitlistCapacity=0; st.meta.registrationVisibility="public"; st.meta.registrationStatus="open";
         st.ownerUid=actorUid; st.createdBy=actorUid; st.createdByRole="player"; st.lastActivityAt=Date.now();
 
         // COMMUNITY host joins their own room by default. Host ownership and
@@ -24359,7 +24358,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
           isRoomOwner:true
         }];
         st.communityParticipantCount=communityLocalParticipantCount(st);
-        if(registrationEnabled&&capacity!==null&&st.communityParticipantCount>=capacity)st.meta.registrationStatus="full";
+        if(capacity!==null&&st.communityParticipantCount>=capacity)st.meta.registrationStatus="full";
         st.expiresAtMs=communityRoomExpiryMs(st);
         if(currentAuthUid()!==actorUid||appPhase!=="community-create")throw new Error("create-context-changed");
         const code=await window.cloudSync.createCommunityRoom(st);
@@ -24373,7 +24372,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
         if(cloudUnsub){ try{cloudUnsub();}catch(e){} }
         cloudUnsub=subscribeCommunityRoomState(code); cloudStatus="connected";
         communityRoomActiveTab="live"; peopleRosterSection="confirmed"; appPhase="community-room"; communityEventsCache=null; publicTournamentsCache=null; publicTournamentsError=null; render();
-        showToast("一般賽事已建立｜代碼 "+code);
+        showToast("房間已建立｜代碼 "+code);
         if(st.meta.playMode!=="enchantment"&&window.cloudSync.manageRefereeSeats){
           // The room already exists. Seat activation is optional and must not
           // cause a failed-create message or create another room on retry.
@@ -24576,7 +24575,10 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
           let cached=false;try{cached=await saveRecord(cacheState);}catch(cacheError){console.warn("[community settings local cache]",cacheError);}
           if(!sameContext())return;
           if(writeGate.remote&&rosterAndResults(writeGate.remote)!==rosterAndResults(writeBase))writeGate.rejectPendingWrites=true;
+          const success=!localConflict&&!writeGate.rejectPendingWrites&&summary?.ok!==false&&saved!==false&&cached!==false;
+          if(success && communityRoomActiveTab==="settings")communityRoomActiveTab="live";
           communitySettingsRenderedContext=null;render();
+          if(success && communityRoomActiveTab==="live")window.scrollTo?.(0,0);
           if(localConflict||writeGate.rejectPendingWrites)showToast("一般賽事設定已儲存；同時編輯的名單尚未儲存，請保留輸入並重新整理後再試",true);
           else if(summary?.ok===false)showToast("一般賽事設定已儲存；參賽人數摘要尚未同步，請點重新同步人數",true);
           else if(saved===false||cached===false)showToast("一般賽事設定已儲存到雲端，但本機快取未完成，請重新整理確認",true);
@@ -24609,7 +24611,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
         setCommunitySettingsInputsSaving(false);
         if(sameContext()&&restoreDraftOnFailure)restoreCommunitySettingsInputs(settingsDraft);
         const saveButton=document.querySelector?.('[data-action="community-save-settings"]');
-        if(saveButton){saveButton.disabled=false;saveButton.textContent="儲存一般賽事設定";}
+        if(saveButton){saveButton.disabled=false;saveButton.textContent="儲存房間設定";}
       }
     })();return;
   }
