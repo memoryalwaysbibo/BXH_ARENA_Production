@@ -541,7 +541,7 @@ function viewportHarness() {
   const jobs = []; let y = 100;
   const noop = () => {};
   const context = {
-    document: {}, window: { get scrollY() { return y; }, scrollTo: (_x, next) => { y = next; } },
+    document: { querySelector: () => null }, window: { get scrollY() { return y; }, scrollTo: (_x, next) => { y = next; } },
     __lastRenderedViewportKey: null, __viewportRestoreToken: 0,
     restoreHorizontalNavPositions: noop, currentRenderViewportKey: () => 'same',
     requestAnimationFrame: callback => jobs.push(callback), setTimeout: callback => jobs.push(callback),

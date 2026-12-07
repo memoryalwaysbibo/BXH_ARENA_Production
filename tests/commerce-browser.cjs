@@ -155,7 +155,7 @@ assert.ok(timeGuard,'Actual application time-change handler is required');
   if(ptn){
    await page.evaluate(()=>{window.testShowPtnCards=true;render();});
    await page.locator('[data-action="commerce-open-ticket-room"][data-id="PTN-TEST32"]').click();
-   await page.getByText('報名資訊',{exact:true}).waitFor();
+   await page.getByText('報名管理已鎖定，名單僅供查看。',{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>activeTab),'registrations');
    assert.equal(await page.locator('[data-action="commerce-ticket-open-manage"]').count(),0);
    await page.evaluate(()=>{activeTab='people';render();});
