@@ -80,3 +80,37 @@ test('host opens original case from receipt and explicitly confirms withdrawal b
   assert.doesNotMatch(window.BXHPtnCases.panel(false),/取消申訴/);assert.match(window.BXHPtnCases.panel(false),/對追討提出異議/);
   assert.match(window.BXHPtnCases.mail({id:id+'_withdrawn'}),/開啟案件/);
 });
+
+test('receipt click switches the wallet from long history to a visible loading, retry and appeal page',async()=>{
+  const events={},win={},room='PTN-ABC123',receipt='registration-v2-start-'+'f'.repeat(64);
+  const row={id:'f'.repeat(64),product:'tournament_activation_32',room,startReceiptId:receipt,
+    purchased:0,used:1,balance:null,note:'開賽核銷',at:1};
+  let resolvePreview,rejectPreview,html='',previewCount=0;
+  const ctx=vm.createContext({window:win,document:{addEventListener(k,fn){(events[k]??=[]).push(fn);}},
+    currentAuthUid:()=>'owner',engagementSessionEpoch:1,isSuperAdmin:()=>false,esc:String,queueMicrotask,
+    render(){html=win.BXHAccountTickets.page();}});
+  win.engagementService={commerce:async({action})=>{
+    if(action==='my-tickets')return {ok:true,tickets:[]};
+    if(action==='my-expansion-balance')return {ok:true,quantity:0};
+    if(action==='my-ticket-activity')return {ok:true,rows:[row],nextCursor:null};
+    assert.equal(action,'ptn-case-preview');previewCount++;
+    return new Promise((resolve,reject)=>{resolvePreview=resolve;rejectPreview=reject;});
+  }};
+  vm.runInContext(source,ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../ticket-inventory-ui.js'),'utf8'),ctx);
+  const tick=()=>new Promise(setImmediate);
+  function click(dataset,attr){
+    const button={dataset,hasAttribute:key=>key===attr,closest:()=>null};
+    for(const listen of events.click)listen({target:{closest:selector=>selector.includes('['+attr+']')?button:null}});
+  }
+  await win.BXHAccountTickets.refresh();
+  click({},'data-wallet-history');await tick();assert.match(html,/data-ptn-appeal=/);
+  click({ptnAppeal:receipt,room},'data-ptn-appeal');
+  assert.match(html,/正在核對開賽收據/);assert.doesNotMatch(html,/account-ticket-history/);
+  await tick();rejectPreview(Error('unavailable'));await tick();assert.match(html,/role="alert"/);
+  click({ptnCase:'retry-preview'},'data-ptn-case');await tick();
+  resolvePreview({ok:true,case:{room,at:1,fullName:'主辦'}});await tick();
+  assert.match(html,/data-ptn-case-form="appeal"/);
+  click({ptnCase:'return-receipt'},'data-ptn-case');
+  assert.match(html,/data-ptn-appeal=/);assert.doesNotMatch(html,/data-wallet-case-page/);assert.equal(previewCount,2);
+});

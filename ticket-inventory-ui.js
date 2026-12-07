@@ -204,6 +204,8 @@
     const c = context();
     if (!c.uid) return '';
     if (!c.stock && !c.loading && !c.failed) void refreshStock();
+    const receiptPage=window.BXHPtnCases?.receiptPage?.();
+    if(receiptPage)return receiptPage;
     const dispute=disputePanel(c)+(window.BXHPtnCases?.panel(false)||'');
     if (c.failed) return '<p role="status">票券庫存暫時無法讀取。<button class="btn btn-ghost btn-sm" data-wallet-retry>重試</button></p>' + historyPanel(c) + dispute;
     if (!c.stock) return '<p role="status">正在讀取票券……</p>'+dispute;

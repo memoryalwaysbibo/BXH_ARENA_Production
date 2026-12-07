@@ -103,7 +103,7 @@
       const d=v.draft;
       return frame('<h4>扣券異常申訴</h4><p>申訴人　'+h(d.fullName||'帳號未登記全名')+'</p><p>'+h(d.event||d.room)+' · '+h(d.room)+' · '+format.format(d.at)+'</p>'+
         '<form data-ptn-case-form="appeal"><label>異常說明<textarea name="reason" required maxlength="600">'+h(v.reason)+'</textarea></label>'+
-        '<button class="btn btn-primary">送件</button>'+button('取消','back')+'</form>');
+        '<button class="btn btn-primary">送件</button>'+button('取消','return-receipt')+'</form>');
     }
     if(v.detail) {
       const c=v.detail;
@@ -112,7 +112,13 @@
         (c.systemDetection&&c.source==='host'?'<p>系統也偵測到此筆差額：應扣 '+h(c.systemDetection.expected)+' 張，庫存實扣 '+h(c.systemDetection.charged)+' 張。</p>':'')+
         (c.acceptedAt?'<p>受理時間　'+format.format(c.acceptedAt)+'</p>':'')+
         (admin&&c.status==='pending'?button('開始處理','start',c.id):'')+
-        (c.owner&&c.source==='host'&&c.status!=='closed'&&!c.proposal&&!c.resultVersion?button('取消申訴','withdraw',c.id):'')+progress(v,c)+button('返回案件清單','back'));
+        (c.owner&&c.source==='host'&&c.status!=='closed'&&!c.proposal&&!c.resultVersion?button('取消申訴','withdraw',c.id):'')+progress(v,c)+ (v.receiptPage?button('返回交易紀錄','return-receipt'):button('返回案件清單','back')));
+    }
+    if(v.receiptPage) {
+      const receipt=v.receiptPage;
+      return frame('<h4>扣券異常申訴</h4><p>'+h(receipt.room)+'</p>'+
+        (v.busy?'<p>正在核對開賽收據……</p>':(receipt.caseId?button('查看原案','receipt-detail',receipt.caseId):button('重試','retry-preview')))+
+        button('返回交易紀錄','return-receipt'));
     }
     const tabs=Object.entries(labels).map(([id,label])=>'<button type="button" class="btn '+(v.status===id?'btn-primary':'btn-ghost')+'" data-ptn-case="tab" data-value="'+id+'">'+label+(Number.isSafeInteger(v.counts?.[id])?'　'+v.counts[id]:'')+'</button>').join('');
     const fields={fullName:'姓名',event:'賽事名稱',room:'PTN 房號',id:'案號'};
@@ -124,6 +130,21 @@
       (v.pages.length>1?button('上一頁','prev'):'')+' 第 '+v.pages.length+' 頁 '+(v.next?button('下一頁','next'):''));
   }
   function clear(v) {v.items=null;v.next=null;v.pages=[null];v.error='';}
+  function preview(v) {
+    const {room,receipt}=v.receiptPage;
+    call(v,{action:'ptn-case-preview',room,receipt},r=>{
+      if(r.existing){
+        v.receiptPage.caseId=r.case.id;v.status=r.case.status;v.notice='此筆收據已有案件　'+r.case.id;
+      } else {v.draft={...r.case,receipt,room};v.reason='';}
+    });
+  }
+  function receiptPage() {
+    const v=view(false);
+    return allowed(v)&&v.receiptPage?'<div data-wallet-case-page tabindex="-1">'+panel(false)+'</div>':'';
+  }
+  document.addEventListener('input',e=>{
+    if(e.target.matches?.('[data-ptn-case-form="appeal"] textarea[name="reason"]'))view(false).reason=e.target.value;
+  });
   document.addEventListener('click',e=>{
     const b=e.target.closest?.('[data-ptn-appeal],[data-ptn-case]');
     if(!b)return;
@@ -131,15 +152,22 @@
     if(!allowed(v)||v.busy)return;
     if(b.dataset.ptnAppeal) {
       const receipt=b.dataset.ptnAppeal,room=b.dataset.room;
-      v.open=true;v.detail=null;v.draft=null;
-      return call(v,{action:'ptn-case-preview',room,receipt},r=>{
-        if(r.existing){v.notice='此筆收據已有案件';v.status=r.case.status;clear(v);}
-        else {v.draft={...r.case,receipt,room};v.reason='';}
+      v.open=true;v.detail=null;v.draft=null;v.mailId=null;v.receiptPage={room,receipt};
+      preview(v);
+      window.requestAnimationFrame?.(()=>{
+        const page=document.querySelector('[data-wallet-case-page]');
+        page?.focus({preventScroll:true});
+        page?.scrollIntoView({block:'start'});
       });
+      return;
     }
     const {ptnCase:action,value}=b.dataset;
+    if(action==='retry-preview'&&v.receiptPage)return preview(v);
+    if(action==='return-receipt'){
+      v.receiptPage=null;v.open=false;v.detail=null;v.draft=null;v.reason='';v.notice='';clear(v);render();return;
+    }
     if(action==='mail'){
-      v.open=true;v.draft=null;v.detail=null;v.mailId=value;
+      v.receiptPage=null;v.open=true;v.draft=null;v.detail=null;v.mailId=value;
       return call(v,{action:'ptn-case-open',id:value},r=>{v.detail=r.case;});
     }
     if(action==='receipt-detail'){v.open=true;v.draft=null;v.mailId=null;return updateDetail(v,{action:'ptn-case-open',id:value});}
@@ -199,7 +227,7 @@
       if(!v.reason||!window.confirm('送出後將鎖定此帳號的 PTN 開房功能。鎖定期間無法開房，預計處理時間為 3–7 天。確認送出？'))return;
       const {room,receipt}=v.draft;
       call(v,{action:'ptn-case-submit',room,receipt,reason:v.reason,confirmed:true,caseId:v.draft.id},r=>{
-        v.draft=null;v.status=r.case.status;clear(v);v.detail=null;v.notice=(r.existing?'此筆收據已有案件　':'已收件　')+r.case.id;
+        v.draft=null;v.status=r.case.status;clear(v);v.detail=null;v.receiptPage.caseId=r.case.id;v.notice=(r.existing?'此筆收據已有案件　':'已收件　')+r.case.id;
       });
     }
   });
@@ -216,5 +244,5 @@
     const v=view(false);
     return v.busy && v.draft?.room===room && v.draft?.receipt===receipt;
   }
-  window.BXHPtnCases={panel,mail,submitting};
+  window.BXHPtnCases={panel,receiptPage,mail,submitting};
 })();
