@@ -23895,7 +23895,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       refereeAssignmentDraftEnabled = null;
       if(targetTab!=="people") stopAdminRosterWatch();
       if(targetTab==="registrations") resetAdminRegistrationsCache(); // always fetch fresh when entering
-      if(targetTab!=="management"&&(managementCreateMenu||adminTournamentListFilter==="draft"))resetAdminTournamentListContext();
+      if(activeTab==="management"&&targetTab!=="management"&&(managementCreateMenu||adminTournamentListFilter==="draft"))resetAdminTournamentListContext();
       if(targetTab==="management" && !adminTournamentListBusy){ adminTournamentListLoaded = false; }
       if(targetTab==="history" && activeTab!=="history" && !historyCloudSyncBusy){ historyCloudSyncLoaded = false; }
       activeTab = targetTab; if((typeof isPtnWorkspace==='function'&&isPtnWorkspace()))window.BXHCommerce?.activatePtnRoomTab?.(targetTab); mainTabNavCenterRequested=true; if(activeTab!=="history"){ viewingRecordId=null; viewingRecordData=null; } render();
