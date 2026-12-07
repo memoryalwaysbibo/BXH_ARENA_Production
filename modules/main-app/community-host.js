@@ -62,20 +62,30 @@ function renderCommunitySettings(){
   const m=state.meta||{},reg=!!m.registrationEnabled,quickRegistration=m.battleMode!=="team",accessLocked=!!state.startedAt||!!state.bracketSize||(state.matches||[]).some(x=>!x?.isBye)||state.archiveStatus==="completed";
   const registrationLocked=onsiteRegistrationSettingsLocked();
 
-  return `<section class="panel community-settings">
-    <div class="panel-title">房間設定</div>
-    <p class="hint">參賽名稱：${m.participantNameMode==='any'?'不限（依個人名稱偏好）':m.participantNameMode==='gameId'?'ID（未設定時使用本名）':'本名'}。已報名選手保留報名時的名稱。</p>
-    ${window.__BXH_COMMUNITY_SUMMARY_STATUS?.[state.cloudCode]?.ok===false?'<div class="banner warn"><span>設定已儲存，參賽人數摘要尚未同步。</span><button class="btn btn-ghost btn-sm" data-action="community-sync-summary">重新同步人數</button></div>':""}
-    <details id="community-settings-schedule" class="settings-accordion" open>
-      <summary><span>01 活動資訊</span></summary>
-      <div class="settings-accordion-body">
-        <div class="field"><label for="cset-name">房間名稱</label><input id="cset-name" type="text" value="${esc(m.name||"")}"></div>
-        <div class="community-settings-grid">
-          <div class="field"><label for="cset-date">活動日期</label><input id="cset-date" type="date" value="${esc(m.date||"")}"></div>
-          <div class="field"><label for="cset-start">開賽時間</label><input id="cset-start" type="time" value="${esc(m.startTime||"")}"></div>
-          <div class="field"><label for="cset-location">活動地點</label><input id="cset-location" type="text" value="${esc(m.location||"")}"></div>
-        </div>
-        <details id="community-settings-access" class="settings-accordion">
+  const sections=[
+    ['basic','schedule','01','活動資訊','活動資訊','名稱、日期、時間與場地'],
+    ['battle','battle','02','對戰','對戰架構','對戰形式、賽制與裁判台'],
+    ['registration','registration','03','報名','線上報名設定','組別、名額、費用與發布狀態']
+  ];
+  const section=(index,body)=>{
+    const [key,id,num,,title,description]=sections[index];
+    return `<details id="community-settings-${id}" class="panel settings-layout-section" data-settings-section="${key}" open>
+      <summary class="settings-section-head"><span class="settings-section-num">${num}</span><span class="settings-layout-heading"><span class="settings-section-title">${title}</span><span class="settings-section-desc">${description}</span></span></summary>
+      <div class="settings-layout-body">${body}</div></details>`;
+  };
+  const locked=(label,value='未開放')=>`<label class="field">${label}<input disabled value="${esc(value)}"></label>`;
+  const basic=`<div class="settings-basic-stack">
+    ${locked('大廳顯示',state.lobbyListed===false?'OFF':state.lobbyListed===true?'ON':'未開放')}
+    ${locked('賽事類型','一般賽事')}
+    <div class="field"><label for="cset-name">房間名稱</label><input id="cset-name" type="text" value="${esc(m.name||"")}"></div>
+    <div class="field"><label for="cset-date">活動日期</label><input id="cset-date" type="date" value="${esc(m.date||"")}"></div>
+    <div class="review-two-col"><div class="field"><label for="cset-start">開賽時間</label><input id="cset-start" type="time" value="${esc(m.startTime||"")}"></div>
+      ${locked('報到時間',m.checkin||'未設定')}</div>
+    ${locked('報到規則',m.checkinRequired?'需要報到':'免報到')}
+    <div class="venue-settings-grid"><div class="field"><label for="cset-location">場地／店家名稱</label><input id="cset-location" type="text" value="${esc(m.location||"")}"></div>
+      ${locked('活動地址',state.eventInfo?.venue?.address||'未開放')}${locked('Google Maps 連結（選填）',state.eventInfo?.venue?.googleMapsUrl||'未開放')}</div>
+    ${locked('玩家端導航',state.eventInfo?.venue?.navigationEnabled?'開啟':'關閉')}
+    <details id="community-settings-access" class="settings-accordion">
           <summary><span>房間存取與密碼</span></summary>
           <div class="settings-accordion-body community-settings-access">
             <div class="community-settings-grid">
@@ -85,35 +95,35 @@ function renderCommunitySettings(){
             <p class="hint">${accessLocked?"比賽已開始或已建立對戰表，房間存取設定已鎖定。":"變更密碼後，已解鎖的玩家需重新輸入。"}</p>
           </div>
         </details>
-      </div>
-    </details>
-    <details id="community-settings-battle" class="settings-accordion" open>
-      <summary>02 對戰架構</summary>
-      <div class="settings-accordion-body">
-        <div class="community-settings-grid community-settings-pair">
-          <div class="field"><label for="cset-format">賽制</label><select id="cset-format"><option value="single" ${m.formatType==="single"?"selected":""}>單淘汰賽</option><option value="double" ${m.formatType==="double"?"selected":""}>雙敗制</option><option value="roundrobin" ${m.formatType==="roundrobin"?"selected":""}>單循環賽</option></select></div>
-          <div class="field"><label for="cset-stations">戰鬥台數</label><input id="cset-stations" type="number" min="1" max="16" value="${Number(m.stations||1)}"></div>
-        </div>
-      </div>
-    </details>
-    <details id="community-settings-registration" class="settings-accordion" open>
-      <summary>03 線上報名設定</summary>
-      <div class="settings-accordion-body">
-        ${managedRegistrationSettingsNotice()}
-        <fieldset class="community-settings-fieldset" ${registrationLocked?'disabled aria-describedby="onsite-registration-lock-notice"':""}>
-          <div class="field"><label for="cset-capacity">${quickRegistration?"人數上限（選填）":"正取隊伍上限"}</label><input id="cset-capacity" type="number" min="1" step="1" value="${Number(m.registrationCapacity)>0?esc(String(m.registrationCapacity)):quickRegistration?"":"16"}" placeholder="${quickRegistration?"留空不限人數":"請填寫正整數"}"><small class="hint">${quickRegistration?"上限包含參賽的房主和現場選手。":"團體賽名額以隊伍計算，須填寫正整數。"}</small></div>
-          <label class="settings-check-row"><input id="cset-registration-enabled" type="checkbox" ${reg?"checked":""}><span><b>開放線上報名</b><small class="hint">${quickRegistration?"留空開放時間，儲存後即開放報名。":"團體賽沿用排程報名。正取隊伍上限與報名開放／截止時間於開放報名時必填。"}</small></span></label>
-          <div class="community-settings-grid">
-            <div class="field"><label for="cset-waitlist">備取名額</label><input id="cset-waitlist" type="number" min="0" step="1" value="${Number(m.waitlistCapacity||0)}"></div>
-            <div class="field"><label for="cset-reg-open">${quickRegistration?"報名開放時間（選填）":"報名開放時間"}</label><input id="cset-reg-open" type="datetime-local" value="${esc(communityDateTimeValue(m.registrationOpenAt))}"></div>
-            <div class="field"><label for="cset-reg-close">${quickRegistration?"報名截止時間（選填）":"報名截止時間"}</label><input id="cset-reg-close" type="datetime-local" value="${esc(communityDateTimeValue(m.registrationCloseAt))}"></div>
-            <div class="field"><label for="cset-reg-cancel">取消報名期限（選填）</label><input id="cset-reg-cancel" type="datetime-local" value="${esc(communityDateTimeValue(m.cancellationDeadline))}"></div>
-          </div>
-          <p class="hint">${quickRegistration?"未設定截止時間時，報名開放到房主關閉報名或開賽。未設定取消期限時，玩家可在開賽前取消。":"未設定取消期限時，沿用報名截止時間。"}</p>
-        </fieldset>
-      </div>
-    </details>
-    <div class="community-settings-save"><button class="btn btn-primary" data-action="community-save-settings" ${communitySettingsSaving||(registrationLocked&&state.onsiteWaitlistFinalized!==true)?"disabled":""}>${communitySettingsSaving?"儲存中…":registrationLocked&&state.onsiteWaitlistFinalized!==true?"候補抽選中・暫停儲存":"儲存房間設定"}</button></div>
+  </div>`;
+  const battle=`<div class="settings-match-grid settings-match-grid-single"><div>
+    ${locked('對戰形式',quickRegistration?'個人戰':'團體戰')}
+    <div class="field"><label for="cset-format">賽事制度</label><select id="cset-format" ${(state.matches||[]).length?"disabled":""}><option value="single" ${m.formatType==="single"?"selected":""}>單淘汰賽</option><option value="double" ${m.formatType==="double"?"selected":""}>雙敗制</option><option value="roundrobin" ${m.formatType==="roundrobin"?"selected":""}>單循環賽</option></select></div>
+    ${locked('戰鬥規則',m.playMode==='enchantment'?'附魔之戰':'標準規則')}
+    <div class="settings-station-highlight"><div class="field"><label for="cset-stations">裁判台／戰鬥台數量</label><input id="cset-stations" type="number" min="1" max="16" value="${Number(m.stations||1)}"></div></div>
+    ${locked('四強敗者加賽季軍賽',m.bronzeMatch?'開啟':'關閉')}
+  </div></div>`;
+  const registration=`<div class="settings-integrated-registration">
+    ${managedRegistrationSettingsNotice()}
+    <fieldset class="community-settings-fieldset" ${registrationLocked?'disabled aria-describedby="onsite-registration-lock-notice"':""}>
+      <div class="review-two-col">${locked('參賽名稱顯示',m.participantNameMode==='any'?'不限':m.participantNameMode==='gameId'?'遊戲 ID':'本名')}${locked('活動組別',m.targetGroup==='children'?'兒童組':m.targetGroup==='open'?'公開組':'未設定')}</div>
+      <p class="hint">已報名選手保留報名時的名稱。</p>
+      <div class="review-two-col"><div class="field"><label for="cset-reg-open">${quickRegistration?"報名開放時間（選填）":"報名開放時間"}</label><input id="cset-reg-open" type="datetime-local" value="${esc(communityDateTimeValue(m.registrationOpenAt))}"></div>
+        <div class="field"><label for="cset-reg-close">${quickRegistration?"報名截止時間（選填）":"報名截止時間"}</label><input id="cset-reg-close" type="datetime-local" value="${esc(communityDateTimeValue(m.registrationCloseAt))}"></div></div>
+      <div class="field"><label for="cset-reg-cancel">取消報名期限（選填）</label><input id="cset-reg-cancel" type="datetime-local" value="${esc(communityDateTimeValue(m.cancellationDeadline))}"></div>
+      <div class="review-two-col"><div class="field"><label for="cset-capacity">${quickRegistration?"人數上限（選填）":"正取隊伍上限"}</label><input id="cset-capacity" type="number" min="1" step="1" value="${Number(m.registrationCapacity)>0?esc(String(m.registrationCapacity)):quickRegistration?"":"16"}" placeholder="${quickRegistration?"留空不限人數":"請填寫正整數"}"><small class="hint">${quickRegistration?"上限包含參賽的房主和現場選手。":"團體賽名額以隊伍計算，須填寫正整數。"}</small></div>
+        <div class="field"><label for="cset-waitlist">備取名額</label><input id="cset-waitlist" type="number" min="0" step="1" value="${Number(m.waitlistCapacity||0)}"></div></div>
+      <div class="review-two-col">${locked('報名費（元，選填）',m.registrationFee??'未開放')}${locked('賽事公版')}</div>
+      ${locked('活動說明（選填）',m.eventDescription||'未開放')}
+      <label class="settings-check-row"><input id="cset-registration-enabled" type="checkbox" ${reg?"checked":""}><span><b>開放線上報名</b><small class="hint">${quickRegistration?"留空開放時間，儲存後即開放報名。":"團體賽沿用排程報名。正取隊伍上限與報名開放／截止時間於開放報名時必填。"}</small></span></label>
+      <p class="hint">${quickRegistration?"未設定截止時間時，報名開放到房主關閉報名或開賽。未設定取消期限時，玩家可在開賽前取消。":"未設定取消期限時，沿用報名截止時間。"}</p>
+    </fieldset></div>`;
+  return `<section class="community-settings settings-compact-page" data-settings-layout-room="${esc(state.id||state.cloudCode||'')}">
+    <div class="settings-toolbar"><div class="settings-toolbar-heading"><div class="settings-page-title">房間設定</div></div></div>
+    ${window.__BXH_COMMUNITY_SUMMARY_STATUS?.[state.cloudCode]?.ok===false?'<div class="banner warn"><span>設定已儲存，參賽人數摘要尚未同步。</span><button class="btn btn-ghost btn-sm" data-action="community-sync-summary">重新同步人數</button></div>':""}
+    <div class="settings-layout-nav" role="group" aria-label="快速前往設定區段">${sections.map(([key,,num,label])=>`<button type="button" class="btn btn-ghost btn-sm" data-settings-jump="${key}"><span class="settings-nav-number">${num}</span><span class="settings-nav-label">${label}</span></button>`).join('')}</div>
+    ${section(0,basic)}${section(1,battle)}${section(2,registration)}
+    <div class="settings-save-bar community-settings-save"><button class="btn btn-primary" data-action="community-save-settings" ${communitySettingsSaving||(registrationLocked&&state.onsiteWaitlistFinalized!==true)?"disabled":""}>${communitySettingsSaving?"儲存中…":registrationLocked&&state.onsiteWaitlistFinalized!==true?"候補抽選中・暫停儲存":"儲存房間設定"}</button></div>
   </section>`;
 }
 function renderCommunityRoomOverview(){

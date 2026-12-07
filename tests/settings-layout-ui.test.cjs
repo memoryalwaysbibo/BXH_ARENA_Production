@@ -77,7 +77,7 @@ test('compact header excludes creation and routine configuration; routine contro
 });
 
 test('tournament management retains official, PTN and tester creation entry without expanding role permissions',()=>{
-  const c=setup({hasAdminAccess:()=>true,adminTournamentListLoaded:true,adminTournamentListBusy:false,adminTournamentListError:null,adminTournamentListItems:[],adminTournamentListSearch:'',adminTournamentListFilter:'all',scheduleAdminTournamentListRefresh:()=>{},firebaseUser:null,document:{querySelectorAll:()=>[]},currentSettingsSavedNotice:()=>null,readManagedRoomRecord:()=>null,adminTournamentListControlsHtml:()=>'',adminTournamentListPaginationHtml:()=>'',userProfile:{role:'super_admin',active:true}});
+  const c=setup({hasAdminAccess:()=>true,adminTournamentListLoaded:true,adminTournamentListBusy:false,adminTournamentListError:null,adminTournamentListItems:[],adminTournamentListSearch:'',adminTournamentListFilter:'all',scheduleAdminTournamentListRefresh:()=>{},firebaseUser:null,document:{querySelectorAll:()=>[]},currentSettingsSavedNotice:()=>null,readManagedRoomRecord:()=>null,adminTournamentListControlsHtml:()=>'',managementSortHtml:()=>'',adminTournamentListRoomType:'official',adminTournamentListPaginationHtml:()=>'',userProfile:{role:'super_admin',active:true}});
   vm.runInContext(fn('renderTournamentManagementTab'),c);
   c.managementCreateMenu=false;
   assert.match(c.renderTournamentManagementTab(),/data-action="management-create-menu">＋ 新增賽事/);

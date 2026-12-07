@@ -33,3 +33,119 @@
 .commerce-ptn-round .commerce-ptn-match{min-width:0}
 .commerce-ptn-champion .commerce-ptn-match{font-weight:800;color:var(--gold)}
 @media(max-width:520px){.commerce-ptn-live .live-summary-line{align-items:flex-start}}
+
+.ptn-room-settings :is(input,button,select,textarea):disabled {
+  filter: grayscale(1);
+  opacity: .62;
+  cursor: not-allowed;
+}
+.ptn-room-settings .settings-choice-row form { margin: 0; min-width: 0; }
+.ptn-room-settings .settings-choice-row form button { width: 100%; }
+.ptn-room-settings input { min-width: 0; }
+
+.ptn-room-settings .ptn-time-pair { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; align-items: start; }
+.ptn-room-settings .ptn-time-pair > label.field { display: block; min-width: 0; margin: 0; padding: 0; line-height: 1.5; }
+.ptn-room-settings .review-native-picker { margin-top: 4px; }
+
+.ptn-room-settings {
+  --ptn-control-height: 44px;
+}
+.ptn-room-settings :is(.settings-basic-stack,.settings-choice-row,.settings-integrated-registration,.settings-match-grid,.venue-settings-grid,.review-two-col) > * {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.ptn-room-settings.settings-compact-page :is(label > input:not([type=hidden]), label > select, .review-native-picker, .btn:not([data-settings-jump])) {
+  box-sizing: border-box;
+  height: var(--ptn-control-height);
+  min-height: var(--ptn-control-height);
+  max-height: var(--ptn-control-height);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.ptn-room-settings.settings-compact-page :is(label > input:not([type=hidden]),label > select,.review-native-picker) {
+  width: 100%;
+}
+.ptn-room-settings.settings-compact-page .settings-choice-row {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+.ptn-room-settings .settings-choice-row > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.ptn-room-settings .settings-choice-row .btn {
+  width: 100%;
+}
+@media (max-width: 520px) {
+  .ptn-room-settings.settings-compact-page .review-two-col:has(.settings-choice-row),
+  .ptn-room-settings.settings-compact-page .review-two-col:has(input[type=datetime-local]) {
+    grid-template-columns: minmax(0,1fr);
+  }
+}
+/* The fixed save bar shares the width limit of the commerce workspace. */
+.commerce-ptn-management { --ptn-settings-max-width: 1040px; max-width: var(--ptn-settings-max-width); }
+.ptn-room-settings.settings-compact-page .settings-save-bar { max-width: var(--ptn-settings-max-width); }
+
+/* Keep the same text metrics in every room phase, including native pickers. */
+.ptn-room-settings.settings-compact-page {
+  --ptn-text: 16px;
+  --ptn-line: 22px;
+  --ptn-gap: 12px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", sans-serif;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+.ptn-room-settings.settings-compact-page :is(label,input,select,button,.settings-nav-label,.settings-save-bar strong) {
+  font-family: inherit;
+  font-size: var(--ptn-text) !important;
+  line-height: var(--ptn-line) !important;
+  letter-spacing: normal;
+}
+.ptn-room-settings.settings-compact-page :is(label,input,select) { font-weight: 400; }
+.ptn-room-settings.settings-compact-page :is(button,.btn,.settings-nav-label) { font-weight: 600; }
+.ptn-room-settings.settings-compact-page .settings-page-title { font-size: 20px; line-height: 26px; }
+.ptn-room-settings.settings-compact-page :is(.settings-section-num,.settings-section-title) { font-size: 18px!important; line-height: 24px; font-weight: 700!important; }
+.ptn-room-settings.settings-compact-page :is(.settings-section-desc,.settings-nav-number,.hint,.settings-save-bar span) { font-size: 14px; line-height: 20px; }
+.ptn-room-settings.settings-compact-page .settings-layout-body :is(label,.field) { margin-block: 0; }
+.ptn-room-settings.settings-compact-page :is(.settings-layout-body,.settings-basic-stack,.settings-integrated-registration,.settings-match-grid-single>div,.venue-settings-grid,.settings-station-highlight,.settings-station-highlight form) {
+  display: grid;
+  row-gap: var(--ptn-gap);
+  align-items: start;
+}
+.ptn-room-settings.settings-compact-page :is(.settings-basic-stack,.venue-settings-grid,.settings-station-highlight form,.settings-choice-row form,.hint) { margin-block: 0; }
+.ptn-room-settings.settings-compact-page .review-two-col { align-items: end; row-gap: var(--ptn-gap); }
+.ptn-room-settings.settings-compact-page .settings-layout-body { padding: 14px; }
+.ptn-room-settings.settings-compact-page .settings-layout-body :is(label>input:not([type=hidden]),label>select,.review-native-picker,.settings-choice-row) {
+  margin: 6px 0 0;
+}
+.ptn-room-settings.settings-compact-page .settings-layout-body :is(label>input:not([type=hidden]),label>select) { padding: 0 10px; text-align: start; }
+.ptn-room-settings.settings-compact-page .review-native-picker { padding-inline: 10px; }
+.ptn-room-settings.settings-compact-page .review-native-picker > input {
+  font-size: var(--ptn-text) !important;
+  height: var(--ptn-line) !important;
+  padding: 0!important;
+  line-height: var(--ptn-line) !important;
+  text-align: start!important;
+}
+.ptn-room-settings.settings-compact-page .review-native-picker > input::-webkit-date-and-time-value,
+.ptn-room-settings.settings-compact-page .review-native-picker > input::-webkit-datetime-edit {
+  height: var(--ptn-line);
+  line-height: var(--ptn-line);
+  padding: 0;
+  justify-content: flex-start;
+  text-align: start;
+}
+.ptn-room-settings.settings-compact-page .settings-station-highlight button { justify-self: start; }
+@media(max-width:520px) {
+  .ptn-room-settings.settings-compact-page .settings-match-grid-single>div { grid-template-columns: minmax(0,1fr); }
+}
+
+.ptn-room-settings.settings-compact-page .settings-layout-body select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: 24px;
+  background-image: linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+  background-position: calc(100% - 13px) center, calc(100% - 9px) center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
