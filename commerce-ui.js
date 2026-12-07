@@ -582,7 +582,8 @@ function ticketSettingsPage(c,room,pending,delegate,status){
  const timeField=(name,label,type,value)=>{
   const displayValue=scheduleEditable?(c.scheduleDraft?.[name]??value):value;
   const editable=scheduleEditable&&!pending;
-  return `<label class="field">${label}<span class="review-native-picker"><input name="${name}" type="${editable?type:'text'}" value="${esc(editable?displayValue:displayValue.replace('T',' '))}" ${editable?'form="ptn-settings-schedule" required':'disabled'}></span></label>`;
+  const precision=editable&&type!=='date'?' data-minute-precision="true"':'';
+  return `<label class="field">${label}<span class="review-native-picker"><input name="${name}" type="${editable?type:'text'}" value="${esc(editable?displayValue:displayValue.replace('T',' '))}"${precision} ${editable?'form="ptn-settings-schedule" required':'disabled'}></span></label>`;
  };
  const lobbyKnown=typeof room.lobbyListed==='boolean';
  const lobbyEditable=waiting&&lobbyKnown&&window.BXH_LOBBY_LISTING_V1===true;

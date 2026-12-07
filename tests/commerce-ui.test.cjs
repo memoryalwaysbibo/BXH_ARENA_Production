@@ -840,6 +840,10 @@ test('ticket settings keep the official sections and locked actions visible thro
   const html=t.ui.ticketManagedTab('settings');
   assert.deepEqual([...html.matchAll(/data-settings-section="(.*?)"/g)].map(m=>m[1]),['basic','battle','registration']);
   assert.ok(html.includes(`name="startDate" type="${phase==='waiting'?'date':'text'}" value="2030-01-03"`));
+  for(const name of ['startTime','registrationOpenAt','registrationCloseAt']){
+   const field=html.match(new RegExp('<input name="'+name+'"[^>]*>'))[0];
+   assert.equal(field.includes('data-minute-precision="true"'),phase==='waiting');
+  }
   assert.match(html,/disabled>AI協助/);
   assert.match(html,/disabled>更新並重新發布/);
   assert.doesNotMatch(html,/data-action="(?:save-meta|open-registration-publish-preview|ai-create-open)"/);
