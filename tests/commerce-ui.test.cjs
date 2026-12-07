@@ -11,6 +11,10 @@ function setup({partner=false}={}){
  sandbox.window.BXHFormatUtils={matchSequenceLabel:n=>String(n)};
  Object.assign(sandbox,{bracketViewMode:'board',boardTheme:'gold',boardZoom:1,boardPanX:0,boardPanY:0,boardStageSelection:{key:'',size:0},BOARD_STAGE_SIZES:[128,64,32,16],BOARD_THEMES:{gold:{label:'帝王金'}},FORMAT_LABELS:{single:'單淘汰賽'},LOGO_SRC:'',SHARE_ICON_SVG:'',BOARD_ICON_EXPORT:'',BOARD_ICON_MINUS:'',BOARD_ICON_PLUS:'',BOARD_ICON_FULLSCREEN:'',matchLegendHtml:()=>''});
  vm.runInContext(extract('function renderBracketModeControls(', 'let singleBracketPathSelection')+extract('function activeTicketBoardView(', '// View-only identity')+extract('function availableBoardStage(', 'function singleRoundTitle(')+extract('function seMatchBoxHtml(', 'const BOARD_MEDAL_SVG')+extract('function renderSingleElimBracket(', '/* ==== single-elim tree'),sandbox);
+ vm.runInContext(extract('function checkWinnerSide(', 'function tournamentScoringUnlocked(')+
+  extract('const liveScoreSnapshot=', 'function liveNextEtaState(')+extract('let liveSelectedCourt=0;', 'function renderLive(')+
+  extract('function liveNextCompactPlayers(', 'function currentRefereeIdentity(')+extract('function refereeStationStatus(', 'function previousCompletedMatchForStation(')+
+  extract('function courtAtmosphereStyle(', 'function renderCourtCard('),sandbox);
  sandbox.hasAdminAccess=()=>partner||admin;
  vm.runInContext(extract('window.BXHTicketManagementNavigate=','function renderApp('),sandbox);
  return {ui:sandbox.window.BXHCommerce,calls,storage,listeners,sandbox,setUid:v=>{uid=v;epoch++;},setAdmin:v=>admin=v,setPartner:v=>partner=v,setFail:v=>fail=v};
@@ -648,7 +652,13 @@ test('PTN live dashboard and bracket tree show court progress and actual advance
  const live=t.ui.ticketManagedTab('live');
  assert.match(live,/live-dashboard-panel/);
  assert.match(live,/已完成 2 \/ 3 場/);
- assert.match(live,/甲<\/span><strong>0 : 0<\/strong><span>丁/);
+ assert.match(live,/class="live-court-player" title="甲">甲/);
+ assert.match(live,/class="live-court-player" title="丁">丁/);
+ assert.match(live,/class="live-score-current">0/);
+ assert.match(live,/目前 決賽/);
+ assert.match(live,/data-action="commerce-ticket-refresh"/);
+ assert.doesNotMatch(live,/data-action="live-refresh"/);
+ assert.match(live,/data-live-court="2"[^]*本台賽程已完成/);
  assert.doesNotMatch(live,/第 1 輪・第 1 場<\/strong>/);
  t.sandbox.activeTab='bracket';
  const tree=t.ui.ticketManagedTab('bracket');
@@ -1108,4 +1118,90 @@ test('expansion UI walks prepaid purchase, bank report, admin receipt and owner 
  assert.doesNotMatch(t.ui.ticketManagedTab('people'),/使用擴充券/);
  assert.equal(calls.filter(p=>p.action==='ticket-room-expand').length,1);
  assert.equal(new Set(calls.filter(p=>p.operationId).map(p=>p.operationId)).size,4);
+});
+
+function resultFixture(role){
+ const t=setup({partner:role!=='referee'}),code='PTN-TST001',calls=[];
+ t.setUid(role);
+ const ctx=t.ui.context();
+ const match={id:'final',round:0,seq:0,station:1,updatedAt:12,canScore:true,scoreA:3,scoreB:1,
+  a:{name:'甲'},b:{name:'乙'},status:'in_progress',standardControls:true};
+ const room={ok:true,code,roomId:'room-1',phase:'live',stations:1,bracket:[match],
+  canAssignDelegate:role==='owner',refereeSeatControl:{version:1,courts:{1:{main:{uid:'referee'},revision:7}}},
+  courtControl:{version:1,courts:[{station:1,currentMatchId:match.id}],detached:[]}};
+ t.sandbox.activeTab='referee';
+ t.sandbox.pendingModal=null;t.sandbox.openModal=mm=>{t.sandbox.pendingModal=mm;};
+ let release;
+ const ack=new Promise(resolve=>{release=resolve;});
+ t.sandbox.window.engagementService.ticketRoomOperation=async p=>{
+  calls.push({...p});
+  if(p.action==='ticket-room-score'){
+   if(p.command==='confirm'){match.completed=true;match.canScore=false;}
+   else {await ack;match.scoreA++;match.updatedAt++;}
+   return {ok:true,matchId:match.id,scoreA:match.scoreA,scoreB:match.scoreB,completed:!!match.completed};
+  }
+  return structuredClone(room);
+ };
+ async function start(){
+  if(role==='referee')await t.ui.openTicketRefereeSession(code,1);
+  else Object.assign(ctx,{view:'ticket-manage',ownedPtn:{code},ticketRoomOpen:true,roomManageOpen:true,ticketRoom:structuredClone(room)});
+  return t.ui.handle('commerce-ticket-score',{dataset:{id:match.id,command:'score',side:'A',finish:'spin'}});
+ }
+ return {t,ctx,match,room,calls,start,release};
+}
+
+for(const role of ['owner','delegate','referee']){
+ test('PTN '+role+' waits for acknowledged four points, then confirms exactly the displayed revision',async()=>{
+  const f=resultFixture(role),scoring=f.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.t.sandbox.pendingModal,null);
+  f.release();await scoring;
+  const mm=f.t.sandbox.pendingModal;
+  assert.equal(mm.type,'ptn-confirm-result');assert.equal(mm.winName,'甲');assert.equal(mm.winScore,4);
+  assert.equal(f.calls.filter(p=>p.command==='confirm').length,0);
+  await Promise.all([mm.onConfirm(),mm.onConfirm()]);
+  const confirms=f.calls.filter(p=>p.command==='confirm');
+  assert.equal(confirms.length,1);assert.equal(confirms[0].roomId,'room-1');assert.equal(confirms[0].matchUpdatedAt,13);
+  assert.equal(confirms[0].expectedCourtRevision,role==='referee'?7:undefined);
+ });
+}
+test('PTN delayed host score cannot open a result in another room with the same match ID',async()=>{
+ const f=resultFixture('owner'),scoring=f.start();
+ f.ctx.ownedPtn={code:'PTN-NEW001'};f.ctx.ticketRoom={...structuredClone(f.room),code:'PTN-NEW001',roomId:'room-2'};
+ f.release();await scoring;
+ assert.equal(f.t.sandbox.pendingModal,null);assert.equal(f.ctx.ticketRoom.bracket[0].scoreA,3);
+ assert.equal(f.calls.filter(p=>p.command==='confirm').length,0);
+});
+test('PTN confirmed dialog rejects a later seat handover, match change or account switch',async()=>{
+ for(const change of ['handover','revision','account','room']){
+  const f=resultFixture('referee'),scoring=f.start();f.release();await scoring;
+  const mm=f.t.sandbox.pendingModal,room=f.ctx.refereeSession.room;
+  if(change==='handover')room.refereeSeatControl.courts[1].main.uid='next';
+  if(change==='revision')room.bracket[0].updatedAt++;
+  if(change==='account')f.t.setUid('next');
+  if(change==='room')f.ctx.refereeSession={...f.ctx.refereeSession,room};
+  assert.equal(mm.isCurrent(),false);await mm.onConfirm();
+  assert.equal(f.calls.filter(p=>p.command==='confirm').length,0);
+ }
+});
+test('PTN failed scoring or failed readback never opens a winner dialog',async()=>{
+ for(const failAt of ['write','read']){
+  const f=resultFixture('owner'),service=f.t.sandbox.window.engagementService,call=service.ticketRoomOperation;
+  service.ticketRoomOperation=async p=>{
+   if(p.action===(failAt==='write'?'ticket-room-score':'ticket-room-state'))throw Error('network-timeout');
+   return call(p);
+  };
+  const scoring=f.start();f.release();await scoring;assert.equal(f.t.sandbox.pendingModal,null);
+ }
+});
+test('PTN retry from a different managed room does not send the previous room result',async()=>{
+ const f=resultFixture('owner'),scoring=f.start();f.release();await scoring;
+ const mm=f.t.sandbox.pendingModal;
+ f.t.sandbox.window.engagementService.ticketRoomOperation=async p=>{f.calls.push({...p});throw Error('network-timeout');};
+ await mm.onConfirm();
+ assert.equal(f.ctx.pending.payload.command,'confirm');
+ f.ctx.ownedPtn={code:'PTN-NEW001'};f.ctx.ticketRoom={...f.ctx.ticketRoom,code:'PTN-NEW001',roomId:'room-2'};
+ const before=f.calls.length;
+ await f.t.ui.handle('commerce-retry',{});
+ assert.equal(f.calls.length,before);assert.match(f.ctx.error,/返回原賽事/);
 });
