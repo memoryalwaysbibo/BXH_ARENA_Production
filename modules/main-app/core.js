@@ -20546,18 +20546,18 @@ function isCurrentPlayerPasswordModal(mm){
   return !!mm&&mm.type==="player-password-change"&&appPhase==="player-center"&&playerActiveTab==="profile"&&
     mm.uid===currentAuthUid()&&mm.epoch===engagementSessionEpoch&&window.cloudAuth?.getCurrentUser?.()?.uid===mm.uid;
 }
-function confirmedWinnerCard(winName,winScore){
-  return `<p>系統已依目前比分判定本場獲勝者，請確認比分無誤。</p>
-        <div class="radio-row">
-          <div class="radio-opt result-winner" aria-disabled="false">
-            <span class="result-crown">${WINNER_CROWN_SVG}</span><br>
-            ${esc(winName)}<br><span style="font-size:12px;">${winScore} 分</span><br>
-            <span class="result-tag result-tag-win">系統判定獲勝</span>
-          </div>
-        </div>`;
-}
 function renderModal(){
   if(!pendingModal) return "";
+  function confirmedWinnerCard(winName,winScore){
+    return `<p>系統已依目前比分判定本場獲勝者，請確認比分無誤。</p>
+          <div class="radio-row">
+            <div class="radio-opt result-winner" aria-disabled="false">
+              <span class="result-crown">${WINNER_CROWN_SVG}</span><br>
+              ${esc(winName)}<br><span style="font-size:12px;">${winScore} 分</span><br>
+              <span class="result-tag result-tag-win">系統判定獲勝</span>
+            </div>
+          </div>`;
+  }
   const mm = pendingModal;
   if(mm.type==="ptn-confirm-result"&&!mm.isCurrent()){pendingModal=null;return "";}
   if(mm.type==="room-create-progress")return roomCreateModal(mm);
