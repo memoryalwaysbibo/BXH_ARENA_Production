@@ -64,7 +64,7 @@
   color:var(--entry-tone);text-shadow:0 0 18px var(--entry-tone);
   transform:none!important;background:none;opacity:1;z-index:0;pointer-events:none;
 }
-:root[data-bxh-theme]:not([data-bxh-theme="gold"]) .auth-shell .player-entry-cards .role-card-icon{display:none!important}
+:root[data-bxh-theme]:not([data-bxh-theme="gold"]):not([data-bxh-theme="gundam"]) .auth-shell .player-entry-cards .role-card-icon{display:none!important}
 :root[data-bxh-theme]:not([data-bxh-theme="gold"]) .auth-shell .player-entry-cards .role-card-cn{
   grid-area:title;min-width:0;color:var(--entry-tone)!important;line-height:1.35;
 }
