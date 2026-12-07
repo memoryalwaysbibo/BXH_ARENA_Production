@@ -107,6 +107,33 @@ async function verifyCompletedRoom(page,width) {
   console.log('PASS completed PTN room with 31 entrants and one bye',width+'px');
 }
 
+async function verifyLiveBracketRowSizes(page) {
+  await page.evaluate(() => {
+    const room = BXHCommerce.context().ticketRoom;
+    room.phase = 'live';
+    room.championName = null;
+    const match = room.bracket.find(m => m.round === 1);
+    Object.assign(match, {b: null, winnerId: null, completed: false, scoreA: 0, scoreB: 0});
+    activeTab = 'bracket';
+    render();
+  });
+  for (const [stage, zoom] of [[32, 0.83], [16, 1]]) {
+    await page.locator('[data-action="set-board-stage"][data-stage="' + stage + '"]').click();
+    await page.evaluate(zoom => setBoardZoom(zoom), zoom);
+    const match = page.locator('.se-col[data-round="1"] .match-box').first();
+    const rows = await match.locator('.mb-row').evaluateAll(rows => rows.map(row => ({
+      hasPlayer: !!row.querySelector('.se-player-path-button'),
+      height: row.getBoundingClientRect().height,
+      scoreHeight: row.querySelector('.sc').getBoundingClientRect().height
+    })));
+    assert.deepEqual(rows.map(row => row.hasPlayer), [true, false]);
+    assert.ok(rows[0].height > 0 && Math.abs(rows[0].height - rows[1].height) < 1,
+      'A known player and pending opponent should have equal row heights at stage ' + stage);
+    assert.ok(Math.abs(rows[0].scoreHeight - rows[1].scoreHeight) < 1,
+      'Score cells should have equal heights at stage ' + stage);
+  }
+}
+
 async function verify(browser, role, width) {
   const page = await browser.newPage({viewport: {width, height: 900}, serviceWorkers: 'block'});
   try {
@@ -143,6 +170,7 @@ async function verify(browser, role, width) {
     if(role!=='referee'){
       await page.waitForFunction(()=>!BXHCommerce.context().loading&&!BXHCommerce.context().busy);
       await verifyCompletedRoom(page,width);
+      await verifyLiveBracketRowSizes(page);
     }
     console.log('PASS PTN score acknowledgement and confirmation', role, width + 'px');
   } finally {
