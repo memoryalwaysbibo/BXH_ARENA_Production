@@ -93,6 +93,8 @@ async function verifyCompletedRoom(page,width) {
   await page.locator('.board-locate-self').click();
   const picker=page.locator('.board-self-picker');
   await picker.getByRole('searchbox').fill('31');
+  await page.evaluate(()=>render());
+  assert.equal(await picker.getByRole('searchbox').inputValue(),'31');
   await picker.getByRole('button',{name:'31 號｜選手31'}).click();
   await page.locator('.se-self-located').waitFor();
   const own=page.locator('.se-self-player').first();

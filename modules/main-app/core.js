@@ -12023,9 +12023,10 @@ function markBoardOwnPlayer(view=activeTicketBoardView()){
 }
 function showBoardSelfPicker(){
   const shell=document.getElementById("board-shell"),key=boardSelfKey();
-  if(!shell||!key||shell.querySelector(".board-self-picker"))return;
+  if(!shell||!key||document.querySelector(".board-self-picker[open]"))return;
   const dialog=document.createElement("dialog");
   dialog.className="se-player-path-dialog board-self-picker";
+  dialog.dataset.boardKey=key;
   dialog.innerHTML='<h3 id="board-self-heading">確認我的位置</h3><p>本場公開名單沒有可確認的帳號連結。請選擇你自己的號碼與姓名；只記住本機定位，不更動報名身分。</p><input type="search" aria-label="搜尋號碼或姓名" placeholder="搜尋號碼或姓名"><div class="board-self-options"></div><button type="button" class="btn btn-ghost board-self-cancel">取消</button>';
   dialog.setAttribute("aria-labelledby","board-self-heading");
   const input=dialog.querySelector("input"),list=dialog.querySelector(".board-self-options");
@@ -12052,7 +12053,7 @@ function showBoardSelfPicker(){
   dialog.querySelector(".board-self-cancel").addEventListener("click",()=>dialog.close());
   dialog.addEventListener("keydown",event=>{if(event.key==="Escape")event.stopPropagation();});
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
-  shell.append(dialog);populate();dialog.showModal();
+  document.body.append(dialog);populate();dialog.showModal();
 }
 function boardSelfMatch(playerId,view=null){
   const matches=(view?view.matches:state.matches||[]).filter(m=>!m.isBye&&(m.a?.playerId===playerId||m.b?.playerId===playerId));
@@ -21232,6 +21233,8 @@ function render(){
   } finally {
     hunterClashEntry?.bind(document,appPhase==="player-center"&&playerActiveTab==="clash"&&!!document.querySelector("[data-hunter-clash-a1]")&&!document.hidden);
     syncBoardFullscreen();
+    const picker=document.querySelector(".board-self-picker[open]");
+    if(picker&&(!document.getElementById("board-shell")||picker.dataset.boardKey!==boardSelfKey()))picker.close();
     scheduleCourtCallPoll();
     syncPublicTournamentsRealtimeState();
     bindTitleEditor();
