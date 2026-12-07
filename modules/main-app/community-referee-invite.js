@@ -2,7 +2,7 @@
  'use strict';
  const labels={main:'主裁判',backup1:'備用裁判 1',backup2:'備用裁判 2'};
  const permissionDenied='目前帳號沒有這項邀請權限。';
- const managementHint='<p class="hint">裁判邀請的對象為一般玩家。BXH 工作人員與管理員請改用管理模式，從「賽事管理 → 其他分類 → 一般房間」開啟賽事，再進入裁判台。</p>';
+ const managementHint='<p class="hint">裁判邀請的對象為一般玩家。BXH 工作人員與管理員請改用管理模式，從「賽事管理 → 賽事類型 → 玩家房」開啟賽事，再進入裁判台。</p>';
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  let ctx,host=null,panel=null,epoch=0,entry=null,preview=null,entryBusy=false,entryError='',accepted=false,entryOp=null,entryActor='',actorGeneration=0,timer;
  const op=()=>root.crypto.randomUUID();

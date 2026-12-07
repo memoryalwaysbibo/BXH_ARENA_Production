@@ -215,9 +215,12 @@ test('a later-page timeout preserves cards and retry requests the same cursor',a
  await page.evaluate(()=>fixture.queries[1].resolve(fixture.rows));await expect(cards(page)).toHaveCount(10);
 });
 test('status tabs replace owner tabs and reset the current page',async({page})=>{
- const rows=[...manyRows(),row('Upcoming event',{code:'UPCOMING',registrationStatus:'scheduled'}),row('Closed event',{code:'CLOSED',registrationStatus:'closed'})];
- await openManagement(page,{rows});await settle(page);await expect(page.locator('[data-filter="mine"]')).toHaveCount(0);
- await page.locator('summary').filter({hasText:'其他分類'}).click();await page.locator('[data-filter="upcoming"]').click();await settle(page);await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Upcoming event');
+ const rows=[row('Scheduled event',{code:'AAA',registrationStatus:'scheduled'}),...manyRows(),
+   row('Draft event',{code:'DRAFT',registrationStatus:'draft'}),row('Closed event',{code:'CLOSED',registrationStatus:'closed'})];
+ await openManagement(page,{rows});await settle(page);
+ await expect(cards(page).filter({hasText:'Scheduled event'})).toHaveCount(1);
+ await expect(page.locator('[data-filter="upcoming"]')).toHaveCount(0);
+ await page.locator('[data-filter="draft"]').click();await settle(page);await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Draft event');
  await page.locator('[data-filter="registration_closed"]').click();await settle(page);await expect(cards(page)).toContainText('Closed event');
  expect(await page.evaluate(()=>fixture.queries.at(-1).cursor)).toBeNull();
 });
@@ -233,10 +236,10 @@ test('Enter submits search without automatic downloads while typing',async({page
  await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Paged room 11');
 });
 test('changing status while another response is pending cannot mix categories',async({page})=>{
- const rows=[...manyRows(),row('Upcoming event',{code:'UPCOMING',registrationStatus:'scheduled'})];await openManagement(page,{rows});await settle(page);
+ const rows=[...manyRows(),row('Draft event',{code:'DRAFT',registrationStatus:'draft'})];await openManagement(page,{rows});await settle(page);
  await page.evaluate(()=>fixture.holdQuery=true);await page.locator('[data-action="admin-tournament-load-more"]').click();await expect.poll(()=>page.evaluate(()=>fixture.queries.length)).toBe(2);
- await page.evaluate(()=>fixture.holdQuery=false);await page.locator('summary').filter({hasText:'其他分類'}).click();await page.locator('[data-filter="upcoming"]').click();await settle(page);
- await page.evaluate(()=>fixture.queries[1].resolve(fixture.rows));await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Upcoming event');
+ await page.evaluate(()=>fixture.holdQuery=false);await page.locator('[data-filter="draft"]').click();await settle(page);
+ await page.evaluate(()=>fixture.queries[1].resolve(fixture.rows));await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Draft event');
 });
 test('refresh failure keeps the last five cards and offers an in-place retry',async({page})=>{
  await openManagement(page);await settle(page);await page.evaluate(()=>fixture.holdQuery=true);await refresh(page).click();
@@ -271,20 +274,27 @@ test('compact cards prioritize live rooms, retain resume shortcut and poster and
  await savedCard.locator('summary').click();
  const tabs=page.locator('[role="tablist"][aria-label="賽事狀態分類"] [role="tab"]');
  for(const tab of await tabs.all())await expect(tab).toBeVisible();
- expect(await tabs.allTextContents()).toEqual(['全部12','報名中11','開賽中1','已結束0','已關閉0']);
+ expect(await tabs.allTextContents()).toEqual(['全部12','報名中11','開賽中1','已結束0','已關閉0','草稿0']);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  await page.screenshot({path:testInfo.outputPath('management-compact.png'),fullPage:true});expect(errors).toEqual([]);
 });
 
-test('mechanical room switch retains aligned status tabs and requests filtered summaries',async({page})=>{
- const rows=[...manyRows(),row('一般房測試',{code:'BXH-GEN001',ladderMode:'general'})];
+test('room type and draft filters share one control panel',async({page})=>{
+ const rows=[...manyRows(),row('一般房測試',{code:'BXH-GEN001',ladderMode:'general'}),
+   row('玩家房草稿',{code:'BXH-PLR001',eventAuthority:'community',registrationStatus:'draft'})];
  await openManagement(page,{rows});await settle(page);
- const toggle=page.locator('[data-action="admin-tournament-room-type"]');
- await expect(toggle).toHaveAttribute('aria-pressed','false');
- await toggle.click();await settle(page);await expect(toggle).toHaveAttribute('aria-pressed','true');
+ const type=key=>page.locator('[data-room-type="'+key+'"]');
+ await expect(type('ranked')).toHaveAttribute('aria-pressed','true');
+ await type('general').click();await settle(page);
  await expect(cards(page)).toHaveCount(1);await expect(cards(page).first()).toContainText('一般房測試');
  expect(await page.evaluate(()=>fixture.queries.at(-1).roomType)).toBe('general');
- const tabs=page.locator('.management-v6-tabs [role="tab"]');const rects=await tabs.evaluateAll(nodes=>nodes.map(n=>({y:n.offsetTop,w:n.offsetWidth,h:n.offsetHeight})));
- expect(rects.length).toBe(5);expect(rects.every(r=>r.y===rects[0].y&&r.h===rects[0].h&&Math.abs(r.w-rects[0].w)<=1)).toBe(true);
- await toggle.click();await settle(page);await expect(cards(page)).toHaveCount(5);await expect(toggle).toHaveAttribute('aria-pressed','false');
+ await type('community').click();await settle(page);await page.locator('[data-filter="draft"]').click();await settle(page);
+ await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('玩家房草稿');
+ expect(await page.evaluate(()=>fixture.queries.at(-1).kind)).toBe('community');
+ const tabs=page.locator('.management-v6-tabs [role="tab"]');await expect(tabs).toHaveCount(6);
+ const rects=await tabs.evaluateAll(nodes=>nodes.map(n=>({x:n.offsetLeft,y:n.offsetTop,w:n.offsetWidth,h:n.offsetHeight})));
+ expect(rects.every(r=>r.h===rects[0].h&&Math.abs(r.w-rects[0].w)<=1)).toBe(true);
+ expect(new Set(rects.map(r=>r.y)).size).toBe(page.viewportSize().width<=420?2:1);
+ await type('ranked').click();await settle(page);await page.locator('[data-filter="all"]').click();await settle(page);
+ await expect(cards(page)).toHaveCount(5);await expect(type('ranked')).toHaveAttribute('aria-pressed','true');
 });

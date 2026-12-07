@@ -105,12 +105,12 @@ test('connection timeout ends loading without requesting summaries',async()=>{
 });
 test('primary controls use status tabs and search rather than owner tabs; draft and community remain available',async()=>{
  const t=setup();await t.load();const controls=t.s.adminTournamentListControlsHtml();
- for(const label of ['報名中','即將開放','開賽中','已結束','已關閉','草稿','一般房間','搜尋賽事名稱、房號或地點'])assert.match(controls,new RegExp(label));
- assert.doesNotMatch(controls,/我的賽事|其他賽事|全部賽事/);assert.match(controls,/<span>報名中<\/span><b>10<\/b>/);
+ for(const label of ['報名中','開賽中','已結束','已關閉','草稿','一般房','玩家房','搜尋賽事名稱、房號或地點'])assert.match(controls,new RegExp(label));
+ assert.doesNotMatch(controls,/我的賽事|其他賽事|全部賽事|其他分類|data-filter="upcoming"/);assert.match(controls,/<span>報名中<\/span><b>10<\/b>/);
 });
 test('active staff can request the community-room scope from client controls',async()=>{
  const t=setup();Object.assign(t.s.userProfile,{role:'staff',active:true});await t.load();
- assert.match(t.s.adminTournamentListControlsHtml(),/data-action="admin-tournament-kind"/);
+ assert.match(t.s.adminTournamentListControlsHtml(),/data-room-type="community"/);
  await t.s.changeAdminTournamentListQuery({kind:'community'});
  assert.equal(t.calls.at(-1).kind,'community');
 });
