@@ -87,11 +87,11 @@ function callEngagementFunction(name,request){
  const result=rows=>{
   const search=String(request.search||'').toLowerCase();
   const group=row=>row.archiveStatus==='completed'||row.tournamentPhase==='done'?'done':['live','settling'].includes(row.tournamentPhase)?'live':row.registrationStatus==='cancelled'?'cancelled':row.registrationStatus==='closed'?'registration_closed':row.registrationStatus==='draft'?'draft':'open';
-  const all=copy(rows).filter(row=>(request.kind==='community'?row.eventAuthority==='community':row.eventAuthority!=='community')&&(request.kind==='community'||(row.ladderMode||'general')===request.roomType)&&(!search||[row.name,row.code,row.location||''].some(value=>value.toLowerCase().includes(search))));
+  const all=copy(rows).filter(row=>(request.kind==='community'?row.eventAuthority==='community':row.eventAuthority!=='community')&&(request.kind==='community'||(row.eventAuthority==='ticket'||row.code.startsWith('PTN-')?'partner':row.ladderMode||'general')===request.roomType)&&(!search||[row.name,row.code,row.location||''].some(value=>value.toLowerCase().includes(search))));
   const counts={all:all.filter(r=>group(r)!=="draft").length,open:0,upcoming:0,registration_closed:0,live:0,done:0,draft:0};all.forEach(row=>counts[group(row)]++);
   const filtered=all.filter(row=>request.status==='all'?group(row)!=='draft':group(row)===request.status).sort((a,b)=>Number(b.code===request.pinCode)-Number(a.code===request.pinCode)||Number(group(b)==='live')-Number(group(a)==='live')||a.code.localeCompare(b.code));
   const offset=Number(request.cursor||0),items=filtered.slice(offset,offset+5),hasMore=offset+5<filtered.length;
-  return {ok:true,viewVersion:7,roomType:request.roomType??null,items,counts,pageSize:5,hasMore,nextCursor:hasMore?String(offset+5):null};
+  return {ok:true,viewVersion:8,sort:request.sort,roomType:request.roomType??null,items,counts,pageSize:5,hasMore,nextCursor:hasMore?String(offset+5):null};
  };
  if(!fixture.holdQuery)return Promise.resolve(result(fixture.rows));
  return new Promise((resolve,reject)=>{call.resolve=rows=>resolve(result(rows));call.reject=reject;});
@@ -299,4 +299,15 @@ test('room types filter the list and drafts open inside creation',async({page})=
  expect(new Set(rects.map(r=>r.y)).size).toBe(1);
  await type('ranked').click();await settle(page);await page.locator('[data-filter="all"]').click();await settle(page);
  await expect(cards(page)).toHaveCount(5);await expect(type('ranked')).toHaveAttribute('aria-pressed','true');
+});
+
+test('takeover room picker sends partner sort and role-specific card action',async({page})=>{
+ await openManagement(page,{rows:[row('合作交流賽',{code:'PTN-PTN001',eventAuthority:'ticket'})]});
+ await settle(page);await page.locator('[data-room-type="partner"]').click();await settle(page);
+ await page.getByRole('combobox',{name:'賽事排序'}).selectOption('stroke');await settle(page);
+ expect(await page.evaluate(()=>fixture.queries.at(-1).sort)).toBe('stroke');
+ await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('合作交流賽');
+ await expect(cards(page).locator('[data-action="commerce-open-ticket-room"],[data-action="commerce-referee-room"]')).toHaveCount(1);
+ await page.locator('[data-room-type="ranked"]').click();await settle(page);
+ await expect(cards(page)).toHaveCount(0);
 });

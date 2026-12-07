@@ -20,7 +20,8 @@ test('activity organizer can invite and revoke without deleting records',()=>{
   assert.match(html,/活動、房間與歷史資料全部保留/);
 });
 test('saved tournament deletion is hidden and blocked outside BXH administrators',()=>{
-  assert.match(html,/isAdminTierOrAbove\(\)\?`<button class="btn btn-danger btn-sm" data-action="cloud-admin-delete-tournament"/);
+  const deleteGuard=/isAdminTierOrAbove\(\)&&t\.eventAuthority!=="ticket"&&!t\.code\.startsWith\("PTN-"\)\?`<button class="btn btn-danger btn-sm" data-action="cloud-admin-delete-tournament"/g;
+  assert.equal([...html.matchAll(deleteGuard)].length,2,'both the management list and the room picker protect deletion');
   assert.match(html,/活動主辦及工作人員（活動）不可刪除已保存的活動與房間/);
 });
 test('mailbox invitation requires explicit acceptance',()=>{

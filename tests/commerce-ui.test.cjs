@@ -19,6 +19,7 @@ function setup({partner=false}={}){
  vm.runInContext(extract('function registrationMobileCard(', 'function renderAdminRegistrationsTab(')+
   extract('let singleBracketPathSelection=', 'function singleBracketPlayerHistory(')+core.match(/function refereeBracketRoundtripNav\([\s\S]*?\n}/)[0],sandbox);
  sandbox.appPhase='app';
+ sandbox.activeMode=partner?'partner_organizer':'admin';
  sandbox.hasAdminAccess=()=>partner||admin;
  vm.runInContext(extract('window.BXHTicketManagementNavigate=','function renderApp('),sandbox);
  return {ui:sandbox.window.BXHCommerce,calls,storage,listeners,sandbox,setUid:v=>{uid=v;epoch++;},setAdmin:v=>admin=v,setPartner:v=>partner=v,setFail:v=>fail=v};

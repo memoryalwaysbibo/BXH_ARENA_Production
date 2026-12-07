@@ -17,7 +17,7 @@ function setup(query=async()=>page()){
  firebaseUser:{uid:'owner'},userProfile:{role:'admin',active:true},currentRole:'admin',activeMode:'admin',appPhase:'app',activeTab:'management',document:{hidden:false,addEventListener(){}},state:{cloudCode:null},pendingModal:null,
  currentAuthUid:()=>s.firebaseUser?.uid||'',hasAdminAccess:()=>!!s.firebaseUser&&s.currentRole==='admin',isAdminTierOrAbove:()=>['admin','super_admin'].includes(s.userProfile?.role),isPartnerOrganizerMode:()=>s.activeMode==='partner_organizer',isEventStaffMode:()=>s.activeMode==='event_staff',partnerOrganizerGrant:()=>s.userProfile?.partnerOrganizer||{},cloudAvailable:()=>true,canCreateOfficialTournament:()=>false,
  registrationStatusLabel:status=>({open:'報名中',full:'額滿',scheduled:'即將開放',closed:'已關閉'})[status]||status,esc:value=>String(value??''),
- window:{cloudSync:{connect:async()=>true,queryAdminTournamentSummaries:request=>{calls.push(JSON.parse(JSON.stringify(request)));return Promise.resolve(query(request)).then(result=>({viewVersion:7,roomType:request.roomType??null,...result}));},queryAdminTournaments:()=>{throw Error('full tournament downloads forbidden');},repairTournamentLifecycle:()=>{throw Error('list must not repair room state');},enrichAdminTournamentCreatorNames:()=>{throw Error('optional user-profile reads forbidden');}}},
+ window:{cloudSync:{connect:async()=>true,queryAdminTournamentSummaries:request=>{calls.push(JSON.parse(JSON.stringify(request)));return Promise.resolve(query(request)).then(result=>({viewVersion:8,sort:request.sort,roomType:request.roomType??null,...result}));},queryAdminTournaments:()=>{throw Error('full tournament downloads forbidden');},repairTournamentLifecycle:()=>{throw Error('list must not repair room state');},enrichAdminTournamentCreatorNames:()=>{throw Error('optional user-profile reads forbidden');}}},
  render(){s.reconcileAdminTournamentListContext();}};
  vm.createContext(s);vm.runInContext(entryUtils,s);s.isValidRoomCode=s.window.BXHTournamentEntryUtils.isValidRoomCode;
  vm.runInContext(source,s);const evaluate=code=>vm.runInContext(code,s);s.reconcileAdminTournamentListContext();
@@ -235,7 +235,7 @@ test('a delayed location callback cannot scroll another account or mode',async()
 }
 
 test('V6 room-type toggle requests a fresh first page and ignores obsolete responses',async()=>{
- const t=setup();await t.load();assert.equal(t.calls[0].viewVersion,7);assert.equal(t.calls[0].roomType,'ranked');
+ const t=setup();await t.load();assert.equal(t.calls[0].viewVersion,8);assert.equal(t.calls[0].roomType,'ranked');
  const pending=deferred();t.query(()=>pending.promise);const old=t.load({append:true});await tick();
  t.query(async()=>page(50,1,false));await t.s.changeAdminTournamentListQuery({roomType:'general'});
  assert.equal(t.calls.at(-1).roomType,'general');assert.equal(t.calls.at(-1).cursor,null);assert.match(t.view(),/aria-pressed="true"[^>]*data-action="admin-tournament-room-type"/);
@@ -272,4 +272,14 @@ test('cloud draft resumes in settings after private entry and archived rooms sti
  await t.entry('BXH-AAAAAA',{editDraft:true});assert.equal(t.s.activeTab,'settings');
  t.s.previewTournamentByCode=async code=>({ok:true,code,usePublic:false,rawData:{archiveStatus:'completed'}});
  await t.entry('BXH-BBBBBB',{editDraft:true});assert.equal(t.s.activeTab,'history');
+});
+
+test('changing order resets the cursor and routes partner cards by role',async()=>{
+ const t=setup(async()=>({...page(0,1,false),items:[row(1,{code:'PTN-ABC123',eventAuthority:'ticket'})]}));
+ await t.load();await t.s.changeAdminTournamentListQuery({roomType:'partner',sort:'stroke'});
+ assert.equal(t.calls.at(-1).cursor,null);assert.equal(t.calls.at(-1).sort,'stroke');
+ assert.match(t.view(),/data-action="commerce-referee-room"/);
+ assert.doesNotMatch(t.view(),/data-action="cloud-admin-delete-tournament"/);
+ t.s.userProfile.role='super_admin';await t.load();await t.s.changeAdminTournamentListQuery({roomType:'partner'});
+ assert.match(t.view(),/data-action="commerce-open-ticket-room"/);
 });
