@@ -10747,9 +10747,9 @@ function liveCurrentMatchForStation(stationNum){
   return {court,m};
 }
 
-function liveScoreCellHtml(m,side){
+function liveScoreCellHtml(m,side,roomId=state.id){
   const value=Number(side==="A"?m.scoreA:m.scoreB)||0;
-  const key=String(state.id||"room")+"|"+String(m.id||"match")+"|"+side;
+  const key=String(roomId||"room")+"|"+String(m.id||"match")+"|"+side;
   const previous=liveScoreSnapshot.get(key);
   liveScoreSnapshot.set(key,value);
   if(liveScoreSnapshot.size>512) liveScoreSnapshot.clear();
@@ -10759,10 +10759,10 @@ function liveScoreCellHtml(m,side){
   return '<span class="live-score-slot is-roll" aria-label="'+esc(String(value))+'"><span class="live-score-old">'+esc(String(previous))+'</span><span class="live-score-new">'+esc(String(value))+'</span></span>';
 }
 
-function liveTournamentStageInfo(realMatches,fmt){
+function liveTournamentStageInfo(realMatches,fmt,bracketSize=state.bracketSize){
   const unfinished=(realMatches||[]).filter(m=>m&&!m.completed&&m.bracket!=="BZ");
   if(fmt==="single"){
-    const size=Math.max(2,Number(state.bracketSize)||2);
+    const size=Math.max(2,Number(bracketSize)||2);
     const nodes=[];
     for(let n=size;n>2;n=Math.max(2,Math.floor(n/2))) nodes.push(n+"強");
     nodes.push("決賽");
@@ -10841,37 +10841,68 @@ let liveSelectedCourt=0;
 let liveSelectedRoom="";
 let liveCourtSwitchScrollLeft=0;
 let liveCourtSwitchCenterRequested=false;
-function liveCourtSelection(stationCount){
-  const room=String(state.cloudCode||state.id||"");
+function liveCourtSelection(stationCount,room=String(state.cloudCode||state.id||""),current=liveCurrentMatchForStation){
   if(room!==liveSelectedRoom){liveSelectedRoom=room;liveSelectedCourt=0;liveCourtSwitchScrollLeft=0;}
   if((liveSelectedCourt<1&&liveSelectedCourt!==-1)||liveSelectedCourt>stationCount){
     liveSelectedCourt=Array.from({length:stationCount},(_,i)=>i+1)
-      .find(i=>liveCurrentMatchForStation(i).m&&!liveCurrentMatchForStation(i).m.completed)||1;
+      .find(i=>{const m=current(i).m;return m&&!m.completed;})||1;
     liveCourtSwitchCenterRequested=true;
   }
   return liveSelectedCourt;
 }
-function liveCourtCardHtml(stationNum,selectedCourt){
-  const current=liveCurrentMatchForStation(stationNum);
+function liveCourtCardHtml(stationNum,selectedCourt,view){
+  const current=view.current(stationNum);
   const court=current.court,m=current.m;
-  const assigned=state.meta?.refereeSeatsV1?.version===1?"主裁判與備用裁判":refereeDisplayForStation(stationNum);
-  const future=state.matches.some(mm=>!mm.isBye&&Number(mm.station)===Number(stationNum)&&!mm.completed);
+  const assigned=view.referee(stationNum);
+  const future=current.future;
   const status=m?refereeStationStatus(m):(future?{label:"等待中",cls:"waiting"}:{label:"已完成",cls:"done"});
-  const stage=m?(esc(refereeStageLabel(m))+" · 第 "+(Number(m.indexInRound||0)+1)+" 場"):(future?"等待安排場次":"本台賽程完成");
+  const stage=m?(esc(view.stageLabel(m))+" · 第 "+(Number(m.indexInRound||0)+1)+" 場"):(future?"等待安排場次":"本台賽程完成");
   const safeCourt=court||{currentMatchId:m&&m.id||null,nextMatchId:null};
-  const nextPreview=liveNextMatchCompactHtml(safeCourt,stationNum);
+  const nextPreview=view.next(safeCourt,stationNum);
   let body="";
   if(m&&m.a&&m.b){
     const score=m.scoringMode==="quick"
       ? '<span class="live-score-current">VS</span>'
-      : liveScoreCellHtml(m,"A")+'<span class="live-score-separator">:</span>'+liveScoreCellHtml(m,"B");
-    body='<div class="live-court-match"><div class="live-court-player" title="'+esc(playerName(m.a.playerId))+'">'+esc(playerName(m.a.playerId))+'</div><div class="live-court-score">'+score+'</div><div class="live-court-player" title="'+esc(playerName(m.b.playerId))+'">'+esc(playerName(m.b.playerId))+'</div></div><div class="live-court-stage">'+stage+'</div>'+nextPreview;
+      : liveScoreCellHtml(m,"A",view.roomId)+'<span class="live-score-separator">:</span>'+liveScoreCellHtml(m,"B",view.roomId);
+    body='<div class="live-court-match"><div class="live-court-player" title="'+esc(view.name(m.a))+'">'+esc(view.name(m.a))+'</div><div class="live-court-score">'+score+'</div><div class="live-court-player" title="'+esc(view.name(m.b))+'">'+esc(view.name(m.b))+'</div></div><div class="live-court-stage">'+stage+'</div>'+nextPreview;
   }else if(m){
     body='<div class="live-court-empty"><b>等待晉級結果</b><span>此場對戰選手尚未確定</span></div>'+nextPreview;
   }else{
     body='<div class="live-court-empty"><b>'+(future?"等待晉級結果":"本台賽程已完成")+'</b><span>'+(future?"前序賽果確認後將自動安排":"目前沒有待執行場次")+'</span></div>'+(future?nextPreview:"");
   }
-  return '<section class="live-court-card" data-live-court="'+stationNum+'" data-selected="'+(selectedCourt===-1||stationNum===selectedCourt)+'" style="'+courtAtmosphereStyle(stationNum)+'"><div class="live-court-head"><div class="live-court-titleline"><span class="court-badge">'+stationNum+'號台</span><span class="live-court-ref" title="'+esc(assigned)+'">裁判：'+esc(assigned)+'</span></div><span class="ref-station-status '+status.cls+'">'+status.label+'</span></div>'+body+'</section>';
+  return '<section class="live-court-card" data-live-court="'+stationNum+'" data-selected="'+(selectedCourt===-1||stationNum===selectedCourt)+'" style="'+courtAtmosphereStyle(stationNum,view.roomId)+'"><div class="live-court-head"><div class="live-court-titleline"><span class="court-badge">'+stationNum+'號台</span><span class="live-court-ref" title="'+esc(assigned)+'">裁判：'+esc(assigned)+'</span></div><span class="ref-station-status '+status.cls+'">'+status.label+'</span></div>'+body+'</section>';
+}
+function renderLiveDashboard(view,stationCount,officialCount,liveStage,pct,liveRefreshBusy){
+  const selectedCourt=liveCourtSelection(stationCount,view.key,view.current);
+  const liveCourtsHtml=Array.from({length:stationCount},(_,i)=>liveCourtCardHtml(i+1,selectedCourt,view)).join("");
+  const liveCourtSwitchHtml=stationCount>1?`<div class="live-court-switch" role="group" aria-label="切換現場戰鬥台"><div class="live-court-switch-track"><button type="button" class="live-court-switch-btn live-court-switch-all ${selectedCourt===-1?"is-selected":""}" data-action="live-select-court" data-court="0" aria-pressed="${selectedCourt===-1}"><strong>全部</strong><span>${stationCount}台</span></button>${Array.from({length:stationCount},(_,i)=>{
+    const n=i+1,current=view.current(n),m=current.m;
+    const hasFuture=current.future;
+    const status=m?refereeStationStatus(m).label:(hasFuture?"等待中":"已完成");
+    return `<button type="button" class="live-court-switch-btn ${n===selectedCourt?"is-selected":""}" data-action="live-select-court" data-court="${n}" aria-pressed="${n===selectedCourt}" style="${courtAtmosphereStyle(n,view.roomId)}"><strong>${n}號台</strong><span>${esc(status)}</span></button>`;
+  }).join("")}</div></div>`:"";
+  return `
+  <div class="panel live-dashboard-panel">
+    <div class="live-summary-strip">
+      <div class="live-summary-line">
+        <div class="live-summary-name" title="${esc(view.eventName)}">${esc(view.eventName)}</div>
+        <span class="live-summary-chip">${officialCount} 人</span>
+        <span class="live-summary-chip">目前 ${esc(liveStage.label)}</span>
+        ${view.refreshAction?`<button class="btn btn-ghost live-summary-refresh ${liveRefreshBusy?"is-busy":""}" data-action="${view.refreshAction}" ${liveRefreshBusy?"disabled":""} title="刷新即時戰況" aria-label="刷新即時戰況">↻</button>`:""}
+        ${view.progressCaption?`<span class="live-summary-chip">${esc(view.progressCaption)}</span>`:""}
+      </div>
+      <div class="live-energy-row">
+        <div class="live-energy-track" style="--live-progress:${pct}%"><div class="live-energy-fill"></div><i class="live-energy-tip"></i></div>
+        <strong class="live-energy-percent">${pct}%</strong>
+      </div>
+      ${liveStageNodesHtml(liveStage)}
+    </div>
+    <div class="live-dashboard-courts">
+      ${liveCourtSwitchHtml}
+      <div class="live-court-grid ${stationCount===1?"live-court-grid-1":""}" data-mobile-switcher="${stationCount>1}">${liveCourtsHtml}</div>
+    </div>
+    ${view.footer}
+  </div>`;
 }
 function renderLive(){
   const fmt = state.meta.formatType || "single";
@@ -10883,15 +10914,6 @@ function renderLive(){
   const officialPlayers=eligiblePlayers();
   const officialCount=officialPlayers.length;
 
-  const stationCount=Math.max(1,Number(state.meta.stations)||1);
-  const selectedCourt=liveCourtSelection(stationCount);
-  const liveCourtsHtml=Array.from({length:stationCount},(_,i)=>liveCourtCardHtml(i+1,selectedCourt)).join("");
-  const liveCourtSwitchHtml=stationCount>1?`<div class="live-court-switch" role="group" aria-label="切換現場戰鬥台"><div class="live-court-switch-track"><button type="button" class="live-court-switch-btn live-court-switch-all ${selectedCourt===-1?"is-selected":""}" data-action="live-select-court" data-court="0" aria-pressed="${selectedCourt===-1}"><strong>全部</strong><span>${stationCount}台</span></button>${Array.from({length:stationCount},(_,i)=>{
-    const n=i+1,current=liveCurrentMatchForStation(n),m=current.m;
-    const hasFuture=state.matches.some(mm=>!mm.isBye&&Number(mm.station)===n&&!mm.completed);
-    const status=m?refereeStationStatus(m).label:(hasFuture?"等待中":"已完成");
-    return `<button type="button" class="live-court-switch-btn ${n===selectedCourt?"is-selected":""}" data-action="live-select-court" data-court="${n}" aria-pressed="${n===selectedCourt}" style="${courtAtmosphereStyle(n)}"><strong>${n}號台</strong><span>${esc(status)}</span></button>`;
-  }).join("")}</div></div>`:"";
   const rankingOpen=typeof window==="undefined"||Number(window.innerWidth||0)>640;
 
   let rankRows = "";
@@ -10931,28 +10953,13 @@ function renderLive(){
   const spectatorNotice=spectatorSettling
     ? '<div class="banner warn"><span>所有對戰已完成，主辦正在處理最終結算；目前排名為暫定資訊，正式名次確認後會出現在「查看最終結果」。</span></div>'
     : "";
-  const liveStage=liveTournamentStageInfo(realMatches,fmt);
-  const liveDashboardHtml=`
-  <div class="panel live-dashboard-panel">
-    <div class="live-summary-strip">
-      <div class="live-summary-line">
-        <div class="live-summary-name" title="${esc(state.meta.name||"未命名賽事")}">${esc(state.meta.name||"未命名賽事")}</div>
-        <span class="live-summary-chip">${officialCount} 人</span>
-        <span class="live-summary-chip">目前 ${esc(liveStage.label)}</span>
-        ${state.cloudCode?`<button class="btn btn-ghost live-summary-refresh ${liveRefreshBusy?"is-busy":""}" data-action="live-refresh" ${liveRefreshBusy?"disabled":""} title="刷新即時戰況" aria-label="刷新即時戰況">↻</button>`:""}
-      </div>
-      <div class="live-energy-row">
-        <div class="live-energy-track" style="--live-progress:${pct}%"><div class="live-energy-fill"></div><i class="live-energy-tip"></i></div>
-        <strong class="live-energy-percent">${pct}%</strong>
-      </div>
-      ${liveStageNodesHtml(liveStage)}
-    </div>
-    <div class="live-dashboard-courts">
-      ${liveCourtSwitchHtml}
-      <div class="live-court-grid ${stationCount===1?"live-court-grid-1":""}" data-mobile-switcher="${stationCount>1}">${liveCourtsHtml}</div>
-    </div>
-    ${publicWatchReturnContext?"":renderArchiveControls()}
-  </div>`;
+  const liveDashboardHtml=renderLiveDashboard({
+    eventName:state.meta.name||"未命名賽事",roomId:state.id||"BXH",key:String(state.cloudCode||state.id||""),
+    current:n=>({...liveCurrentMatchForStation(n),future:realMatches.some(m=>Number(m.station)===n&&!m.completed)}),
+    referee:n=>state.meta?.refereeSeatsV1?.version===1?"主裁判與備用裁判":refereeDisplayForStation(n),
+    stageLabel:refereeStageLabel,next:liveNextMatchCompactHtml,name:side=>playerName(side.playerId),
+    refreshAction:state.cloudCode?"live-refresh":"",footer:publicWatchReturnContext?"":renderArchiveControls()
+  },Math.max(1,Number(state.meta.stations)||1),officialCount,liveTournamentStageInfo(realMatches,fmt),pct,liveRefreshBusy);
   const liveRankingHtml=`
   <details class="panel live-ranking-panel" ${(rankingOpen||spectatorSettling)?"open":""}>
     <summary>${spectatorSettling?"暫定選手排名":"即時選手排名"}</summary>
@@ -12301,6 +12308,37 @@ function ticketBracketView(room){
     row:(id,name)=>'<span class="player-line"><span class="seed-num seed-empty"></span><span class="nm">'+esc(name)+'</span></span>',
     bronze:matches.find(m=>m.bracket==='BZ'),champion:room.championName,name:room.name||'合作賽事'};
 }
+window.BXHSharedTicketLive={render(room,playerCount,busy){
+  const bracket=ticketBracketView(room);
+  if(!bracket)return '<div class="empty-state">尚未取得對戰資料。</div>';
+  const matches=bracket.matches.filter(m=>!m.isBye);
+  const done=matches.filter(m=>m.completed).length;
+  const stationCount=Math.max(1,Math.min(12,Number(room.stations)||Math.max(1,...matches.map(m=>Number(m.station)||0))));
+  const controls=room.courtControl?.courts;
+  const courts=Array.from({length:stationCount},(_,i)=>{
+    const station=i+1;
+    const court=controls?.find(c=>c.station===station);
+    const queue=matches.filter(m=>Number(m.station)===station&&!m.completed);
+    const m=court?.closed?null:court?queue.find(m=>m.id===court.currentMatchId):queue.find(m=>m.a&&m.b);
+    const next=court?court.nextMatch:room.refereeSeatControl?.courts?.[station]?.nextMatch??queue.find(n=>n!==m&&n.a&&n.b);
+    return {court,m,next,future:!court?.closed&&queue.some(n=>n!==m)};
+  });
+  const view={
+    eventName:room.name||"合作賽事",roomId:room.roomId||room.code,key:room.code+"|"+(room.roomId||""),
+    current:n=>courts[n-1],name:side=>side.name,
+    referee:n=>room.refereeSeatControl?.courts?.[n]?.main?.name||room.refereeSeatView?.courts?.[n]?.main?.name||"待指派",
+    stageLabel:m=>m.bracket==="BZ"?"季軍賽":bracket.title(m.round),
+    next:(_,n)=>{
+      const {next,future,m}=courts[n-1];
+      return next?.a&&next?.b?liveNextCompactPlayers(next.a.name,next.b.name,"第 "+(Number(next.seq)+1)+" 場",
+        {text:m?.status==="paused"?"前場暫停":m?"等待前場":"即將上場"}):liveNextCompactStatus(!!next,future);
+    },
+    refreshAction:"commerce-ticket-refresh",progressCaption:"已完成 "+done+" / "+matches.length+" 場",
+    footer:room.championName?`<p>冠軍：${esc(room.championName)}</p>`:""
+  };
+  return renderLiveDashboard(view,stationCount,playerCount,liveTournamentStageInfo(matches,"single",2**bracket.total),
+    matches.length?Math.round(done/matches.length*100):0,busy);
+}};
 window.BXHSharedTicketBracket={render(room){
   const view=ticketBracketView(room);
   return view?renderBracketModeControls('<button class="btn btn-ghost btn-sm bracket-refresh-btn" data-action="commerce-ticket-refresh">↻ 刷新</button>')+(bracketViewMode==="board"?renderBoardMode(view):renderTournamentMatchList(view)):'';
@@ -13000,14 +13038,22 @@ function liveNextMatchCompactHtml(court,stationNum){
     const nm=getMatch(court.nextMatchId);
     if(nm&&nm.a&&nm.b){
       const eta=liveNextEtaState(court,stationNum);
-      const etaAttr=eta.deadline?' data-live-eta-deadline="'+String(eta.deadline)+'"':"";
-      const title=esc(matchLabel(nm)+"・"+displayMatchLabel(nm));
-      return '<div class="live-court-next live-court-next-compact" title="'+title+'"><div class="live-next-line"><span class="live-next-label">下一場</span><span class="live-next-players" title="'+esc(playerName(nm.a.playerId))+' VS '+esc(playerName(nm.b.playerId))+'">'+esc(playerName(nm.a.playerId))+' <span class="live-next-vs">VS</span> '+esc(playerName(nm.b.playerId))+'</span><span class="live-next-eta"'+etaAttr+'>'+esc(eta.text)+'</span></div></div>';
+      return liveNextCompactPlayers(playerName(nm.a.playerId),playerName(nm.b.playerId),matchLabel(nm)+"・"+displayMatchLabel(nm),eta);
     }
+    return liveNextCompactStatus(true,true);
+  }
+  const future=state.matches.some(mm=>!mm.isBye&&mm.station===stationNum&&!mm.completed&&mm.id!==(court&&court.currentMatchId));
+  return liveNextCompactStatus(false,future);
+}
+function liveNextCompactPlayers(aName,bName,title,eta){
+      const etaAttr=eta.deadline?' data-live-eta-deadline="'+String(eta.deadline)+'"':"";
+      return '<div class="live-court-next live-court-next-compact" title="'+esc(title)+'"><div class="live-next-line"><span class="live-next-label">下一場</span><span class="live-next-players" title="'+esc(aName)+' VS '+esc(bName)+'">'+esc(aName)+' <span class="live-next-vs">VS</span> '+esc(bName)+'</span><span class="live-next-eta"'+etaAttr+'>'+esc(eta.text)+'</span></div></div>';
+}
+function liveNextCompactStatus(pending,future){
+  if(pending){
     return '<div class="live-court-next live-court-next-compact"><div class="live-next-line"><span class="live-next-label">下一場</span><span class="live-next-players live-next-muted">等待晉級結果</span><span class="live-next-eta">待前場</span></div></div>';
   }
-  const stationHasFutureWork=state.matches.some(mm=>!mm.isBye&&Number(mm.station)===Number(stationNum)&&!mm.completed&&mm.id!==(court&&court.currentMatchId));
-  if(stationHasFutureWork){
+  if(future){
     return '<div class="live-court-next live-court-next-compact"><div class="live-next-line"><span class="live-next-label">下一場</span><span class="live-next-players live-next-muted">等待安排</span><span class="live-next-eta">待前場</span></div></div>';
   }
   return '<div class="live-court-next live-court-next-compact"><div class="live-next-line"><span class="live-next-label">下一場</span><span class="live-next-players live-next-muted">本台目前完成</span><span class="live-next-eta">—</span></div></div>';
@@ -20502,17 +20548,29 @@ function isCurrentPlayerPasswordModal(mm){
 }
 function renderModal(){
   if(!pendingModal) return "";
+  function confirmedWinnerCard(winName,winScore){
+    return `<p>系統已依目前比分判定本場獲勝者，請確認比分無誤。</p>
+          <div class="radio-row">
+            <div class="radio-opt result-winner" aria-disabled="false">
+              <span class="result-crown">${WINNER_CROWN_SVG}</span><br>
+              ${esc(winName)}<br><span style="font-size:12px;">${winScore} 分</span><br>
+              <span class="result-tag result-tag-win">系統判定獲勝</span>
+            </div>
+          </div>`;
+  }
   const mm = pendingModal;
+  if(mm.type==="ptn-confirm-result"&&!mm.isCurrent()){pendingModal=null;return "";}
   if(mm.type==="room-create-progress")return roomCreateModal(mm);
   if(mm.type==="player-password-change"&&!isCurrentPlayerPasswordModal(mm)){pendingModal=null;return "";}
   let body = mm.messageIsHtml ? `<div class="modal-rich-content">${mm.message||""}</div>` : `<p>${esc(mm.message).replace(/\n/g,"<br>")}</p>`;
   if(mm.showNewTournamentRegistrationVersion===true)body+=renderNewTournamentRegistrationVersion();
-  mm.confirmDisabled = false;
+  mm.confirmDisabled = mm.type==="ptn-confirm-result"&&mm.isBusy();
   if(mm.type==="ladder-adjust")body=renderLadderAdjustmentBody(mm);
   if(mm.type==='court-force-exit'){
     mm.confirmDisabled=mm.acknowledged!==true;
     body+=`<label class="ref-force-exit-ack"><input type="checkbox" id="court-force-exit-ack" ${mm.acknowledged?'checked':''}>我確認讓台${Number(mm.station)}裁判台退場，停止接收賽事自動指派／編排。</label>`;
   }
+  if(mm.type==="ptn-confirm-result")body=confirmedWinnerCard(mm.winName,mm.winScore);
   if(mm.type==="confirm-result"){
     const m = getMatch(mm.matchId);
     if(!m || !m.a || !m.b){
@@ -20538,14 +20596,7 @@ function renderModal(){
         const aWins = winSide==="A";
         const winName = aWins ? aName : bName, winScore = aWins ? m.scoreA : m.scoreB;
         const loseName = aWins ? bName : aName, loseScore = aWins ? m.scoreB : m.scoreA;
-        body = `<p>系統已依目前比分判定本場獲勝者，請確認比分無誤。</p>
-        <div class="radio-row">
-          <div class="radio-opt result-winner" aria-disabled="false">
-            <span class="result-crown">${WINNER_CROWN_SVG}</span><br>
-            ${esc(winName)}<br><span style="font-size:12px;">${winScore} 分</span><br>
-            <span class="result-tag result-tag-win">系統判定獲勝</span>
-          </div>
-        </div>`;
+        body = confirmedWinnerCard(winName,winScore);
         mm.confirmDisabled = false;
       }
     }
@@ -20608,7 +20659,7 @@ function renderModal(){
     <div class="modal-box ${mm.type==="confirm-quick"?"quick-confirm-modal":""}">
       <h3>${esc(mm.title)}</h3>
       ${body}
-      <div class="btn-row ${(mm.type==="confirm-result"||mm.type==="confirm-quick")?"result-confirm-actions":""}">
+      <div class="btn-row ${(mm.type==="ptn-confirm-result"||mm.type==="confirm-result"||mm.type==="confirm-quick")?"result-confirm-actions":""}">
         <button id="modal-cancel-btn" class="btn btn-ghost btn-block" data-action="modal-cancel" type="button" ${mm.type==="ladder-adjust"&&mm.confirmBusy?'disabled':''}>${esc(mm.cancelLabel||"取消")}</button>
         <button id="modal-confirm-btn" class="btn ${mm.danger?'btn-danger-solid':'btn-primary'} btn-block" data-action="modal-confirm" type="button" ${mm.type==="registration-publish-preview"?'style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none"':""} ${(mm.confirmDisabled||mm.confirmBusy)?'disabled':''}>${mm.confirmBusy?(["confirm-result","confirm-quick"].includes(mm.type)?"分數上傳中…請勿重複操作":"處理中……"):esc(mm.confirmLabel||"確認")}</button>
       </div>
@@ -21124,7 +21175,7 @@ function render(){
   if(firebaseUser&&userProfile?.active===true&&refereeInviteEntry){app.innerHTML=refereeInviteEntry;return;}
   if(firebaseUser&&userProfile?.active===true&&qrCheckinEntry){app.innerHTML=qrCheckinEntry;return;}
   const ptnRefereeSession=window.BXHCommerce?.ticketRefereeSessionView?.();
-  if(firebaseUser&&userProfile?.active===true&&ptnRefereeSession){app.innerHTML=ptnRefereeSession;return;}
+  if(firebaseUser&&userProfile?.active===true&&ptnRefereeSession){app.innerHTML=ptnRefereeSession+(pendingModal?.type==="ptn-confirm-result"?renderModal():"");return;}
   if(appPhase==='raffle-public'){app.innerHTML=authShellOpen()+authBrandHeader()+'<button class="btn btn-ghost" data-action="raffle-home">返回首頁</button>'+renderRafflePage()+authShellClose();return;}
   if(appPhase==="partner-organizer"){ if(!roleAllowsMode(userProfile?.role,"partner_organizer",userProfile)){appPhase="landing";currentRole=null;} else {currentRole="admin";appPhase="app";activeTab="management";} }
   if(appPhase==="landing"){ app.innerHTML = renderLandingScreen(); bindAuthInputs(); return; }
@@ -26253,7 +26304,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   }
   if(action==="live-select-court"){
     const n=Number(target.getAttribute("data-court"));
-    const count=Math.max(1,Number(state.meta.stations)||1);
+    const count=target.closest(".live-dashboard-courts")?.querySelectorAll(".live-court-card").length||0;
     if(!Number.isInteger(n)||n<0||n>count)return;
     liveSelectedCourt=n===0?-1:n;
     document.querySelectorAll(".live-court-switch-btn").forEach(button=>{
@@ -28092,6 +28143,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="modal-confirm"){
     const mm = pendingModal;
     if(!mm){ return; }
+    if(mm.type==="ptn-confirm-result"&&mm.isBusy())return;
     if(mm.type==="ladder-adjust"){void submitLadderAdjustment(mm);return;}
     if(mm.type==="player-password-change"){
       const stillSame=()=>isCurrentPlayerPasswordModal(mm);
