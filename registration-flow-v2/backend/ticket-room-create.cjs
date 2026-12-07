@@ -109,7 +109,12 @@ function createSaleTicketRoomHandler({db,clock,newPartnerCode}){
    }
    if(roomSnap.exists||pubSnap.exists||gateSnap.exists)throw Error('room-code-conflict');
    const parentId=purchaseId(ticket,ticketId);
-   const order=(await tx.get(db.doc('commerceOrders/'+parentId))).data();
+   const checkoutId=ticket?.checkoutId??parentId;
+   if(!/^BXH-SO-[A-Z0-9]{24}$/.test(checkoutId))throw Error('ticket-binding-invalid');
+   const checkout=(await tx.get(db.doc('commerceOrders/'+checkoutId))).data();
+   const line=ticket?.checkoutId&&checkout?.lines?.find(item=>item.id===parentId);
+   const order=line&&checkout.id===checkoutId&&checkout.ownerUid===uid?
+    {...line,paymentStatus:checkout.paymentStatus,deliveryStatus:checkout.deliveryStatus}:checkout;
    const spec=order?.productSnapshot?.delivery,capacity=Number(spec?.assetId);
    if(order?.id!==parentId||order.ownerUid!==uid||order.ticketPurchaseVersion!==3||
       order.paymentStatus!=='paid'||order.deliveryStatus!=='delivered'||
