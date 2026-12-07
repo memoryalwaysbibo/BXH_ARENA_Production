@@ -702,3 +702,5 @@ body .modal-overlay.confirmation-overlay{z-index:2100!important;}
 .management-v6-pager{margin-top:10px}.management-v6-pager .hint{font-size:12px;margin:0;flex:1;min-width:0}.management-v6-pager .btn{min-height:44px;font-size:12px;white-space:nowrap}
 @media(max-width:360px){.management-v6-tabs button{font-size:11px}.management-v6-tabs b{font-size:17px}.management-v6-card-heading strong{font-size:15px}}
 @media(min-width:800px){.management-v6-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.management-v6-list-heading .management-list-sort{width:auto;max-width:56%;min-height:40px;padding:4px 8px;font-size:14px;border-radius:6px;color:var(--gold);background:var(--panel-2);border:1px solid var(--border)}

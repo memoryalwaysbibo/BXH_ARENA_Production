@@ -161,7 +161,7 @@ async function load(kind,more=false,quiet=false){
    if(ticketManagementView(c)&&r.ok===true&&r.code===c.ownedPtn?.code)c.selectedPtnCode=r.code;
    if(c.roomEntryPending&&ticketManagementView(c)){
     c.roomEntryPending=false;
-    if(inManagement())window.BXHTicketManagementNavigate?.('registrations');
+    if(inManagement())window.BXHTicketManagementNavigate?.(c.ptnArchiveEntry&&r.phase==='done'?'bracket':'registrations');
    }
   }
   if(kind==='ticket-ptn-status')c.ptnStatus=r;
@@ -611,14 +611,15 @@ function ticketManagedTab(tab){
  const scheduleForm=room.phase==='waiting'&&['registrationOpenAt','registrationCloseAt','startAt'].every(key=>Number.isSafeInteger(room[key]))?`<details open><summary>調整報名與開賽時間</summary><form data-commerce-form="ticket-schedule"><p>時間以台灣時間填寫；報名截止與預定開賽必須在未來。</p>${['registrationOpenAt','registrationCloseAt','startAt'].map((key,i)=>input(key,['報名開放','報名截止','預定開賽'][i]+'（台灣時間）',c.scheduleDraft?.[key]||new Date(room[key]+8*3600000).toISOString().slice(0,16),'datetime-local','required')).join('')}<button class="btn btn-primary" ${pending?'disabled':''}>儲存賽事時間</button></form></details>`:'';
  return ticketHostManagementPanel(c,room,pending,scheduleForm,tab);
 }
-async function openPtnManagement(code,manual=false){
+async function openPtnManagement(code,manual=false,archive=false){
  const c=context();
  if(!canManagePtn()||!inManagement()||!isPtnCode(code)||c.busy||c.loading)return;
  enter('ticket-manage');
- c.ownedPtn={code,...(manual?{manual:true}:{})};
+ c.ownedPtn={code,...(manual?{manual:true}:{})};c.ptnArchiveEntry=archive;
  c.ticketRoom=null;c.ticketRoomOpen=true;c.roomManageOpen=true;c.roomEntryPending=true;
  c.scheduleDraft=null;c.stationDraft=null;c.delegateSearch=null;c.peopleSection='confirmed';c.error='';c.success='';
- return load('ticket-room-state');
+ const room=await load('ticket-room-state');
+ return room?.ok===true&&room.code===code;
 }
 function ticketRoomPanel(c){
  const back=`<button class="btn btn-ghost" data-action="commerce-ticket-back">${ticketManagementView(c)?'返回賽事管理':ticketCreationView(c)?'返回選券':'返回我的啟動券'}</button>`;
@@ -703,6 +704,15 @@ function ptnRoomCard(code,c){
   <div class="btn-row" style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" data-action="commerce-open-ticket-room" data-id="${esc(code)}">進入管理</button></div>
  </div>`;
 }
+function partnerCodeEntry(){
+ const c=context();
+ const manage=canManagePtn()?`<details class="panel"><summary>依房號接管合作房</summary><form data-commerce-form="ticket-open-code">${input('code','合作房房號',c.ptnCodeDraft||'','text','placeholder="PTN-XXXXXX" maxlength="10" required')}<button class="btn btn-ghost">進入管理</button></form></details>`:'';
+ return manage+ticketRefereeSupportPanel(true);
+}
+function leavePtnManagement(){
+ const c=context();
+ if(c.view==='ticket-manage')enter('management');
+}
 function ownedTicketRoomCard(){
  if(!canManagePtn()||!inManagement()||!currentAuthUid())return '';
  const c=context();
@@ -731,7 +741,7 @@ function activatePtnRoomTab(tab){
 function ticketCreationPage(){
  const c=context();
  if(ticketManagementView(c)){
-  if(ticketSaleMode()&&!c.roomEntryPending&&inManagement())return null;
+  if((ticketSaleMode()||isSuperAdmin())&&!c.roomEntryPending&&inManagement())return null;
   return ticketManagedTab('registrations');
  }
  if(!ticketPilot()||!ticketCreationView(c))return null;
@@ -820,8 +830,15 @@ async function handle(action,target){
   if(!canManagePtn()||!inManagement()||!isPtnCode(c.ownedPtn?.code))return;
   return openPtnManagement(c.ownedPtn.code);
  }
+ if(['commerce-referee-room','commerce-open-ticket-room'].includes(action)&&isPtnCode(id)&&typeof adminTournamentListOpen!=='undefined'&&adminTournamentListOpen){
+  adminTournamentListOpen=false;activeTab='management';
+ }
+ if(action==='commerce-referee-room'&&inManagement()&&isPtnCode(id)){
+  try{await openTicketRefereeSession(id);}catch{if(c===context())showToast('無法進入裁判台，請核對房號及入席資格。',true);}
+  return;
+ }
  if(action==='commerce-open-ticket-room'){
-  return openPtnManagement(id);
+  return openPtnManagement(id,false,target?.dataset?.archive==='true');
  }
  if(action==='commerce-open-ticket-create'){
   if(ticketPilot()&&typeof activeTab!=='undefined'&&activeTab==='management'){enter('ticket-create');if(ticketSaleMode()){c.ptnCreateForm={};c.ptnCreateFormReady=false;}render();}
@@ -1111,5 +1128,5 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{if(e.target.dataset?.cartQuantity)return changeCartQuantity(e);if(!e.target.matches?.('[data-commerce-status]'))return;const c=context();if(c.loading||c.busy)return;c.status=e.target.value;c.orders=null;void load('admin-orders');});
 document.addEventListener('click',event=>{const target=event.target.closest?.('[data-ptn-seat-action]');if(!target)return;event.preventDefault();event.stopImmediatePropagation();void ticketSeatClick(target);},true);
-window.BXHCommerce={ticketInviteHostRoom,ticketInviteCommand,openTicketRefereeSession,ticketRefereeSessionView,ticketRefereeSupportPanel,renderTicketSeatGrid,shop,orders,adminPage,handle,context,load,loadPtnRoomCards,ticketPilot,ticketCreationPage,ptnStandardManagementPage,activatePtnRoomTab,ownedTicketRoomCard,ticketManagementContext,ticketManagedTab,verifiedBracketRoom(){const c=context();return ticketManagementView(c)&&c.ticketRoom?.ok&&c.ticketRoom.code===ticketRoomCode(c)?c.ticketRoom:null;}};
+window.BXHCommerce={partnerCodeEntry,leavePtnManagement,openPtnManagement,ticketInviteHostRoom,ticketInviteCommand,openTicketRefereeSession,ticketRefereeSessionView,ticketRefereeSupportPanel,renderTicketSeatGrid,shop,orders,adminPage,handle,context,load,loadPtnRoomCards,ticketPilot,ticketCreationPage,ptnStandardManagementPage,activatePtnRoomTab,ownedTicketRoomCard,ticketManagementContext,ticketManagedTab,verifiedBracketRoom(){const c=context();return ticketManagementView(c)&&c.ticketRoom?.ok&&c.ticketRoom.code===ticketRoomCode(c)?c.ticketRoom:null;}};
 })();
