@@ -6,6 +6,7 @@ function setup({partner=false}={}){
  const sandbox={window:{engagementService:{commerce:async p=>{calls.push(JSON.parse(JSON.stringify(p)));if(fail)throw Error('network-timeout');return {ok:true,order:{id:'ORDER_TEST'}};}}},currentAuthUid:()=>uid,get engagementSessionEpoch(){return epoch;},isSuperAdmin:()=>admin,isPartnerOrganizerMode:()=>partner,render(){},setTimeout(){},URL,Date,crypto:{randomUUID:()=> 'same-operation'},confirm:()=>true,esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},document:{addEventListener:(k,f)=>listeners[k]=f,querySelector:()=>({checked:true})}};
  vm.createContext(sandbox);vm.runInContext(source,sandbox);
  const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/match-utils.js'),'utf8'),sandbox);
  const extract=(start,end)=>core.slice(core.indexOf(start),core.indexOf(end,core.indexOf(start)));
  Object.assign(sandbox,{matchStatusClass:()=>'',activeMatchCourtAtmosphereStyle:()=>'',quickModeTagHtml:()=>'',matchScoreCellHtml:(m,side)=>String(m['score'+side]),matchStatusBarHtml:()=>'',wrapBracketWatermark:s=>s,trophySvg:()=>'',state:new Proxy({},{get(){throw Error('PTN must not read official state')}})});
  sandbox.window.BXHFormatUtils={matchSequenceLabel:n=>String(n)};
@@ -15,6 +16,9 @@ function setup({partner=false}={}){
   extract('const liveScoreSnapshot=', 'function liveNextEtaState(')+extract('let liveSelectedCourt=0;', 'function renderLive(')+
   extract('function liveNextCompactPlayers(', 'function currentRefereeIdentity(')+extract('function refereeStationStatus(', 'function previousCompletedMatchForStation(')+
   extract('function courtAtmosphereStyle(', 'function renderCourtCard('),sandbox);
+ vm.runInContext(extract('function registrationMobileCard(', 'function renderAdminRegistrationsTab(')+
+  extract('let singleBracketPathSelection=', 'function singleBracketPlayerHistory(')+core.match(/function refereeBracketRoundtripNav\([\s\S]*?\n}/)[0],sandbox);
+ sandbox.appPhase='app';
  sandbox.hasAdminAccess=()=>partner||admin;
  vm.runInContext(extract('window.BXHTicketManagementNavigate=','function renderApp('),sandbox);
  return {ui:sandbox.window.BXHCommerce,calls,storage,listeners,sandbox,setUid:v=>{uid=v;epoch++;},setAdmin:v=>admin=v,setPartner:v=>partner=v,setFail:v=>fail=v};

@@ -11410,26 +11410,27 @@ function renderTournamentMatchList(view=null){
 }
 
 let singleBracketPathSelection=null;
-function singleBracketPathRoom(){
+function singleBracketPathRoom(view=null){
+  if(view)return view.key;
   return String(state.cloudCode||state.id||"");
 }
-function singleBracketPathPlayer(){
-  return singleBracketPathSelection?.room===singleBracketPathRoom()
+function singleBracketPathPlayer(view=null){
+  return singleBracketPathSelection?.room===singleBracketPathRoom(view)
     ? singleBracketPathSelection.playerId : null;
 }
-function singleBracketPlayerHtml(id,name){
-  const content=playerBracketRowHtml(id,name);
+function singleBracketPlayerHtml(id,name,view=null){
+  const content=view?view.row(id,name):playerBracketRowHtml(id,name);
   if(!id) return content;
-  return `<button type="button" class="se-player-path-button" data-action="single-player-path" data-player-id="${esc(id)}" aria-label="查看${esc(name)}的晉級路徑" aria-pressed="${singleBracketPathPlayer()===id}">${content}</button>`;
+  return `<button type="button" class="se-player-path-button" data-action="single-player-path" data-player-id="${esc(id)}" aria-label="查看${esc(name)}的晉級路徑" aria-pressed="${singleBracketPathPlayer(view)===id}">${content}</button>`;
 }
-function singleBracketPlayerHistory(id){
-  return state.matches.filter(m=>(m.bracket==null||m.bracket==="SE")&&(m.a?.playerId===id||m.b?.playerId===id||m.isBye&&m.winnerId===id))
+function singleBracketPlayerHistory(id,view=null){
+  return (view?view.matches:state.matches).filter(m=>(m.bracket==null||m.bracket==="SE")&&(m.a?.playerId===id||m.b?.playerId===id||m.isBye&&m.winnerId===id))
     .sort((a,b)=>a.round-b.round||a.indexInRound-b.indexInRound);
 }
-function applySingleBracketPlayerPath(outer){
+function applySingleBracketPlayerPath(outer,view=null){
   if(!outer) return;
-  const player=singleBracketPathPlayer();
-  const matches=new Map(state.matches.map(m=>[m.id,m]));
+  const player=singleBracketPathPlayer(view);
+  const matches=new Map((view?view.matches:state.matches).map(m=>[m.id,m]));
   outer.querySelectorAll('.se-player-path-button').forEach(button=>{
     const selected=!!player&&button.getAttribute('data-player-id')===player;
     button.setAttribute('aria-pressed',String(selected));
@@ -11464,19 +11465,22 @@ function showSingleBracketPathDetails(title,message){
   dialog.append(heading,body,close);shell.append(dialog);dialog.showModal();
 }
 function selectSingleBracketPlayerPath(id){
-  if(!id||!state.players.some(p=>p.id===id)) return;
-  const clear=singleBracketPathPlayer()===id;
-  singleBracketPathSelection=clear?null:{room:singleBracketPathRoom(),playerId:id};
-  document.querySelectorAll('.se-bracket-outer').forEach(applySingleBracketPlayerPath);
+  const view=activeTicketBoardView();
+  if(!id||!(view?view.players:state.players).some(p=>p.id===id)) return;
+  const title=view?view.title:singleRoundTitle;
+  const name=view?key=>view.players.find(p=>p.id===key)?.name:playerName;
+  const clear=singleBracketPathPlayer(view)===id;
+  singleBracketPathSelection=clear?null:{room:singleBracketPathRoom(view),playerId:id};
+  document.querySelectorAll('.se-bracket-outer').forEach(outer=>applySingleBracketPlayerPath(outer,view));
   if(clear){document.querySelector('.se-player-path-dialog')?.close();return;}
-  const history=singleBracketPlayerHistory(id);
+  const history=singleBracketPlayerHistory(id,view);
   const lines=history.map(m=>{
-    if(m.isBye) return singleRoundTitle(m.round)+'：輪空晉級';
+    if(m.isBye) return title(m.round)+'：輪空晉級';
     const opponent=m.a?.playerId===id?m.b?.playerId:m.a?.playerId;
     const result=!m.completed?'等待比賽':m.winnerId===id?'勝出晉級':m.winnerId?'止步':'結果待確認';
-    return singleRoundTitle(m.round)+'｜對手：'+(opponent?playerName(opponent):'待定')+'｜'+result;
+    return title(m.round)+'｜對手：'+(opponent?name(opponent):'待定')+'｜'+result;
   });
-  showSingleBracketPathDetails(playerName(id)+' 的晉級路徑',
+  showSingleBracketPathDetails(name(id)+' 的晉級路徑',
     (lines.length?lines.join('\n'):'尚未安排場次')+'\n\n包含目前範圍以外的已知場次；高亮只標示已確認晉級的路線。再次點選同一位選手可取消。');
 }
 
@@ -11498,8 +11502,8 @@ function seMatchBoxHtml(m, roundIdx, boxIdx, headLabel, view=null){
   <div class="match-box ${m.completed?'done':''} ${matchStatusClass(m)}${view?"":courtSwapMatchClass(m)}" style="${activeMatchCourtAtmosphereStyle(m)}" ${view ? "" : 'data-action="open-match"'} data-id="${esc(m.id)}" data-round="${roundIdx}" data-index="${boxIdx}" data-match-number="${matchNo==null?'':matchNo}">
     ${matchNo==null?'':`<span class="match-order-badge" aria-label="第 ${matchNo} 場">${matchNo}</span>`}
     <div class="mb-head"><span>${headLabel}${quickModeTagHtml(m)}${view?"":courtSwapMatchBadge(m)}</span><span>台${esc(m.station??"—")}</span></div>
-    <div class="mb-row ${aWin?'winner':''}" data-side="A">${view ? view.row(m.a?.playerId,aName) : singleBracketPlayerHtml(m.a?.playerId,aName)}<span class="sc">${matchScoreCellHtml(m,"A")}</span></div>
-    <div class="mb-row ${bWin?'winner':''}" data-side="B">${view ? view.row(m.b?.playerId,bName) : singleBracketPlayerHtml(m.b?.playerId,bName)}<span class="sc">${matchScoreCellHtml(m,"B")}</span></div>
+    <div class="mb-row ${aWin?'winner':''}" data-side="A">${singleBracketPlayerHtml(m.a?.playerId,aName,view)}<span class="sc">${matchScoreCellHtml(m,"A")}</span></div>
+    <div class="mb-row ${bWin?'winner':''}" data-side="B">${singleBracketPlayerHtml(m.b?.playerId,bName,view)}<span class="sc">${matchScoreCellHtml(m,"B")}</span></div>
     ${matchStatusBarHtml(m)}
   </div>`;
 }
@@ -11979,51 +11983,55 @@ function boardStageContext(view=activeTicketBoardView()){
 }
 // View-only identity and positioning. Never fetch registrations or infer identity from names.
 let boardSelfSelection=null;
-function boardSelfKey(){
-  return firebaseUser?.uid&&!firebaseUser.isAnonymous ? JSON.stringify([firebaseUser.uid,state.cloudCode||state.id||""]) : "";
+function boardSelfKey(view=activeTicketBoardView()){
+  return firebaseUser?.uid&&!firebaseUser.isAnonymous ? JSON.stringify([firebaseUser.uid,view?view.key:state.cloudCode||state.id||""]) : "";
 }
-function boardSelfPlayerId(){
+function boardSelfPlayerId(view=activeTicketBoardView()){
   const uid=firebaseUser?.uid;
-  if(!boardSelfKey())return null;
-  const players=state.players||[];
-  const linked=players.filter(p=>p.familyPlayerId
-    ? p.familyPlayerId===uid || p.accountUid===uid || p.playerUid===uid
-    : [p.registrationUid,p.accountUid,p.playerUid,p.uid].includes(uid));
-  if(linked.length===1)return linked[0].id;
-  const token=value=>String(value||"").replace(/[^a-zA-Z0-9_-]/g,"_");
-  const ids=new Set([uid,"reg_"+token(uid)]),regIds=new Set();
-  const code=String(state.cloudCode||"").toUpperCase();
-  const rows=myRegistrationsOwner===lobbyAuthKey()&&Array.isArray(myRegistrationsCache)?myRegistrationsCache:[];
-  for(const r of rows){
-    if(r.familyPlayerId||r.status!=="confirmed"||String(r.tournamentCode||"").toUpperCase()!==code||r.uid!==uid)continue;
-    for(const id of [r.localPlayerId,r.runtimePlayerId,r.participantId])if(id)ids.add(id);
-    const regId=r.registrationId||r.id;
-    if(regId){regIds.add(regId);ids.add("reg_"+token(regId));}
+  if(!boardSelfKey(view))return null;
+  const players=view?view.players:state.players||[];
+  if(!view){
+    const linked=players.filter(p=>p.familyPlayerId
+      ? p.familyPlayerId===uid || p.accountUid===uid || p.playerUid===uid
+      : [p.registrationUid,p.accountUid,p.playerUid,p.uid].includes(uid));
+    if(linked.length===1)return linked[0].id;
+    const token=value=>String(value||"").replace(/[^a-zA-Z0-9_-]/g,"_");
+    const ids=new Set([uid,"reg_"+token(uid)]),regIds=new Set();
+    const code=String(state.cloudCode||"").toUpperCase();
+    const rows=myRegistrationsOwner===lobbyAuthKey()&&Array.isArray(myRegistrationsCache)?myRegistrationsCache:[];
+    for(const r of rows){
+      if(r.familyPlayerId||r.status!=="confirmed"||String(r.tournamentCode||"").toUpperCase()!==code||r.uid!==uid)continue;
+      for(const id of [r.localPlayerId,r.runtimePlayerId,r.participantId])if(id)ids.add(id);
+      const regId=r.registrationId||r.id;
+      if(regId){regIds.add(regId);ids.add("reg_"+token(regId));}
+    }
+    const exact=players.filter(p=>!p.familyPlayerId&&(ids.has(p.id)||(p.registrationId&&regIds.has(p.registrationId))));
+    if(linked.length===0&&exact.length===1)return exact[0].id;
   }
-  const exact=players.filter(p=>!p.familyPlayerId&&(ids.has(p.id)||(p.registrationId&&regIds.has(p.registrationId))));
-  if(linked.length===0&&exact.length===1)return exact[0].id;
-  const key=boardSelfKey();
+  const key=boardSelfKey(view);
   let selected=boardSelfSelection;
   if(selected?.key!==key){
     try{selected=JSON.parse(sessionStorage.getItem("bxh_bracket_self_v1:"+key)||"null");}catch{selected=null;}
   }
   return selected?.key===key&&players.some(p=>p.id===selected.playerId&&p.name===selected.name)?selected.playerId:null;
 }
-function markBoardOwnPlayer(){
-  const own=boardSelfPlayerId();
+function markBoardOwnPlayer(view=activeTicketBoardView()){
+  const own=boardSelfPlayerId(view);
   document.querySelectorAll('#board-canvas .se-player-path-button').forEach(button=>{
     button.classList.toggle("se-self-player",!!own&&button.getAttribute("data-player-id")===own);
   });
 }
 function showBoardSelfPicker(){
   const shell=document.getElementById("board-shell"),key=boardSelfKey();
-  if(!shell||!key||shell.querySelector(".board-self-picker"))return;
+  if(!shell||!key||document.querySelector(".board-self-picker[open]"))return;
   const dialog=document.createElement("dialog");
   dialog.className="se-player-path-dialog board-self-picker";
+  dialog.dataset.boardKey=key;
   dialog.innerHTML='<h3 id="board-self-heading">確認我的位置</h3><p>本場公開名單沒有可確認的帳號連結。請選擇你自己的號碼與姓名；只記住本機定位，不更動報名身分。</p><input type="search" aria-label="搜尋號碼或姓名" placeholder="搜尋號碼或姓名"><div class="board-self-options"></div><button type="button" class="btn btn-ghost board-self-cancel">取消</button>';
   dialog.setAttribute("aria-labelledby","board-self-heading");
   const input=dialog.querySelector("input"),list=dialog.querySelector(".board-self-options");
-  const entries=(state.players||[]).map(p=>({p,number:playerBracketNumber(p.id)}));
+  const view=activeTicketBoardView();
+  const entries=(view?view.players:state.players||[]).map(p=>({p,number:view?String(view.seeds.get(p.id)||""):playerBracketNumber(p.id)}));
   const populate=()=>{
     const query=input.value.trim().toLocaleLowerCase();
     const found=entries.filter(({p,number})=>!query||number===query||String(p.name||"").toLocaleLowerCase().includes(query));
@@ -12045,10 +12053,10 @@ function showBoardSelfPicker(){
   dialog.querySelector(".board-self-cancel").addEventListener("click",()=>dialog.close());
   dialog.addEventListener("keydown",event=>{if(event.key==="Escape")event.stopPropagation();});
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
-  shell.append(dialog);populate();dialog.showModal();
+  document.body.append(dialog);populate();dialog.showModal();
 }
-function boardSelfMatch(playerId){
-  const matches=(state.matches||[]).filter(m=>!m.isBye&&(m.a?.playerId===playerId||m.b?.playerId===playerId));
+function boardSelfMatch(playerId,view=null){
+  const matches=(view?view.matches:state.matches||[]).filter(m=>!m.isBye&&(m.a?.playerId===playerId||m.b?.playerId===playerId));
   const order=(a,b)=>Number(a.round||0)-Number(b.round||0)||Number(a.seq||0)-Number(b.seq||0)||Number(a.indexInRound||0)-Number(b.indexInRound||0);
   return matches.filter(m=>!m.completed&&["in_progress","paused"].includes(m.status)).sort(order)[0]
     ||matches.filter(m=>!m.completed).sort(order)[0]||matches.sort(order).at(-1)||null;
@@ -12058,7 +12066,8 @@ async function locateBoardSelf(){
   if(boardExportBusy){showToast("圖片產生中，請稍後再定位");return;}
   const playerId=boardSelfPlayerId();
   if(!playerId){showBoardSelfPicker();return;}
-  const match=boardSelfMatch(playerId);
+  const ticket=activeTicketBoardView();
+  const match=boardSelfMatch(playerId,ticket);
   if(!match){showToast("你目前尚未排入實際對戰場次");return;}
   const key=boardSelfKey(),shell=document.getElementById("board-shell");
   const find=()=>Array.from(shell?.querySelectorAll('.match-box[data-id]')||[]).find(box=>box.getAttribute("data-id")===match.id);
@@ -12066,17 +12075,18 @@ async function locateBoardSelf(){
   if(!box&&selectedBoardStage()){setBoardStage(0);layoutSingleElimBracket();changed=true;box=find();}
   if(!box){showToast("目前檢視無法顯示這一場");return;}
   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-  if(boardSelfKey()!==key||!shell?.isConnected||getMatch(match.id)!==match)return;
+  if(boardSelfKey()!==key||!shell?.isConnected)return;
+  if(ticket?!activeTicketBoardView()?.matches.some(m=>m.id===match.id):getMatch(match.id)!==match)return;
   const viewport=document.getElementById("board-viewport"),rect=box.getBoundingClientRect(),view=viewport.getBoundingClientRect();
   boardPanX+=view.left+viewport.clientLeft+viewport.clientWidth/2-(rect.left+rect.width/2);
   boardPanY+=view.top+viewport.clientTop+viewport.clientHeight/2-(rect.top+rect.height/2);
   flushBoardTransform();markBoardOwnPlayer();
   viewport.scrollIntoView({block:"nearest"});
   box.classList.remove("se-self-located");void box.offsetWidth;box.classList.add("se-self-located");
-  const court=Object.entries(state.courtAssignments||{}).find(([,c])=>c&&(c.currentMatchId===match.id||c.nextMatchId===match.id));
+  const court=!ticket&&Object.entries(state.courtAssignments||{}).find(([,c])=>c&&(c.currentMatchId===match.id||c.nextMatchId===match.id));
   const station=court?Number(court[0].replace("court","")):match.status==="in_progress"?Number(match.station):0;
   const status=match.completed?"本場已結束":match.status==="in_progress"?"正在比賽":match.status==="paused"?"暫停中":"等待上場";
-  showToast((changed?"已切換為全部輪次・":"")+displayMatchLabel(match)+"・"+status+(match.completed?"":station?"・台 "+station:"・尚未派台"));
+  showToast((changed?"已切換為全部輪次・":"")+(ticket?ticket.label(match):displayMatchLabel(match))+"・"+status+(match.completed?"":station?"・台 "+station:"・尚未派台"));
 }
 function availableBoardStage(size,view=activeTicketBoardView()){
   if(view)return size===0||(BOARD_STAGE_SIZES.includes(size)&&size<=2**view.total);
@@ -12169,7 +12179,7 @@ function renderBoardMode(view=null){
     </div>
 
     <div class="board-toolbar">
-      ${!view&&availableBoardStage(0)?'<button type="button" class="btn btn-ghost btn-sm board-locate-self" data-action="board-locate-self">◎ 我在哪</button>':""}
+      ${availableBoardStage(0)?'<button type="button" class="btn btn-ghost btn-sm board-locate-self" data-action="board-locate-self">◎ 我在哪</button>':""}
       <span class="board-zoom-group">
         <button class="btn btn-ghost btn-sm" data-action="board-zoom-out" aria-label="縮小對戰表">${BOARD_ICON_MINUS}</button>
         <span class="board-zoom-pct" id="board-zoom-pct">${Math.round(boardZoom*100)}%</span>
@@ -12303,9 +12313,17 @@ function ticketBracketView(room){
   for(let r=0;r<total;r++)round(r).forEach((m,i)=>{m.indexInRound=i;});
   const played=matches.filter(m=>!m.isBye).sort((a,b)=>a.seq-b.seq);
   const number=m=>played.indexOf(m)+1;
-  return {code:room.code,phase:room.phase,matches,round,total,number,label:m=>window.BXHFormatUtils.matchSequenceLabel(number(m)),
+  const playersById=new Map();
+  for(const m of matches)for(const side of [m.a,m.b])if(side?.id)playersById.set(side.id,side);
+  const seeds=new Map(),opening=round(0);
+  if(opening.length===2**(total-1)){
+    const order=window.BXHMatchUtils.seedOrder(2**total);
+    opening.forEach((m,i)=>{if(m.a?.id)seeds.set(m.a.id,order[i*2]);if(m.b?.id)seeds.set(m.b.id,order[i*2+1]);});
+  }
+  const key=JSON.stringify([room.code,room.roomId||"",room.drawId||""]);
+  return {code:room.code,key,players:[...playersById.values()],seeds,phase:room.phase,matches,round,total,number,label:m=>window.BXHFormatUtils.matchSequenceLabel(number(m)),
     title:r=>{const n=2**(total-r);return r===0&&round(0).some(m=>m.isBye)?(n/2)+'強入圍戰':n===2?'冠軍賽':n===4?'四強':n+'強';},
-    row:(id,name)=>'<span class="player-line"><span class="seed-num seed-empty"></span><span class="nm">'+esc(name)+'</span></span>',
+    row:(id,name)=>'<span class="player-line">'+(seeds.has(id)?'<span class="seed-num">'+seeds.get(id)+'</span>':'<span class="seed-num seed-empty"></span>')+'<span class="nm">'+esc(name)+'</span></span>',
     bronze:matches.find(m=>m.bracket==='BZ'),champion:room.championName,name:room.name||'合作賽事'};
 }
 window.BXHSharedTicketLive={render(room,playerCount,busy){
@@ -12341,7 +12359,7 @@ window.BXHSharedTicketLive={render(room,playerCount,busy){
 }};
 window.BXHSharedTicketBracket={render(room){
   const view=ticketBracketView(room);
-  return view?renderBracketModeControls('<button class="btn btn-ghost btn-sm bracket-refresh-btn" data-action="commerce-ticket-refresh">↻ 刷新</button>')+(bracketViewMode==="board"?renderBoardMode(view):renderTournamentMatchList(view)):'';
+  return view?refereeBracketRoundtripNav('referee')+renderBracketModeControls('<button class="btn btn-ghost btn-sm bracket-refresh-btn" data-action="commerce-ticket-refresh">↻ 刷新</button>')+(bracketViewMode==="board"?renderBoardMode(view):renderTournamentMatchList(view)):'';
 }};
 
 /* ==== single-elim tree: dynamic DOM-measured layout + SVG connectors ==== */
@@ -12620,8 +12638,8 @@ function drawSingleElimConnectors(outer, allCols, maxRound, suffix){
     });
   }
   svg.innerHTML = paths;
-  if(!view){applySingleBracketPlayerPath(outer);
-  markBoardOwnPlayer();}
+  applySingleBracketPlayerPath(outer,view);
+  markBoardOwnPlayer(view);
 }
 
 let __seRelayoutQueued = false;
@@ -13731,6 +13749,19 @@ function renderV3ReviewPanel(){
     ${rows.map(r=>`<div class="registration-mobile-card"><div class="registration-mobile-main"><strong>#${Number(r.sequence)} ${esc(r.teamName||r.displayName||r.uid)}</strong><small>待審核</small>${r.teamMembers?`<small>隊長：${esc(r.displayName)}｜${r.teamMembers.map(m=>esc(m.name)).join("、")}</small>`:""}</div><div class="btn-row"><button class="btn btn-primary btn-sm" data-action="v3-review-approve" data-uid="${esc(r.uid)}" data-attempt="${esc(r.attemptId)}" ${v3ReviewBusy?'disabled':''}>通過</button><button class="btn btn-danger btn-sm" data-action="v3-review-reject" data-uid="${esc(r.uid)}" data-attempt="${esc(r.attemptId)}" ${v3ReviewBusy?'disabled':''}>不通過</button></div></div>`).join('')}
     ${page?.nextSequence?`<button class="btn btn-ghost" data-action="v3-review-next" ${v3ReviewBusy?'disabled':''}>下一頁</button>`:''}</div>`;
 }
+function registrationMobileCard(mainName,secondary,fields,actions){
+    return `<details class="registration-mobile-card">
+      <summary>
+        <span class="registration-mobile-main"><strong>${esc(mainName)}</strong>${secondary?`<small>${esc(secondary)}</small>`:""}</span>
+        <span class="registration-mobile-more">詳細資料</span>
+      </summary>
+      <div class="registration-mobile-details">
+        ${fields.map(([label,value])=>`<div><span>${esc(label)}</span><b class="break-anywhere">${esc(value)}</b></div>`).join("")}
+        ${actions?`<div class="registration-mobile-actions">${actions}</div>`:""}
+      </div>
+    </details>`;
+}
+window.BXHRegistrationMobileCard=registrationMobileCard;
 function renderAdminRegistrationsTab(){
   if(staffRosterReadOnly())return renderStaffRegistrationRoster();
   if(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)return renderV3ReviewPanel();
@@ -13785,21 +13816,10 @@ function renderAdminRegistrationsTab(){
     const mainName=r.displayName||r.publicName||r.realName||r.gameId||"未命名選手";
     const secondary=(r.gameId && r.gameId!==mainName)?r.gameId:(r.realName && r.realName!==mainName)?r.realName:"";
     const created=normalizeDateTime(r.createdAt)?new Date(normalizeDateTime(r.createdAt)).toLocaleString():"—";
-    return `<details class="registration-mobile-card">
-      <summary>
-        <span class="registration-mobile-main"><strong>${esc(mainName)}</strong>${secondary?`<small>${esc(secondary)}</small>`:""}</span>
-        <span class="registration-mobile-more">詳細資料</span>
-      </summary>
-      <div class="registration-mobile-details">
-        <div><span>本名</span><b>${esc(r.realName||"—")}</b></div>
-        <div><span>遊戲 ID</span><b>${esc(r.gameId||"—")}</b></div>
-        <div><span>電話</span><b>${esc(r.phone||"—")}</b></div>
-        <div><span>Email</span><b class="break-anywhere">${esc(r.email||"—")}</b></div>
-        <div><span>報名時間</span><b>${esc(created)}</b></div>
-        <div><span>來源</span><b>${esc(registrationSourceLabel(r))}</b></div>
-        ${showCancel?`<div class="registration-mobile-actions"><button class="btn btn-danger btn-sm" data-action="admin-cancel-registration" data-uid="${esc(r.uid)}" ${adminRegistrationsBusy||registrationLocked?'disabled':''}>手動取消</button></div>`:""}
-      </div>
-    </details>`;
+    return registrationMobileCard(mainName,secondary,[
+      ["本名",r.realName||"—"],["遊戲 ID",r.gameId||"—"],["電話",r.phone||"—"],
+      ["Email",r.email||"—"],["報名時間",created],["來源",registrationSourceLabel(r)]
+    ],showCancel?`<button class="btn btn-danger btn-sm" data-action="admin-cancel-registration" data-uid="${esc(r.uid)}" ${adminRegistrationsBusy||registrationLocked?'disabled':''}>手動取消</button>`:"");
   };
   const desktopTable=(items,showCancel,emptyText)=>`<div class="registration-desktop-table"><div class="table-scroll admin-registration-scroll"><table class="data-table admin-registration-table"><thead><tr><th>顯示名稱</th><th>本名</th><th>遊戲 ID</th><th>電話</th><th>Email</th><th>報名時間</th><th>來源</th><th>操作</th></tr></thead><tbody>${items.length?items.map(r=>row(r,showCancel)).join(""):`<tr><td colspan="8" class="empty-state">${esc(emptyText)}</td></tr>`}</tbody></table></div></div>`;
   const mobileCards=(items,showCancel,emptyText)=>`<div class="registration-mobile-list">${items.length?items.map(r=>card(r,showCancel)).join(""):`<div class="registration-mobile-empty">${esc(emptyText)}</div>`}</div>`;
@@ -21213,6 +21233,8 @@ function render(){
   } finally {
     hunterClashEntry?.bind(document,appPhase==="player-center"&&playerActiveTab==="clash"&&!!document.querySelector("[data-hunter-clash-a1]")&&!document.hidden);
     syncBoardFullscreen();
+    const picker=document.querySelector(".board-self-picker[open]");
+    if(picker&&(!document.getElementById("board-shell")||picker.dataset.boardKey!==boardSelfKey()))picker.close();
     scheduleCourtCallPoll();
     syncPublicTournamentsRealtimeState();
     bindTitleEditor();
