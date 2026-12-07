@@ -163,6 +163,10 @@ async function load(kind,more=false,quiet=false){
 }
 async function mutate(payload){
  const c=context();if(c.busy||c.loading)return;
+ const retry=c.pending?.payload;
+ if(retry?.action==='ticket-room-score'&&(payload!==retry||c.refereeSession||verifiedTicketRoom()?.roomId!==retry.roomId||ticketRoomCode(c)!==retry.code)){
+  c.error='請返回原賽事裁判台確認這筆計分操作。';render();return;
+ }
  const view=c.view,scoring=payload.action==='ticket-room-score',owner=c.ownedPtn;
  let scoreReceipt=null;
  c.busy=true;c.error='';c.success='';render();
@@ -771,14 +775,7 @@ async function handle(action,target){
   if(ticketCreationView(c)){enter('management');render();}
   return;
  }
- if(action==='commerce-retry'){
-  const sent=c.pending?.payload;
-  if(sent?.action==='ticket-room-score'&&(c.refereeSession||verifiedTicketRoom()?.roomId!==sent.roomId||ticketRoomCode(c)!==sent.code)){
-   c.error='請返回原賽事裁判台確認這筆計分操作。';render();return;
-  }
-  if(sent)return mutate(sent);
-  return;
- }
+ if(action==='commerce-retry'){if(c.pending)return mutate(c.pending.payload);return;}
  if(action==='commerce-order')return readOrder(id);
  if(action==='commerce-refresh-order')return readOrder(c.order.id);
  if(action==='commerce-back-orders'){c.order=null;c.error='';c.success='';render();return;}

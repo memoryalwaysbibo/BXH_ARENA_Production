@@ -1204,4 +1204,7 @@ test('PTN retry from a different managed room does not send the previous room re
  const before=f.calls.length;
  await f.t.ui.handle('commerce-retry',{});
  assert.equal(f.calls.length,before);assert.match(f.ctx.error,/返回原賽事/);
+ f.ctx.order={id:'fixture-order'};
+ await f.t.ui.handle('commerce-cancel',{});
+ assert.equal(f.calls.length,before);assert.equal(f.ctx.pending.payload.command,'confirm');
 });
