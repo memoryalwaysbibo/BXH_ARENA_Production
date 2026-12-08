@@ -1,0 +1,14 @@
+name: R2 V2 independent frontend window candidate
+on:
+  pull_request:
+    paths: ['modules/main-app/homepage-r2.js','modules/cloud/cloud-runtime.js','tests/homepage-r2-v2-window.test.cjs','.github/workflows/homepage-r2-v2-window-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --test tests/homepage-r2-v2-window.test.cjs

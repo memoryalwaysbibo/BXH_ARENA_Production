@@ -8,8 +8,20 @@ const TRANSPORT_ENABLED=true;
 const FIRST_LOAD_TRANSPORT_ENABLED=false;
 const TRANSPORT_START_MS=Date.parse("2026-12-06T04:00:00.000Z");
 const TRANSPORT_END_MS=Date.parse("2026-12-13T04:00:00.000Z");
+// Proposed V2 window; the flag stays OFF until separately authorized.
+const FIRST_LOAD_START_MS=Date.parse("2026-12-14T04:00:00.000Z");
+const FIRST_LOAD_END_MS=Date.parse("2026-12-21T04:00:00.000Z");
+function cohortWindowActive(schema,now=Date.now(),v2Enabled=FIRST_LOAD_TRANSPORT_ENABLED){
+ if(!Number.isFinite(now))return false;
+ if(schema===1)return TRANSPORT_ENABLED&&now>=TRANSPORT_START_MS&&now<TRANSPORT_END_MS;
+ if(schema===2)return v2Enabled===true&&now>=FIRST_LOAD_START_MS&&now<FIRST_LOAD_END_MS;
+ return false;
+}
 function transportWindowActive(now=Date.now()){
- return TRANSPORT_ENABLED&&Number.isFinite(now)&&now>=TRANSPORT_START_MS&&now<TRANSPORT_END_MS;
+ return cohortWindowActive(1,now)||cohortWindowActive(2,now);
+}
+function canSubmitMeasurement(event,now=Date.now()){
+ return (event?.schema===1&&event.cohort==="r2-browser-v1"||event?.schema===2&&event.cohort==="r2-browser-first-load-v2")&&cohortWindowActive(event.schema,now);
 }
 const validVersion=v=>Number.isSafeInteger(v)&&v>=0;
 const validID=id=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id);
@@ -41,8 +53,11 @@ function createMeasurement(now=()=>root.performance.now(),onCompleted=()=>{},onF
   snapshot(){const t=data.terminal,automatic=t.watch+t.read+t.unavailable+t.connect,completed=Object.values(t).reduce((a,b)=>a+b,0);return {schema:1,attempts:data.attempts,active:active?1:0,completed,automaticFallbacks:automatic,automaticBeforeDom:data.automaticBeforeDom,automaticAfterDom:data.automaticAfterDom,automaticFallbackPercentOfCompleted:completed?Math.round(automatic/completed*10000)/100:null,terminal:{...t},boundsMs:[...bounds],confirmed:{count:data.confirmed.count,buckets:[...data.confirmed.buckets]},domReady:{count:data.domReady.count,buckets:[...data.domReady.buckets]}};}
  });
 }
-const transport=createSampledTransport({enabled:TRANSPORT_ENABLED,send:event=>root.cloudSync?.submitHomepageR2BrowserMeasurement?.(event)});
-const measurement=createMeasurement(undefined,event=>{if(!FIRST_LOAD_TRANSPORT_ENABLED&&transportWindowActive())transport.submit(event);},event=>{if(FIRST_LOAD_TRANSPORT_ENABLED&&transportWindowActive())transport.submit(event);});
+const transport=createSampledTransport({enabled:TRANSPORT_ENABLED||FIRST_LOAD_TRANSPORT_ENABLED,send:event=>{
+ if(canSubmitMeasurement(event))return root.cloudSync?.submitHomepageR2BrowserMeasurement?.(event);
+}});
+function submitWithinCohort(event){if(canSubmitMeasurement(event))transport.submit(event);}
+const measurement=createMeasurement(undefined,submitWithinCohort,submitWithinCohort);
 function create({watch,read,notify,fallback,retryMs=2000}){
  let active=false,epoch=0,seq=0,state=null,observed=null,unsubscribe=null,timer=null,confirmed=false,privacyPending=false,attempts=0;
  const cancel=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
@@ -91,6 +106,6 @@ function toLobbyItem(card){
  }
  return raw;
 }
-const api=Object.freeze({enabled:ENABLED,create,toLobbyItem,createMeasurement,measurement,createSampledTransport,transportWindowActive,get transportEnabled(){return transportWindowActive();}});
+const api=Object.freeze({enabled:ENABLED,create,toLobbyItem,createMeasurement,measurement,createSampledTransport,transportWindowActive,cohortWindowActive,canSubmitMeasurement,get transportEnabled(){return transportWindowActive();}});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.BXHHomepageR2=api;
 })(typeof window==='undefined'?globalThis:window);
