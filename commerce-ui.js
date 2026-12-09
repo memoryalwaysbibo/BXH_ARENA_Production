@@ -83,6 +83,15 @@ function ticketRoomMutationError(e){
  const message=String(e?.message||e||'');
  if(message.includes('app-check-unavailable')||message.includes('網站驗證未完成'))return '網站驗證未完成，請重新載入頁面後再操作。';
  if(message.includes('permission-denied')||message.includes('unauthenticated')||message.includes('auth-required'))return '賽事管理權限驗證失敗。請重新整理房間，並確認目前登入的是這間房的主辦、代理人或最高管理員。';
+ if(/registration-roster-stale|registration-state-conflict/.test(message))return '正取名單已變更，請同步後重新搜尋。';
+ if(/registration-queue-pending/.test(message))return '還有報名正在處理，請稍後同步名單。';
+ if(/expansion-reservation-mismatch|expansion-inventory-unavailable|legacy-expansion-review-required/.test(message))return '擴充券狀態需要核對，這次未新增選手。';
+ if(/expansion-confirmation-stale/.test(message))return '扣券張數或名單已變更，請重新整理再確認開賽。';
+ if(/already-registered/.test(message))return '這個帳號已報名，請同步最新正取名單。';
+ if(/member-refine-search/.test(message))return '同名玩家過多，請改用完整玩家 ID。';
+ if(/member-changed/.test(message))return '玩家帳號資料已變更，請重新搜尋。';
+ if(/expansion-capacity-limit/.test(message))return '已達擴充上限，無法再新增。';
+ if(/ptn-room-emergency-stopped|ptn-stop-state-invalid/.test(message))return '房間已暫停人員異動。';
  if(/same-name-review-required/.test(message))return '名單有同名選手，請重新整理並確認是否為不同選手。';
  if(/capacity-full/.test(message))return '正取名額不足，請調整新增人數。';
  if(/roster-locked/.test(message))return '已抽籤或開賽，現場名單不能再修改。';
@@ -100,13 +109,13 @@ function ticketRoomMutationError(e){
  if(message.includes('unavailable')||message.includes('deadline-exceeded')||message.includes('network-request-failed'))return '賽事操作尚未確認，請先重新整理房間，再確認原操作結果。';
  return known;
 }
-const permanentErrors=/same-name-review-required|capacity-full|roster-locked|guest-not-found|guest-roster-mismatch|expansion-unavailable|expansion-room-unavailable|insufficient-expansion-tickets|ticket-capacity-invalid|correction-unavailable|court-already-started|downstream-started|source-no-longer-swappable|target-no-longer-swappable|station-mismatch|no-pass-alternative|score-(room-not-live|match-stale|round-waiting|result-not-ready)|court-room-not-live|court-plan-stale|court-exit-stale|current-match-changed|dispatch-stale|not-detached|target-retiring|offline-sync-pending|already-completed|forfeit-(room-not-live|match-stale|round-waiting)|registration-(queue-pending|queue-disabled|roster-stale)|early-start-confirmation-required|bracket-started|tournament-started|ticket-lifecycle-disabled|ticket-unavailable|ticket-expired|ticket-binding-invalid|room-code-conflict|ticket-ptn-slot-occupied|bracket-version-conflict|bracket-roster-changed|permission-denied|not-found|partner-organizer-required|ticket-holding-limit|ticket-monthly-limit|product-unavailable|store-closed|delivery-not-ready|product-changed|version-conflict|contract-required|contract-expired|unpaid-order-exists|already-owned|bank-receipt-used|amount-mismatch|payment-window-closed|invalid-|refund-needs-review|transition-forbidden|cancel-unavailable|account-inactive|super-admin-required|order-unavailable/;
+const permanentErrors=/expansion-confirmation-stale|registration-state-conflict|already-registered|member-changed|operation-conflict|expansion-capacity-limit|expansion-reservation-mismatch|ptn-room-emergency-stopped|ptn-stop-state-invalid|legacy-expansion-review-required|expansion-inventory-unavailable|same-name-review-required|capacity-full|roster-locked|guest-not-found|guest-roster-mismatch|expansion-unavailable|expansion-room-unavailable|insufficient-expansion-tickets|ticket-capacity-invalid|correction-unavailable|court-already-started|downstream-started|source-no-longer-swappable|target-no-longer-swappable|station-mismatch|no-pass-alternative|score-(room-not-live|match-stale|round-waiting|result-not-ready)|court-room-not-live|court-plan-stale|court-exit-stale|current-match-changed|dispatch-stale|not-detached|target-retiring|offline-sync-pending|already-completed|forfeit-(room-not-live|match-stale|round-waiting)|registration-(queue-pending|queue-disabled|roster-stale)|early-start-confirmation-required|bracket-started|tournament-started|ticket-lifecycle-disabled|ticket-unavailable|ticket-expired|ticket-binding-invalid|room-code-conflict|ticket-ptn-slot-occupied|bracket-version-conflict|bracket-roster-changed|permission-denied|not-found|partner-organizer-required|ticket-holding-limit|ticket-monthly-limit|product-unavailable|store-closed|delivery-not-ready|product-changed|version-conflict|contract-required|contract-expired|unpaid-order-exists|already-owned|bank-receipt-used|amount-mismatch|payment-window-closed|invalid-|refund-needs-review|transition-forbidden|cancel-unavailable|account-inactive|super-admin-required|order-unavailable/;
 const money=n=>'NT$ '+Number(n||0).toLocaleString('zh-TW');
 const date=n=>n?new Date(n).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}):'—';
 function image(url){if(url==='assets/commerce/tickets/tournament-expansion-1.png')return url;if(/^assets\/commerce\/tickets\/tournament-activation-(32-green|64-blue|96-purple|128-orange|160-red)\.png$/.test(url))return url;try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password?u.href:'';}catch{return '';}}
 function notices(c){return `${c.error?`<p class="commerce-error" role="alert">${esc(c.error)}</p>`:''}${c.success?`<p class="commerce-success" role="status">${esc(c.success)}</p>`:''}${c.pending?`<div class="banner"><span>有一筆操作尚待確認。</span><button class="btn btn-primary" data-action="commerce-retry" ${c.busy?'disabled':''}>確認原操作結果</button></div>`:''}`;}
 const pilotCode=()=>window.BXH_TICKET_ROOM_PILOT_CODE;
-const ticketActions=new Set(['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-draw','ticket-room-start','ticket-room-remove','ticket-room-guest-add','ticket-room-guest-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand']);
+const ticketActions=new Set(['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-member-search','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop','ticket-room-member-add','ticket-room-draw','ticket-room-start','ticket-room-remove','ticket-room-guest-add','ticket-room-guest-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand']);
 const ticketSaleMode=()=>canSeeTickets()&&window.BXH_PTN_TICKET_SALE===true;
 const ticketPilot=()=>canSeeTickets()&&(ticketSaleMode()||typeof pilotCode()==='string'&&/^BXH-[A-Z0-9]{4,16}$/.test(pilotCode()));
 const ticketCreationView=c=>c.view==='ticket-create'&&typeof activeTab!=='undefined'&&activeTab==='management';
@@ -157,7 +166,7 @@ async function load(kind,more=false,quiet=false){
   if(kind==='catalog'&&(!Array.isArray(r.products)||r.products.some(p=>!p||typeof p!=='object'))||kind==='my-tickets'&&(!Array.isArray(r.tickets)||r.tickets.some(t=>!t||typeof t!=='object')))throw Error('commerce-read-response-invalid');
   if(kind==='ticket-room-state'){
    if(c.view==='ticket-manage'&&r.code!==c.ownedPtn?.code)throw Error('not-found');
-   c.ticketRoom=r;c.scheduleDraft=null;c.stationDraft=null;c.delegateSearch=null;
+   c.memberSearch=null;c.ticketRoom=r;c.scheduleDraft=null;c.stationDraft=null;c.delegateSearch=null;
    if(ticketManagementView(c)&&r.ok===true&&r.code===c.ownedPtn?.code)c.selectedPtnCode=r.code;
    if(c.roomEntryPending&&ticketManagementView(c)){
     c.roomEntryPending=false;
@@ -200,6 +209,16 @@ async function mutate(payload){
    c.pending=null;try{sessionStorage.removeItem(storageKey());}catch{}
    c.ticketRoom=latest;delete c.ptnRoomCards[sent.code];c.success=sent.lobbyListed?'大廳已開啟顯示':'大廳已關閉顯示';return;
   }
+  if(['ticket-room-member-add','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop'].includes(action)){
+   const sent=c.pending.payload;
+   const hold=action==='ticket-room-member-hold',drop=action==='ticket-room-member-drop';
+   if(r.code!==sent.code||r.roomId!==sent.roomId||r.status!==(hold?'onsite':drop?'removed':'confirmed')||
+      (sent.seatId&&(r.seatId!==sent.seatId||r.newlyReserved!==0))||(hold&&!r.seatId)||
+      (action==='ticket-room-member-add'&&r.registrationId!==sent.targetUid)||
+      r.rosterRevision!==sent.rosterRevision+1||![0,1].includes(r.newlyReserved))throw Error('registration-operation-unconfirmed');
+   c.memberSearch=null;c.expansionBalance=null;delete c.ptnRoomCards[sent.code];
+   if(ticketRoomCode(c)===sent.code)c.peopleSection='confirmed';
+  }
   if(['ticket-room-guest-add','ticket-room-guest-remove'].includes(action)){
    const sent=c.pending.payload;
    if(r.code!==sent.code||r.roomId!==sent.roomId||!Number.isSafeInteger(r.rosterRevision)||r.rosterRevision!==sent.rosterRevision+1||
@@ -207,6 +226,10 @@ async function mutate(payload){
     action==='ticket-room-guest-remove'&&r.changed[0]!==sent.guestId)throw Error('registration-operation-unconfirmed');
    if(c.guestDraft?.code===sent.code&&c.guestDraft.roomId===sent.roomId)c.guestDraft=null;
    delete c.ptnRoomCards[sent.code];
+  }
+  if(action==='ticket-room-start'&&Object.hasOwn(c.pending.payload,'expectedExpansionCharge')){
+   const x=r.expansion,sent=c.pending.payload;
+   if(!x||x.charged!==sent.expectedExpansionCharge||!Number.isSafeInteger(x.released)||x.released<0||!Number.isSafeInteger(x.capacity)||x.capacity<32||x.capacity>192)throw Error('registration-operation-unconfirmed');
   }
   if(action==='create-order'&&c.pending.payload.lines){
    if(!r.order?.id||!Array.isArray(r.order.lines))throw Error('cart-checkout-unconfirmed');
@@ -234,7 +257,7 @@ async function mutate(payload){
     c.ticketRoomOpen=true;
    }
   }
-  c.success=({ 'create-ticket-room':'已建房並綁定啟動券。','ticket-room-schedule':'報名與開賽時間已更新。','ticket-room-stations':({exit:'裁判台已退場，比分保留。',claim:'已接管對戰。','claim-skipped':'已安排 PASS 回補。',swap:'已完成跨台換場。',correct:'已重新開啟上一場對戰。',reopen:'裁判台已重新開放。'})[payload.command]||'裁判台數量已更新。','ticket-room-delegate':'代理權已更新。','ticket-room-draw':'抽籤完成。','ticket-room-start':'正式開賽，啟動券已扣用。','ticket-room-remove':'已移除選手。請重新抽籤。','ticket-room-guest-add':'已新增現場選手。','ticket-room-guest-remove':'已移除現場選手。','ticket-room-expand':`已扣用 ${r.quantity||0} 張擴充券，正取上限 ${r.capacityAfter||0} 人。`,'ticket-room-forfeit':'已登記棄權，對手晉級。','ticket-room-score':r.completed?'賽果已確認，選手已晉級。':'分數已儲存。'})[action]||'操作已確認完成。';
+  c.success=({ 'create-ticket-room':'已建房並綁定啟動券。','ticket-room-schedule':'報名與開賽時間已更新。','ticket-room-stations':({exit:'裁判台已退場，比分保留。',claim:'已接管對戰。','claim-skipped':'已安排 PASS 回補。',swap:'已完成跨台換場。',correct:'已重新開啟上一場對戰。',reopen:'裁判台已重新開放。'})[payload.command]||'裁判台數量已更新。','ticket-room-delegate':'代理權已更新。','ticket-room-draw':'抽籤完成。','ticket-room-start':r.expansion?`已開賽。啟動券扣用 1 張，擴充券扣用 ${r.expansion.charged} 張、返還 ${r.expansion.released} 張。`:'正式開賽，啟動券已扣用。','ticket-room-remove':'已移除選手。請重新抽籤。','ticket-room-member-link':'已確認帳號，正取人數不變。','ticket-room-member-drop':'已移除待確認選手。','ticket-room-member-hold':r.newlyReserved?'已加入正取，待確認帳號。已預留 1 張擴充券。':'已加入正取，待確認帳號。','ticket-room-member-add':r.newlyReserved?'已加入正取。已預留 1 張擴充券，正式開賽再依實際人數扣用。':'已加入正取。','ticket-room-guest-add':'已新增現場選手。','ticket-room-guest-remove':'已移除現場選手。','ticket-room-expand':`已扣用 ${r.quantity||0} 張擴充券，正取上限 ${r.capacityAfter||0} 人。`,'ticket-room-forfeit':'已登記棄權，對手晉級。','ticket-room-score':r.completed?'賽果已確認，選手已晉級。':'分數已儲存。'})[action]||'操作已確認完成。';
  }catch(e){if(c===context()){
   const failedAction=c.pending?.payload?.action||payload.action;
   c.error=failedAction?.startsWith('ticket-room-')?ticketRoomMutationError(e):errorMessage(e);
@@ -534,13 +557,40 @@ function ticketGuestRoster(room){
 }
 function ticketRosterRows(room){
  const online=Array.isArray(room.participants)?room.participants:[];
- return [...online,...(ticketGuestRoster(room)?.guests||[]).map(g=>({...g,onsite:true}))];
+ const seats=Array.isArray(room.memberSeats)?room.memberSeats:[];
+ const held=new Set(seats.map(p=>p.id));
+ const rows=[...online,...(ticketGuestRoster(room)?.guests||[]).filter(g=>!held.has(g.id)).map(g=>({...g,onsite:true}))];
+ for(const seat of seats)rows.splice(seat.index,0,{...seat,onsite:true,memberPending:true});
+ return rows;
 }
 function ticketOccupiedCount(room){
- return ticketGuestRoster(room)?room.occupiedCount:Number(room.confirmedCount??room.eligibleCount??0);
+ return room?.memberSeats?.length?ticketRosterRows(room).length:ticketGuestRoster(room)?room.occupiedCount:Number(room.confirmedCount??room.eligibleCount??0);
 }
 function guestEditable(c,room){
  return ticketManagementView(c)&&c.ticketRoomOpen&&room?.code===ticketRoomCode(c)&&ticketGuestRoster(room)?.canEdit===true;
+}
+function canAddMember(c,room){
+ return ticketManagementView(c)&&c.ticketRoomOpen&&c.roomManageOpen&&room?.code===ticketRoomCode(c)&&
+  room?.registeredOnsiteV1===true&&room.phase==='waiting'&&!room.drawId&&Number.isSafeInteger(room.rosterRevision);
+}
+function memberForm(c,room,pending){
+ if(!canAddMember(c,room))return '';
+ const result=c.memberSearch?.room===room?c.memberSearch:null;
+ const list=result?.players.map((p,i)=>`<div class="panel"><b>${esc(p.name)}</b>
+  <div class="hint">玩家 ID ${esc(p.playerId||'未設定')} ｜ 遊戲 ID ${esc(p.gameId||'未設定')}</div>
+  <button class="btn btn-ghost" type="button" data-action="commerce-ticket-member-hold" data-id="${i}" ${pending?'disabled':''}>先加入正取</button>
+  <button class="btn btn-primary" type="button" data-action="commerce-ticket-member-confirm" data-id="${i}" ${pending?'disabled':''}>確認加入正取</button></div>`).join('');
+ return `<div class="panel"><div class="panel-title">已註冊玩家現場報名</div>
+  <form data-commerce-form="ticket-member-search"><div class="field"><label>玩家 ID、遊戲 ID 或完整本名<input type="search" name="query" required minlength="2" maxlength="60" value="${esc(result?.query||'')}" autocomplete="off"></label></div>
+  <button class="btn btn-primary" ${pending?'disabled':''}>搜尋玩家</button></form>
+  <p class="hint">先加入正取會占用名額並標示「（現場）」。核對帳號後，也可以直接確認加入正取。</p>
+  <div data-member-results>${result?list||'<p role="status">查無符合的玩家，請核對完整資料。</p>':''}</div></div>`;
+}
+function memberSeatActions(c,room,player,pending){
+ if(!player.memberPending||!canAddMember(c,room))return '';
+ return `<div class="hint">玩家 ID ${esc(player.playerId||'未設定')} ｜ 遊戲 ID ${esc(player.gameId||'未設定')}</div>
+  <button type="button" class="btn btn-primary btn-sm" data-action="commerce-ticket-member-link" data-id="${esc(player.id)}" ${pending?'disabled':''}>確認帳號</button>
+  <button type="button" class="btn btn-ghost btn-sm" data-action="commerce-ticket-member-drop" data-id="${esc(player.id)}" ${pending?'disabled':''}>移除</button>`;
 }
 function guestForm(c,room,pending){
  const g=ticketGuestRoster(room);
@@ -553,10 +603,10 @@ function ticketPeoplePanel(c,room,pending,drawPanel,delegate){
  const section=c.peopleSection||'confirmed';
  const nav=[['confirmed','正取',roster.length],['pending','待報到',0],['waitlist','備取／抽籤',null],['tools','新增／同步',null],['staff','工作人員',null],['bracket','賽事編排',null]];
  const subnav=`<nav class="people-subnav" aria-label="人員管理分類">${nav.map(([key,label,count])=>`<button type="button" class="btn ${section===key?'btn-primary':'btn-ghost'}" data-action="commerce-ticket-people-section" data-id="${key}" aria-current="${section===key?'page':'false'}"><strong>${label}</strong>${count!==null?`<span>${count} 人</span>`:''}</button>`).join('')}</nav>`;
- const rows=roster.map((player,i)=>`<tr><td class="people-col-index">${String(i+1).padStart(2,'0')}</td><td class="rank-name people-col-name">${esc(player.name)}</td><td class="people-col-source"><span class="badge badge-neon">${player.onsite?'現場新增':'線上報名'}</span></td><td class="people-col-checkin"><span class="badge badge-metal">${player.onsite?'已報到':'免報到'}</span></td><td class="people-col-actions"><details class="people-more-menu"><summary aria-label="${esc(player.name)}的更多操作">⋯</summary><div class="people-more-popover"><div class="people-more-meta">${player.onsite?'現場新增':'線上報名'}</div>${player.onsite&&ticketGuestRoster(room)?.canEdit?`<button type="button" class="btn btn-danger btn-sm" data-action="commerce-ticket-guest-remove" data-id="${esc(player.id)}" ${pending?'disabled':''}>移除選手</button>`:!player.onsite&&room.phase==='waiting'&&player.registrationId?`<button type="button" class="btn btn-danger btn-sm" data-action="commerce-ticket-remove" data-id="${esc(player.registrationId)}" ${pending?'disabled':''}>移除選手</button>`:'<span class="hint">賽事已開賽，名單僅供查看</span>'}</div></details></td></tr>`).join('');
+ const rows=roster.map((player,i)=>`<tr><td class="people-col-index">${String(i+1).padStart(2,'0')}</td><td class="rank-name people-col-name">${esc(player.name)}</td><td class="people-col-source"><span class="badge badge-neon">${player.onsite?'現場新增':'線上報名'}</span></td><td class="people-col-checkin"><span class="badge badge-metal">${player.onsite?'已報到':'免報到'}</span></td><td class="people-col-actions">${player.memberPending?memberSeatActions(c,room,player,pending):`<details class="people-more-menu"><summary aria-label="${esc(player.name)}的更多操作">⋯</summary><div class="people-more-popover"><div class="people-more-meta">${player.onsite?'現場新增':'線上報名'}</div>${player.onsite&&ticketGuestRoster(room)?.canEdit?`<button type="button" class="btn btn-danger btn-sm" data-action="commerce-ticket-guest-remove" data-id="${esc(player.id)}" ${pending?'disabled':''}>移除選手</button>`:!player.onsite&&room.phase==='waiting'&&player.registrationId?`<button type="button" class="btn btn-danger btn-sm" data-action="commerce-ticket-remove" data-id="${esc(player.registrationId)}" ${pending?'disabled':''}>移除選手</button>`:'<span class="hint">賽事已開賽，名單僅供查看</span>'}</div></details>`}</td></tr>`).join('');
  const rosterPanel=`<div class="panel"><div class="panel-title">正取選手（${roster.length} / ${capacity}）</div>${roster.length?`<div class="table-scroll people-roster-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>來源</th><th>報到</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty-state">目前沒有已報名的選手。</div>'}</div>`;
  const tools=window.BXHRosterView?.controls({contextKey:currentAuthUid()+':'+room.code,section,enabled:section==='confirmed'})||'';
- const panels={confirmed:rosterPanel,pending:'<div class="panel"><div class="panel-title">待報到（0）</div><div class="empty-state">此 PTN 房間目前設定為免報到；線上報名成功即列入正取。</div></div>',waitlist:'<div class="panel"><div class="panel-title">備取／現場抽籤</div><div class="empty-state">這間 PTN 房尚未啟用備取與現場抽籤。</div></div>',tools:`${guestForm(c,room,pending)}<div class="panel"><div class="panel-title">線上名單同步</div><p class="hint">線上報名會更新正取名單。可手動重新讀取最新房間資料。</p><button type="button" class="btn btn-primary" data-action="commerce-ticket-refresh" ${pending?'disabled':''}>同步最新正取名單</button>${ticketGuestRoster(room)?'':'<p class="hint">積分賽選手須以帳號報名；目前不提供無帳號的現場新增。</p>'}</div>`,staff:delegate||'<div class="panel"><div class="panel-title">工作人員</div><p>目前沒有指定房間代理人。</p></div>',bracket:drawPanel};
+ const panels={confirmed:rosterPanel,pending:'<div class="panel"><div class="panel-title">待報到（0）</div><div class="empty-state">此 PTN 房間目前設定為免報到；線上報名成功即列入正取。</div></div>',waitlist:'<div class="panel"><div class="panel-title">備取／現場抽籤</div><div class="empty-state">這間 PTN 房尚未啟用備取與現場抽籤。</div></div>',tools:`${memberForm(c,room,pending)}${guestForm(c,room,pending)}<div class="panel"><div class="panel-title">線上名單同步</div><p class="hint">線上報名會更新正取名單。可手動重新讀取最新房間資料。</p><button type="button" class="btn btn-primary" data-action="commerce-ticket-refresh" ${pending?'disabled':''}>同步最新正取名單</button>${ticketGuestRoster(room)?'':'<p class="hint">積分賽選手須以帳號報名；目前不提供無帳號的現場新增。</p>'}</div>`,staff:delegate||'<div class="panel"><div class="panel-title">工作人員</div><p>目前沒有指定房間代理人。</p></div>',bracket:drawPanel};
  return subnav+`<div id="people-roster-view">${section==='confirmed'?roomExpansionPanel(c,room,pending):''}${tools}${panels[section]||rosterPanel}</div>`;
 }
 function ticketSettingsPage(c,room,pending,delegate,status){
@@ -637,6 +687,7 @@ function ticketHostManagementPanel(c,room,pending,tab){
  const waiting=room.phase==='waiting';
  const rosterAction=player=>{
   if(!waiting)return '';
+  if(player.memberPending)return memberSeatActions(c,room,player,pending);
   const action=player.onsite?'commerce-ticket-guest-remove':'commerce-ticket-remove';
   const id=player.onsite?(ticketGuestRoster(room)?.canEdit&&player.id):player.registrationId;
   return id?`<button type="button" class="btn btn-ghost btn-sm" data-action="${action}" data-id="${esc(id)}" ${pending?'disabled':''}>移除</button>`:'';
@@ -759,7 +810,7 @@ function schedulePtnRoomCards(c){
 function ptnRoomCard(code,c){
  const snapshot=c.ptnRoomCards[code],room=snapshot?.room;
  const capacity=Number(room?.capacity||c.tickets?.find(ticket=>ticket.boundRoomCode===code)?.capacity||0);
- const count=ticketGuestRoster(room)?room.occupiedCount:Number.isSafeInteger(room?.confirmedCount)?room.confirmedCount:Number.isSafeInteger(room?.eligibleCount)?room.eligibleCount:null;
+ const count=room?.memberSeats?.length?ticketOccupiedCount(room):ticketGuestRoster(room)?room.occupiedCount:Number.isSafeInteger(room?.confirmedCount)?room.confirmedCount:Number.isSafeInteger(room?.eligibleCount)?room.eligibleCount:null;
  const phase=room?.phase==='live'?'進行中':room?.phase==='done'?'已結束':room?.phase==='cancelled'?'已取消':room?.phase==='waiting'?'尚未開始':snapshot?.error?'資料待確認':'讀取中';
  const registration=room?.phase==='waiting'?(room.registrationEnabled===false?'報名已關閉':room.registrationOpenAt>Date.now()?'即將開放':room.registrationCloseAt<=Date.now()?'報名已關閉':'報名中'):'報名已關閉';
  return `<div class="panel tournament-management-card ptn-room-card" style="margin:0;">
@@ -879,6 +930,49 @@ function adminPage(){
  return `<section class="commerce"><h2>商城管理</h2><nav class="btn-row">${[['orders','訂單與對帳'],['products','商品管理'],['config','收款設定'],['cases','扣券案件管理']].map(([id,l])=>`<button class="btn ${c.adminZone===id?'btn-primary':'btn-ghost'}" data-action="commerce-admin-zone" data-id="${id}">${l}</button>`).join('')}</nav>${c.adminZone==='cases'?window.BXHPtnCases.panel(true):`${notices(c)}<button class="btn btn-ghost" data-action="commerce-admin-refresh">重新整理</button>${c.loading?'<p role="status">讀取中……</p>':''}${c.adminZone==='config'?configForm(c):c.adminZone==='products'?`${productForm(c)}<div class="commerce-orders">${(c.products||[]).map(p=>`<button class="panel commerce-order" data-action="commerce-edit-product" data-id="${esc(p.id)}"><strong>${esc(p.name)}</strong><span>${money(p.priceTwd)}｜${esc(({draft:'草稿',published:'上架',disabled:'下架'})[p.status])}</span></button>`).join('')}</div>${c.productsCursor?'<button class="btn btn-ghost" data-action="commerce-products-more">載入更多商品</button>':''}`:orderList(c,true)}`}</section>`;
 }
 async function readOrder(id){const c=context();if(c.loading||c.busy)return;const generation=++c.generation;c.loading=true;c.error='';render();try{const r=await call({action:'order-detail',orderId:id});if(c===context()&&generation===c.generation)c.order=r.order;}catch(e){if(c===context()&&generation===c.generation)c.error=errorMessage(e);}finally{if(c===context()&&generation===c.generation){c.loading=false;render();}}}
+function ptnStartPreview(room){
+ const p=room?.startConfirmationV1;
+ const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+ if(!isPtnCode(room?.code)||typeof room.roomId!=='string'||!room.roomId||p?.version!==1||room.ticketStatus!=='reserved'||room.drawReady!==true||
+    !int(room.rosterRevision,0,Number.MAX_SAFE_INTEGER)||typeof room.drawId!=='string'||!room.drawId||
+    !int(room.startAt,1,Number.MAX_SAFE_INTEGER)||!int(room.stations,1,12)||
+    ![32,64,96,128,160].includes(p.baseCapacity)||!int(p.reserved,0,192-p.baseCapacity)||
+    room.capacity!==p.baseCapacity+p.reserved||!int(room.eligibleCount,2,room.capacity)||
+    p.eligibleCount!==room.eligibleCount||p.activationCharge!==1||
+    p.expansionCharge!==Math.max(0,room.eligibleCount-p.baseCapacity)||p.expansionRelease!==p.reserved-p.expansionCharge||
+    p.battleMode!=='individual'||p.formatType!=='single'||p.playMode!=='standard')return null;
+ return {baseCapacity:p.baseCapacity,reserved:p.reserved,eligibleCount:p.eligibleCount,activationCharge:1,
+  expansionCharge:p.expansionCharge,expansionRelease:p.expansionRelease,stations:room.stations,startAt:room.startAt,
+  code:room.code,roomId:room.roomId,rosterRevision:room.rosterRevision,drawId:room.drawId};
+}
+function openPtnStartConfirmation(c,room){
+ const preview=ptnStartPreview(room);
+ if(!preview||typeof openModal!=='function'){c.error='無法確認本次票券扣用資料，請重新整理賽事。';render();return;}
+ const early=preview.startAt>Date.now(),generation=c.generation,view=c.view,tab=typeof activeTab==='undefined'?null:activeTab;
+ const stat=(label,value)=>`<div class="stat-box"><div class="label">${esc(label)}</div><div class="value small">${esc(value)}</div></div>`;
+ const body=`<div class="commerce-ptn-start-confirm"><p class="hint">${esc(room.name||'PTN 合作賽事')}｜${esc(preview.code)}</p>
+ <p class="badge badge-metal">抽籤已完成</p>
+ ${early?`<div class="banner warn" role="status"><div><b>尚未到預定開賽時間</b><p>預定開賽：${esc(date(preview.startAt))}（台灣時間）<br>確認後將提前開始賽事。</p></div></div>`:''}
+ <div class="grid grid-2">${stat('參賽人數',preview.eligibleCount+' 人')}${stat('戰鬥台',preview.stations+' 台')}${stat('對戰形式','個人戰')}${stat('賽事制度','單淘汰賽')}</div>
+ <p>戰鬥規則：標準規則</p>
+ <div class="panel"><div class="panel-title">票券使用確認</div><dl class="commerce-facts">
+ <dt>啟動券基本容量</dt><dd>${preview.baseCapacity} 人</dd><dt>賽事啟動券</dt><dd>1 張</dd>
+ <dt>預留擴充券</dt><dd>${preview.reserved} 張</dd><dt>本次正式扣除擴充券</dt><dd><strong>${preview.expansionCharge} 張</strong></dd>
+ <dt>解除預留並返還</dt><dd>${preview.expansionRelease} 張</dd></dl></div>
+ <div class="banner warn"><div>確認後將正式扣用上述票券，開始賽事。參賽名單、報名及取消報名功能將鎖定。</div></div></div>`;
+ openModal({type:'generic',title:'正式開賽確認',messageIsHtml:true,message:body,focusCancel:true,cancelLabel:'返回檢查',confirmLabel:early?'確認提前開賽':'確認正式開賽',danger:false,
+  onConfirm:()=>{
+   const live=c.ticketRoom,latest=ptnStartPreview(live);
+   // A stale modal cannot submit against a switched room/account/draw or changed summary.
+   if(c!==context()||c.generation!==generation||c.view!==view||(typeof activeTab==='undefined'?null:activeTab)!==tab||
+      c.busy||c.loading||c.pending||!canOperateTicketRoom(c)||!c.ticketRoomOpen||live?.phase!=='waiting'||
+      live?.code!==ticketRoomCode(c)||!latest||JSON.stringify(latest)!==JSON.stringify(preview)){
+    if(c===context()){c.error='賽事資料已有異動，請重新確認開賽。';render();}return;
+   }
+   return mutate({action:'ticket-room-start',code:preview.code,roomId:preview.roomId,rosterRevision:preview.rosterRevision,drawId:preview.drawId,
+    confirmEarlyStart:early,expectedExpansionCharge:preview.expansionCharge});
+  }});
+}
 async function handle(action,target){
  const c=context(),adminMode=typeof activeTab!=='undefined'&&activeTab==='commerce-admin'&&isSuperAdmin();
  if(c.busy||c.loading)return;
@@ -972,6 +1066,19 @@ async function handle(action,target){
  }
  if(action==='commerce-ticket-back'){c.ticketRoomOpen=false;c.ticketDraft=null;c.error='';c.success='';render();return;}
  if(action==='commerce-ticket-refresh'&&canOperateTicketRoom(c)&&c.ticketRoomOpen)return load('ticket-room-state');
+ if(action==='commerce-ticket-member-link'||action==='commerce-ticket-member-drop'){
+  const room=c.ticketRoom,seat=room?.memberSeats?.find(p=>p.id===id);
+  if(c.pending||!canAddMember(c,room)||!seat)return;
+  const drop=action==='commerce-ticket-member-drop';
+  if(drop&&!confirm(`確定從正取移除 ${seat.name}？`))return;
+  return mutate({action:drop?'ticket-room-member-drop':'ticket-room-member-link',code:room.code,roomId:room.roomId,rosterRevision:room.rosterRevision,seatId:id});
+ }
+ if(action==='commerce-ticket-member-confirm'||action==='commerce-ticket-member-hold'){
+  const room=c.ticketRoom,result=c.memberSearch;
+  if(c.pending||!canAddMember(c,room)||c.peopleSection!=='tools'||result?.room!==room||!/^\d+$/.test(id))return;
+  const player=result.players[Number(id)];if(!player)return;
+  return mutate({action:action==='commerce-ticket-member-hold'?'ticket-room-member-hold':'ticket-room-member-add',code:room.code,roomId:room.roomId,rosterRevision:room.rosterRevision,targetUid:player.uid,identityKey:player.identityKey});
+ }
  if(action==='commerce-ticket-select-delegate'&&ticketManagementView(c)&&c.ticketRoom?.canAssignDelegate&&c.delegateSearch?.code===c.ticketRoom.code&&!c.pending){
   const player=c.delegateSearch.players[Number(id)];
   if(!player||!Number.isInteger(Number(id)))return;
@@ -1044,6 +1151,7 @@ async function handle(action,target){
  if(['commerce-ticket-draw','commerce-ticket-start'].includes(action)&&canOperateTicketRoom(c)&&c.ticketRoomOpen&&!c.pending){
   const room=c.ticketRoom,start=action==='commerce-ticket-start';
   if(!room||room.code!==ticketRoomCode(c)||room.phase!=='waiting'||room.eligibleCount<2||start&&(!room.drawId||room.drawReady===false))return;
+  if(start&&isPtnCode(room.code)&&Object.hasOwn(room,'startConfirmationV1'))return openPtnStartConfirmation(c,room);
   const confirmEarlyStart=start&&Number(room.startAt)>Date.now();
   if(start&&!confirm(confirmEarlyStart?'尚未到預定時間。確定提前開賽並扣用啟動券？':'確定正式開賽並扣用啟動券？'))return;
   if(!start&&room.drawId&&!confirm('確定重新抽籤？'))return;
@@ -1087,6 +1195,22 @@ document.addEventListener('submit',async e=>{
  if(type==='ticket-referee-open'){
   const code=String(values.code||'').trim().toUpperCase();c.refereeSupportError='';
   try{await openTicketRefereeSession(code);}catch(e){if(c===context()){c.refereeSupportError='無法進入裁判台，請核對房號及入席資格。';render();}}return;
+ }
+ if(type==='ticket-member-search'){
+  const room=c.ticketRoom,query=String(values.query||'').trim();
+  if(!canAddMember(c,room)||c.peopleSection!=='tools')return;
+  c.memberSearch=null;c.error='';c.success='';
+  if(query.length<2||query.length>60){c.error='請輸入完整玩家 ID、遊戲 ID 或本名。';render();return;}
+  c.busy=true;render();
+  try{
+   const r=await call({action:'ticket-room-member-search',code:room.code,roomId:room.roomId,rosterRevision:room.rosterRevision,query});
+   if(c!==context()||c.ticketRoom!==room||!canAddMember(c,room))return;
+   if(r.code!==room.code||r.roomId!==room.roomId||r.rosterRevision!==room.rosterRevision||!Array.isArray(r.players)||
+      r.players.some(p=>!p?.name||!p.uid||!p.identityKey))throw Error('registration-roster-stale');
+   c.memberSearch={room,query,players:r.players};
+  }catch(e){if(c===context()&&c.ticketRoom===room)c.error=ticketRoomMutationError(e);}
+  finally{if(c===context()){c.busy=false;render();}}
+  return;
  }
  if(type==='ticket-guest-add'){
   const room=c.ticketRoom;
@@ -1187,6 +1311,9 @@ document.addEventListener('input',e=>{
  if(e.target.closest?.('[data-commerce-form="ticket-expand"]')&&e.target.name==='quantity'){const c=context(),room=c.ticketRoom,q=Number(e.target.value),total=document.querySelector('[data-room-expansion-total]');if(total&&expansionAvailable(room))total.textContent=Number.isSafeInteger(q)&&q>=1&&q<=expansionUseLimit(c,room)?'擴充後正取上限：'+(room.capacity+q)+' 人':'請輸入有效使用張數。';return;}
  if(e.target.matches?.('[data-expansion-quantity]')){const c=context(),p=visibleProducts(c).find(p=>p.id===c.productId),q=Number(e.target.value),total=document.querySelector('[data-expansion-total]');const limit=purchaseLimit(p);if(limit&&total){const valid=Number.isSafeInteger(q)&&q>=1&&q<=limit;if(valid)c.purchaseQty=q;total.textContent=valid?'合計 '+money(p.priceTwd*q):'請輸入有效購買張數。';}return;}
  const form=e.target.form?.dataset.commerceForm?e.target.form:e.target.closest?.('[data-commerce-form]');if(!form)return;const c=context(),v=Object.fromEntries(new FormData(form));
+ if(form.dataset.commerceForm==='ticket-member-search'){
+  c.memberSearch=null;form.parentElement?.querySelector('[data-member-results]')?.replaceChildren();return;
+ }
  if(form.dataset.commerceForm==='ticket-guest-add'&&guestEditable(c,c.ticketRoom))c.guestDraft={code:c.ticketRoom.code,roomId:c.ticketRoom.roomId,names:v.names};
  if(form.dataset.commerceForm==='ticket-schedule'&&ticketManagementView(c))c.scheduleDraft=v;
  if(form.dataset.commerceForm==='ticket-stations'&&ticketManagementView(c))c.stationDraft=v.stations;
