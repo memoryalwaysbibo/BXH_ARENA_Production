@@ -3635,6 +3635,11 @@
       catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure('checkin-save',payload?.code,e); throw e; }
     },
 
+    async commitRevertEligibleStart(payload){
+      if(window.BXH_REVERT_MATCH_START_RELEASE_V1!==true||!window.BXH_REVERT_MATCH_START_START_ROOMS?.includes(payload?.code))throw Error('feature-disabled');
+      return callEngagementFunction('revertMatchStartV1',{action:'start',payload},30000);
+    },
+
     async commitRegistrationLifecycle(kind,payload){
       if(!['draw','start'].includes(kind)||!window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(payload?.code))throw Error('registration-queue-disabled');
       try { return await callEngagementFunction(kind==='draw'?'registrationDrawV2':'registrationStartV2',payload,30000); }

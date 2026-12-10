@@ -175,6 +175,20 @@ async function localScoreQuiescent({code,roomId,matches,uploads,busyKeys,readQue
   return Array.isArray(rows)&&!rows.some(r=>!r||typeof r.tournamentCode!=='string'||r.tournamentCode.toUpperCase()===code.toUpperCase())&&localClear();
  }catch{return false;}finally{clearTimeout(timer);}
 }
+// Keep the existing draw controller. The staged start writer uses the existing
+// cloud receipt controller for START only, never a parallel draw flow.
+function combineStartController(draw,start){
+ let last=draw;
+ const active=()=>start.blocked()?start:draw.blocked()?draw:last;
+ return {...draw,server:true,
+  start:early=>{if(draw.blocked())return Promise.resolve(false);last=start;return start.start(early);},
+  begin:options=>{if(start.blocked())return Promise.resolve(false);last=draw;return draw.begin(options);},
+  blocked:()=>draw.blocked()||start.blocked(),status:()=>active().status(),
+  retry:()=>active().retry(),
+  submit:()=>active()===start?(start.status().pending?start.retry():Promise.resolve(false)):draw.submit(),
+  discard:()=>start.blocked()?false:draw.discard?.(),
+  verify:snapshot=>start.blocked()?Promise.resolve(false):draw.verify(snapshot)};
+}
 // Runtime entry contract. Capability must come from a verified server adapter
 // bound to the current actor, room and draw; rendering never fetches evidence.
 function createEntry(ctx){
@@ -231,7 +245,7 @@ function renderButton(model){
  return '<button type="button" class="btn btn-danger" data-action="revert-match-start"'+(model.disabled?' disabled':'')+hint+'>'+model.label+'</button>';
 }
 function buttonHtml(input){return renderButton(buttonModel(input));}
-const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice,createEntry,createTransport,localScoreQuiescent});
+const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice,createEntry,createTransport,localScoreQuiescent,combineStartController});
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.BXHRevertMatchStart=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -11851,7 +11851,8 @@ function bracketCommitController(){
  if(!window.BXHBracketCommit)return null;
  const roomId=state.id,code=state.cloudCode,actorUid=firebaseUser?.uid||null;
  const server=!!code&&Array.isArray(window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS)&&window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS.includes(code);
- const key=String(actorUid||currentRole||'local')+':'+String(code||roomId)+(server?':v2:'+roomId:'');
+ const stagedStart=!server&&state.meta?.ladderMode!=='ranked'&&window.BXH_REVERT_MATCH_START_RELEASE_V1===true&&window.BXH_REVERT_MATCH_START_START_ROOMS?.includes(code)&&typeof window.BXHRevertMatchStart?.combineStartController==='function';
+ const key=String(actorUid||currentRole||'local')+':'+String(code||roomId)+(server?':v2:'+roomId:stagedStart?':revert-start:'+roomId:'');
  if(bracketCommitContext?.key===key)return bracketCommitContext.controller;
  const current=()=>state.id===roomId&&state.cloudCode===code&&(firebaseUser?.uid||null)===actorUid;
  let storage;try{storage=window.sessionStorage;}catch{}
@@ -11921,6 +11922,18 @@ function bracketCommitController(){
   changed:()=>{if(current())renderPreservingScroll();},
   success:()=>{adminOperationalFailure=null;activeTab='people';render();showToast(code?'上傳成功':'儲存成功');}
  });
+ if(stagedStart){
+  const start=window.BXHBracketCommit.createServer({key,code,roomId,storage,current,state:()=>state,includeStartDrawRevision:true,
+   operationId:()=>window.crypto.randomUUID(),
+   send:(kind,payload)=>{if(kind!=='start')throw Error('feature-disabled');return window.cloudSync.commitRevertEligibleStart(payload);},
+   read:()=>window.cloudSync.readBracketFromServer(code),
+   apply:snapshot=>{state=snapshot;void saveRecord(state).catch(e=>console.warn('[bracket local cache]',e));},
+   changed:()=>{if(current())renderPreservingScroll();},
+   success:()=>{adminOperationalFailure=null;publicTournamentsCache=null;myRegistrationsCache=null;resetAdminRegistrationsCache();activeTab='referee';render();showToast('賽事正式開始｜參賽名單與報名功能已鎖定');}
+  });
+  const combined=window.BXHRevertMatchStart.combineStartController(controller,start);
+  bracketCommitContext={key,controller:combined};return combined;
+ }
  bracketCommitContext={key,controller};return controller;
 }
 // Dormant until a reviewed authenticated cloud adapter supplies room-specific

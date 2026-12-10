@@ -89,3 +89,16 @@ test('remake checks local/cloud pending work again after second dialog before su
  await entry.open();await f.modals[0].onConfirm();assert.equal(f.calls.preview,1);
  await f.modals[1].onConfirm();assert.equal(checks,2);assert.equal(f.calls.submit,0);assert.equal(entry.blocked(),false);
 });
+
+test('existing draw and staged start controllers share lock without redirecting draw to start service',async()=>{
+ const {combineStartController}=require('../modules/main-app/revert-match-start.js');
+ let drawPending=false,startPending=false,called=[];
+ const draw={blocked:()=>drawPending,status:()=>({pending:drawPending,action:'draw'}),begin:async()=>{called.push('draw');return true;},verify:async()=>true,retry:async()=>{called.push('draw-retry');},submit:async()=>{called.push('draw-submit');}};
+ const start={blocked:()=>startPending,status:()=>({pending:startPending,action:'start'}),start:async()=>{called.push('start');return true;},retry:async()=>{called.push('start-retry');}};
+ const c=combineStartController(draw,start);
+ assert.equal(await c.begin(),true);assert.equal(await c.start(false),true);
+ drawPending=true;assert.equal(await c.start(false),false);drawPending=false;
+ startPending=true;assert.equal(await c.begin(),false);assert.equal(c.blocked(),true);await c.submit();
+ startPending=false;assert.equal(await c.submit(),false);
+ assert.deepEqual(called,['draw','start','start-retry']);
+});
