@@ -55,7 +55,7 @@ const publicVenueFromTournament=()=>({}),renderVenueNavigationMenu=()=>'',isGues
 const TARGET_GROUP_LABELS={open:'公開組'},TARGET_GROUP_DESCRIPTIONS={open:'不限年齡，符合活動規則者皆可參加。'},REGISTRATION_STATUS_LABELS={open:'報名中',closed:'報名截止',started:'已開始',full:'已額滿'};
 let tournamentDetailCode='LOCAL-ONLY',tournamentDetailData=null,tournamentDetailLoading=false,tournamentDetailError=null,tournamentDetailMyRegs=[],tournamentDetailMyReg=null,tournamentDetailBusy=false,tournamentDetailChildConfirmed=false;
 const bindDynamicInputs=()=>{};
-function renderCommunityRoomApp(){return fixture.screen==='settings'?'<main>'+window.BXHCommunityHostFeature.renderCommunitySettings()+'</main>':'<main>'+renderPeopleManagement()+'</main>'}
+function renderCommunityRoomApp(){if(fixture.screen==='settings'&&communityRoomActiveTab==='live')return '<main>'+window.BXHCommunityHostFeature.renderCommunityRoomOverview()+'</main>';return fixture.screen==='settings'?'<main>'+window.BXHCommunityHostFeature.renderCommunitySettings()+'</main>':'<main>'+renderPeopleManagement()+'</main>'}
 function render(){reconcileRegistrationRosterContext();const app=document.getElementById('app');if(fixture.screen==='settings'||fixture.screen==='people'){renderCommunityRoomPreservingSettings(app);return;}communitySettingsRenderedContext=null;app.innerHTML=renderTournamentDetailScreen()}
 function showPeople(){fixture.screen='people';appPhase='community-room';communityRoomActiveTab='people';activeTab='live';peopleRosterSection='confirmed';render();}
 function serverRegistersPlayer(){const row={registrationId:'server-reg',status:'confirmed',publicName:'新報名選手'};fixture.rows=[row];fixture.cloud.players=[{id:'server-player',name:'新報名選手',source:'online',registrationId:'server-reg',checkedIn:true}];fixture.cloud.registrationRosterRevision=1;fixture.cloud.updatedAt=Date.now();fixture.onRegistrationSnapshot(fixture.rows);}
@@ -91,10 +91,15 @@ const styles=['core-competition','auth-player','player-center-hunter','lobby-com
    assert.equal(await overview.getByRole('button',{name:'分享／QR'}).isVisible(),true);
    assert.equal(await overview.getByRole('button',{name:'抽籤與開賽'}).getAttribute('data-section'),'bracket');
    await page.evaluate(()=>render());
+   const capacityField=page.locator('#cset-capacity');
+   await capacityField.focus();
+   await capacityField.press('ControlOrMeta+a');
+   assert(await capacityField.evaluate(input=>{render();return input===document.activeElement;}),'An unchanged update must keep the selected number field mounted');
+   await page.keyboard.insertText('40');
+   assert.equal(await capacityField.inputValue(),'40');
    await page.locator('#cset-capacity').fill('');await page.locator('#cset-registration-enabled').check();
    const schedule=page.locator('#community-settings-schedule');
-   assert.equal(await schedule.getAttribute('open'),null);
-   await schedule.locator('summary').click();
+   assert.equal(await schedule.getAttribute('open'),'');
    await page.locator('#cset-start').fill('01:25');
    await page.locator('#community-settings-access summary').click();
    assert.equal(await page.locator('#cset-access-password').isVisible(),false);
@@ -137,43 +142,48 @@ const styles=['core-competition','auth-player','player-center-hunter','lobby-com
    assert.equal(await schedule.getAttribute('open'),'');
    assert.equal(await page.locator('#cset-registration-enabled').isChecked(),true);
    assert.equal(await page.locator('#cset-access-password').inputValue(),'local-review-pass');
-   assert.equal(await page.locator('#cset-capacity').evaluate(input=>input.dataset.communityDraftInvalid),'true');
+   assert.equal(await page.locator('#cset-capacity').evaluate(input=>input.validity.badInput||input.dataset.communityDraftInvalid==='true'),true);
    if(size.name==='narrow-mobile'){
      assert.deepEqual(errors,[]);
      await page.screenshot({path:path.join(output,size.name+'-settings.png'),animations:'disabled'});
      checks.push(size.name+': overview, native input bounds, fixed save, and settings draft PASS');
      continue;
    }
-   await page.getByRole('button',{name:'儲存一般賽事設定',exact:true}).click();
+   await page.getByRole('button',{name:'儲存房間設定',exact:true}).click();
    assert.equal(await page.evaluate(()=>fixture.saves),0,'Invalid native input must not become an intentional unlimited capacity');
    await page.locator('#cset-capacity').fill('7');await page.locator('#cset-capacity').fill('');
 
    await page.screenshot({path:path.join(output,size.name+'-settings.png'),fullPage:true,animations:'disabled'});
-   await page.getByRole('button',{name:'儲存一般賽事設定',exact:true}).click();
+   await page.getByRole('button',{name:'儲存房間設定',exact:true}).click();
    await page.waitForFunction(()=>fixture.cloud?.meta.communityQuickRegistration===true&&!communitySettingsSaving);
    assert.equal(await page.evaluate(()=>fixture.cloud.meta.registrationCapacity),null);
    assert.equal(await page.evaluate(()=>fixture.cloud.meta.registrationStatus),'open');
    assert.equal(await page.evaluate(()=>fixture.cloud.meta.stations),2);
    assert.equal(await page.evaluate(()=>fixture.cloud.meta.startTime),'01:25');
+   await overview.waitFor({state:'visible'});
+   assert.equal(await page.evaluate(()=>communityRoomActiveTab),'live');
+   await page.evaluate(()=>{communityRoomActiveTab='settings';render();});
    assert.equal(await page.locator('#cset-access-password').inputValue(),'');
    assert.equal(await page.evaluate(()=>fixture.accessCalls),1);
    assert.equal(await page.evaluate(()=>JSON.stringify([fixture.cloud,fixture.local]).includes('local-review-pass')),false,'Password draft must never enter persistent room snapshots');
-   assert.equal(await page.getByRole('button',{name:'儲存一般賽事設定',exact:true}).isEnabled(),true);
+   assert.equal(await page.getByRole('button',{name:'儲存房間設定',exact:true}).isEnabled(),true);
    await page.screenshot({path:path.join(output,size.name+'-saved.png'),fullPage:true,animations:'disabled'});
    // The just-rendered save button must be usable again, not left in its busy state.
-   await page.getByRole('button',{name:'儲存一般賽事設定',exact:true}).click();
+   await page.getByRole('button',{name:'儲存房間設定',exact:true}).click();
    await page.waitForFunction(()=>fixture.saves===2&&!communitySettingsSaving);
    assert.equal(await page.evaluate(()=>fixture.accessCalls),1,'Repeated settings save must not configure the cleared password again');
-   await page.locator('#cset-capacity').fill('0');await page.getByRole('button',{name:'儲存一般賽事設定',exact:true}).click();
+   await overview.waitFor({state:'visible'});
+   await page.evaluate(()=>{communityRoomActiveTab='settings';render();});
+   await page.locator('#cset-capacity').fill('0');await page.getByRole('button',{name:'儲存房間設定',exact:true}).click();
    assert.equal(await page.evaluate(()=>fixture.saves),2);
    assert.match(await page.evaluate(()=>fixture.toasts.at(-1).message),/大於 0/);
    await page.locator('#cset-capacity').fill('8');await page.evaluate(()=>fixture.fail=true);
-   await page.getByRole('button',{name:'儲存一般賽事設定',exact:true}).click();
+   await page.getByRole('button',{name:'儲存房間設定',exact:true}).click();
    await page.waitForFunction(()=>fixture.saves===3&&!communitySettingsSaving);
    assert.equal(await page.evaluate(()=>state.meta.registrationCapacity),null);
    assert.equal(await page.evaluate(()=>fixture.toasts.at(-1).error),true);
    assert.equal(await page.locator('#cset-capacity').inputValue(),'8','Rejected settings retain the editable draft');
-   assert.equal(await page.getByRole('button',{name:'儲存一般賽事設定',exact:true}).isEnabled(),true);
+   assert.equal(await page.getByRole('button',{name:'儲存房間設定',exact:true}).isEnabled(),true);
    await page.screenshot({path:path.join(output,size.name+'-rejected-save.png'),fullPage:true,animations:'disabled'});
    // Restore the persisted in-memory snapshot rather than trusting the active UI.
    await page.evaluate(()=>{communityRoomSnapshotGeneration++;communitySettingsRenderedContext=null;state=JSON.parse(JSON.stringify(fixture.cloud));render()});
@@ -214,7 +224,7 @@ const styles=['core-competition','auth-player','player-center-hunter','lobby-com
    assert.equal(await page.evaluate(()=>fixture.catchups),caughtUp,'repeat snapshots must not loop owner writes');
    assert.equal(await page.getByRole('cell',{name:'新報名選手',exact:true}).count(),1);
    await page.screenshot({path:path.join(output,size.name+'-host-roster.png'),fullPage:true,animations:'disabled'});
-   const nav=await page.locator('.people-subnav [data-section]').evaluateAll(nodes=>nodes.map(x=>x.getAttribute('data-section')));assert.deepEqual(nav,['confirmed','pending','checked','waitlist','tools','bracket']);
+   const nav=await page.locator('.people-subnav [data-section]').evaluateAll(nodes=>nodes.map(x=>x.getAttribute('data-section')));assert.deepEqual(nav,['confirmed','pending','checked','waitlist','tools','bracket','staff']);
    await page.evaluate(()=>{peopleRosterSection='checked';render();});
    await page.getByRole('cell',{name:'新報名選手',exact:true}).waitFor({state:'visible'});assert.equal(await page.evaluate(()=>fixture.saves),savesBeforeRoster);
    assert.equal(await page.locator('[data-section="staff"]').count(),1,'legacy staff management remains accessible');

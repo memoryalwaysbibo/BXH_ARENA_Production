@@ -44,10 +44,11 @@ function renderInventoryPage(){
  const selected=(c.items||[]).find(i=>i.id===c.selectedId);
  const input=(key,label,extra='')=>`<div class="field"><label for="inventory-${key}">${label}</label><input id="inventory-${key}" data-inventory-field="${key}" value="${esc(d[key]||'')}" ${extra} ${lock?'disabled':''}></div>`;
  return `<section class="panel"><div class="panel-title"><span>🎒 我的道具</span><button class="btn btn-ghost btn-sm" data-action="inventory-refresh" ${c.loading||c.busy?'disabled':''}>重新整理</button></div>
+ ${window.BXHAccountTickets?.page() || ''}
  <p class="hint">道具綁定帳號，不可轉讓。相同道具依發放批次列出，來源與期限各自保存；過期保留紀錄。</p>
  ${c.error?`<p class="auth-error" role="alert">${esc(c.error)}</p>`:''}${c.success?`<p class="hint" role="status">${esc(c.success)}</p>`:''}
  <div class="grid grid-2 inventory-grid">${(c.items||[]).map(i=>`<article class="panel inventory-card">${inventoryImage(i.imageUrl)?`<img class="inventory-image" src="${esc(inventoryImage(i.imageUrl))}" alt="${esc(i.name)}" loading="lazy" referrerpolicy="no-referrer">`:'<div class="inventory-image inventory-placeholder" aria-hidden="true">🎟️</div>'}<div><h3>${esc(i.name)}</h3><p><b>數量 ${Number(i.quantity)||0}</b> · ${inventoryStatus(i,c)}${i.consumable===true?' · 可消耗':' · 不可消耗'}</p><p class="mailbox-body">${esc(i.purpose)}</p><p class="hint">期限：${i.expiresAt==null?'無期限':esc(mailboxDate(i.expiresAt))+'（台灣時間）'}<br>來源：${esc(i.source)}<br>取得：${esc(mailboxDate(i.createdAt))}<br>道具代碼：${esc(i.itemCode)}</p><button class="btn btn-ghost btn-sm" data-action="inventory-history" data-item-id="${esc(i.id)}" ${c.busy||c.loading?'disabled':''}>發放／使用紀錄</button></div></article>`).join('')}</div>
- ${c.loading?'<p role="status">正在載入道具……</p>':c.items&&!c.items.length?'<div class="empty-state">目前沒有道具，收到票券或活動獎勵後會顯示在這裡。</div>':''}
+ ${c.loading?'<p role="status">正在載入道具……</p>':c.items&&!c.items.length?'<div class="empty-state">目前沒有其他道具。</div>':''}
  ${c.nextCursor?`<button class="btn btn-ghost" data-action="inventory-more" ${c.loading||c.busy?'disabled':''}>載入更多道具</button>`:''}
  ${selected?`<section class="panel"><div class="panel-title">${esc(selected.name)}｜發放／使用紀錄</div>${c.events.map(e=>`<p class="mailbox-body">${esc(mailboxDate(e.createdAt))}｜${esc(({grant:'發放',consume:'使用',refund:'退還'})[e.kind]||'異動')} ${e.delta>0?'+':''}${Number(e.delta)}｜剩餘 ${Number(e.balance)}<br>來源：${esc(e.source)}<br><small>紀錄：${esc(e.operationId)}</small></p>`).join('')}${c.historyLoaded&&!c.events.some(e=>e.kind==='consume')?'<p class="hint">目前已載入的紀錄中沒有使用紀錄。</p>':''}${c.historyCursor?`<button class="btn btn-ghost" data-action="inventory-history-more" ${c.busy?'disabled':''}>更多紀錄</button>`:''}</section>`:''}
 </section>`;
@@ -83,7 +84,7 @@ async function handleInventory(action,target){
   if(action==='inventory-grant'){c.error=c.busy?'道具操作仍在處理中，請勿重複送出。':'道具資料仍在載入，請稍候後再試。';c.success='';render();}
   return;
  }
- if(action==='inventory-refresh'){c.selectedId='';await loadInventory();return;}
+ if(action==='inventory-refresh'){void window.BXHAccountTickets?.refresh();c.selectedId='';await loadInventory();return;}
  if(action==='inventory-more'){if(c.nextCursor)await loadInventory(true);return;}
  if(action==='inventory-history'||action==='inventory-history-more'){
   const more=action==='inventory-history-more';

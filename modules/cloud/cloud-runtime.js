@@ -934,9 +934,10 @@
     if(!functionsHandle || !fnx) throw new Error("service-unavailable");
     try{
       const v3Call=name==='createRegistrationRoomV3'||name==='registrationFlowV3';
-      if(v3Call||['hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2','revertMatchStartV1'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand'].includes(payload?.action))){
+      const ptnChargeReview=name==='commerceService'&&(payload?.action==='admin-ptn-charge-review'||/^(admin-)?ptn-case-/.test(payload?.action||''));
+      if(v3Call||ptnChargeReview||['ptnAdminReset','hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2','setOfficialLobbyListing','revertMatchStartV1'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-member-search','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop','ticket-room-member-add','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand'].includes(payload?.action))){
         const verification=ensureHunterClashAppCheck().then(()=>true);
-        const verified = await withTimeout(v3Call?verification.catch(()=>false):verification,15000,false);
+        const verified = await withTimeout((v3Call||ptnChargeReview)?verification.catch(()=>false):verification,15000,false);
         if(!verified){const err=new Error('網站驗證未完成，請重新嘗試。');err.code='functions/permission-denied';err.details={reason:'app-check-unavailable'};throw err;}
         if(epoch!==engagementSessionEpoch || uid!==(firebaseUser&&firebaseUser.uid)) throw new Error('stale-session');
       }
@@ -1099,6 +1100,10 @@
   }
   window.engagementService={
     registrationV3Operation,
+    async setOfficialLobbyListing(payload){
+      if(window.BXH_LOBBY_LISTING_V1!==true)throw Error('lobby-listing-unavailable');
+      return callEngagementFunction('setOfficialLobbyListing',payload,30000);
+    },
     async createRegistrationRoomV3(payload){
       const uid=authHandle?.currentUser?.uid;
       if(!authReady||!uid)throw Error('auth-required');
@@ -1136,7 +1141,7 @@
         }
         throw Error('registration-operation-unconfirmed');
       }
-      if(['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand'].includes(action))return callEngagementFunction('registrationRosterQueueV2',{...payload,action,...(unassigned?{}:{code})},30000);
+      if(['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-member-search','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop','ticket-room-member-add','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand','ticket-room-guest-add','ticket-room-guest-remove'].includes(action))return callEngagementFunction('registrationRosterQueueV2',{...payload,action,...(unassigned?{}:{code})},30000);
       if(['ticket-room-draw','ticket-room-start'].includes(action))return callEngagementFunction(action==='ticket-room-draw'?'registrationDrawV2':'registrationStartV2',{...payload,code},30000);
       throw Error('invalid-action');
     },
@@ -1470,6 +1475,12 @@
       await ensureHunterClashAppCheck();
       return (await fnx.httpsCallable(functionsHandle,"readArenaHomeR2",{timeout:15000})(request)).data;
     },
+    // Candidate transport stays disabled by its explicit R2 flag; no data writes.
+    async submitHomepageR2BrowserMeasurement(event){
+      if(window.BXHHomepageR2?.transportEnabled!==true||!cloudEnabled||!functionsHandle||!fnx)return;
+      await ensureHunterClashAppCheck();
+      return (await fnx.httpsCallable(functionsHandle,"recordArenaHomeR2BrowserMeasurement",{timeout:5000})(event)).data;
+    },
     watchArenaHomeR2Version(next,fail){
       if(!cloudEnabled||!fx?.onSnapshot)throw Error("homepage-r2-unavailable");
       return fx.onSnapshot(fx.doc(dbHandle,"arenaHomeR2","version"),{includeMetadataChanges:true},snap=>{
@@ -1482,6 +1493,15 @@
     watchLobbyRegistrationRoster(code,next,fail){
       if(!cloudEnabled||typeof next!=="function"||!/^BXH-[A-Z0-9]{4,16}$/.test(String(code||"")))throw Error("lobby-roster-unavailable");
       return fx.onSnapshot(fx.doc(dbHandle,"lobbyRegistrationRosters",code),{includeMetadataChanges:true},snap=>{
+        next(snap.exists()&&!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites?snap.data():null);
+      },fail);
+    },
+
+    // Separate PTN projection; server Rules remain the authority. Never access V1.
+    watchPtnLobbyRoster(code,next,fail){
+      const enabled=code==="PTN-302FA7"?window.BXH_PTN_LOBBY_ROSTER_PILOT===true:window.BXH_PTN_LOBBY_ROSTER_STANDARD_ENABLED===true&&/^PTN-[A-Z0-9]{6}$/.test(code||"");
+      if(!cloudEnabled||!enabled||typeof next!=="function")throw Error("ptn-roster-unavailable");
+      return fx.onSnapshot(fx.doc(dbHandle,"ptnLobbyRosters",code),{includeMetadataChanges:true},snap=>{
         next(snap.exists()&&!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites?snap.data():null);
       },fail);
     },
@@ -3309,6 +3329,13 @@
           && !partnerSession && !testerSession
           && m.eventAuthority==="official"
           && m.battleMode!=="team" && m.playMode!=="enchantment";
+        // Keep this candidate disabled until all independent listing paths are
+        // ready. Never silently create a listed room from a requested hidden draft.
+        if(window.BXH_LOBBY_LISTING_V1===true&&data.lobbyListed===false){
+          if(!trustedAutoSeatCreate)throw Object.assign(new Error("lobby-listing-create-unavailable"),{code:"lobby-listing-create-unavailable"});
+          privatePayload.lobbyListed=false;
+          publicPayload.lobbyListed=false;
+        }
         if(trustedAutoSeatCreate){
           if(!creatorUid||!functionsHandle||!fnx||typeof fnx.httpsCallable!=="function")
             throw Object.assign(new Error("auto-seat-create-unavailable"),{code:"auto-seat-create-unavailable"});
@@ -3386,6 +3413,7 @@
           return lifecycle?await lifecycle.read(String(code).toUpperCase(),confirmed.data().scoreStorage||{}):{ok:false,reason:'bucket-client-disabled'};
         }
         const parsed = JSON.parse(d.data);
+        parsed.lobbyListed=d.lobbyListed!==false; // independent discovery bit; never infer from privacy
         if(d.eventAuthority==="community"&&d.communityQuickRegistration===true&&Number.isSafeInteger(d.communityParticipantCount)&&d.communityParticipantCount>=0)parsed.communityParticipantCount=d.communityParticipantCount;
         if(d.ladderPointsAwarded===true) parsed.ladderPointsAwarded=true;
         if(d.ladderSeasonId) parsed.ladderSeasonId=d.ladderSeasonId;

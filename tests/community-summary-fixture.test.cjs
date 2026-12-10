@@ -26,6 +26,14 @@ test('on-site summary derives authoritative count and safe public fields without
   assert.equal(project(f).changed,false,'a completed repair is idempotent');
 });
 
+test('default open room projects on-site entrants and still rejects registration records',()=>{
+  const f=fixture();
+  for(const doc of [f.tournament,f.pub,f.state.meta])doc.registrationEnabled=true;
+  assert.equal(project(f).count,4);
+  f.registrations.push({status:'confirmed'});
+  assert.throws(()=>project(f),/unsupported-online-registration/);
+});
+
 test('generated pending draw, byes and idle/ready courts survive summary unchanged',()=>{
   const f=fixture();const matches=[{id:'m1',a:{playerId:'host'},b:{playerId:'a'},status:'ready',scoreA:0,scoreB:0},
     {id:'bye',isBye:true,completed:true,winnerId:'b',status:'completed'}];
@@ -37,7 +45,7 @@ for(const [label,change] of [
   ['inactive account',f=>f.user.active=false],['disabled account',f=>f.user.accountStatus='disabled'],['other owner',f=>f.tournament.ownerUid='other'],
   ['creator mismatch',f=>f.tournament.createdBy='other'],['public owner mismatch',f=>f.pub.ownerUid='other'],['official event',f=>f.tournament.eventAuthority='official'],
   ['legacy room',f=>delete f.pub.communityQuickRegistration],['team event',f=>f.tournament.battleMode='team'],
-  ['enabled online registration',f=>f.pub.registrationEnabled=true],['registration record',f=>f.registrations.push({status:'cancelled'})],
+  ['public registration mode mismatch',f=>f.pub.registrationEnabled=true],['registration record',f=>f.registrations.push({status:'cancelled'})],
   ['nonzero counter',f=>f.pub.confirmedCount=1],['stale online player',f=>f.state.players.push({id:'online',source:'online'})],
   ['registration identity',f=>f.state.players[0].registrationId='reg'],['online waitlist',f=>f.state.waitlistPlayers.push({id:'wait',registrationId:'r'})],
   ['duplicate account alias',f=>f.state.players[1].accountUid='host'],['counterpart capacity mismatch',f=>f.pub.capacity=10],

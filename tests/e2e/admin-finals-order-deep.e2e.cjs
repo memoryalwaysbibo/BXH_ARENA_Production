@@ -46,7 +46,7 @@ test('official single elimination enforces bronze before championship final', as
   // createSuperAdmin signs the account into the Auth emulator. Depending on
   // observer timing, ARENA may already enter admin mode or briefly show login.
   await page.waitForFunction(()=>{
-    return !!document.querySelector('[data-action="cloud-admin-new-tournament"]') ||
+    return !!document.querySelector('[data-action="management-create-menu"]') ||
            !!document.querySelector('#auth-username');
   },null,{timeout:30000});
 
@@ -57,7 +57,7 @@ test('official single elimination enforces bronze before championship final', as
   }
 
   await page.waitForFunction(()=>{
-    return !!document.querySelector('[data-action="cloud-admin-new-tournament"]') ||
+    return !!document.querySelector('[data-action="management-create-menu"]') ||
       !!document.querySelector('[data-action="select-role-admin"]');
   },null,{timeout:60000});
   if(await page.locator('[data-action="select-role-admin"]').isVisible().catch(()=>false)){
@@ -68,6 +68,7 @@ test('official single elimination enforces bronze before championship final', as
       await page.locator('[data-action="admin-login-submit"]').click();
     }
   }
+  await page.getByRole('button',{name:'＋ 新增賽事',exact:true}).click({timeout:60000});
   await expect(page.locator('[data-action="cloud-admin-new-tournament"]').first()).toBeVisible({timeout:60000});
   await page.locator('[data-action="cloud-admin-new-tournament"]').first().click();
 

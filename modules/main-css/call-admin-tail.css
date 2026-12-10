@@ -671,3 +671,36 @@ body .modal-overlay.confirmation-overlay{z-index:2100!important;}
 }
 
 
+
+/* Tournament management V6: compact, existing skin tokens and existing actions. */
+.management-v6-page{min-width:0;max-width:100%}
+.management-v6-heading,.management-v6-resume,.management-v6-pager,.management-v6-list-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.management-v6-heading{margin:0 0 10px}.management-v6-heading h2{margin:0;font-size:20px;color:var(--white)}
+.management-v6-heading .btn-row{margin:0;gap:6px;flex-wrap:nowrap}.management-v6-heading .btn{min-height:44px;padding:6px 9px;font-size:12px}
+.management-v6-heading .management-v6-refresh{width:44px;font-size:21px;padding:0}
+.management-v6-page .management-v6-resume,.management-v6-page .management-v6-filters,.management-v6-page .management-v6-card,.management-v6-page .management-v6-pager{padding:11px;box-sizing:border-box;min-width:0}
+.management-v6-resume small,.management-v6-resume strong{display:block;overflow-wrap:anywhere}.management-v6-resume small{font-size:11px;color:var(--metal)}.management-v6-resume .btn{min-height:42px;font-size:12px}
+.management-v6-search{display:flex;align-items:center;gap:6px;margin:0 0 8px;min-width:0}.management-v6-search input{flex:1 1 0;width:0;min-width:0;height:44px;box-sizing:border-box;font-size:16px;margin:0}.management-v6-search .btn{min-height:44px;padding:6px 8px;white-space:nowrap}
+.management-v6-type{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:1px 0 9px;font-size:13px;color:var(--metal);font-weight:700}
+.management-v6-type-options{display:flex;gap:4px;flex-wrap:wrap}
+.management-v6-type-options button{position:relative;min-height:32px;padding:4px 7px;border:1px solid var(--border);border-radius:6px;background:var(--panel-2);color:var(--metal);font:inherit;cursor:pointer}
+.management-v6-type-options button::after{content:"";position:absolute;inset:-6px 0}
+.management-v6-type-options button[aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:rgba(var(--accent-rgb),.1)}
+.management-v6-type-options button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.tournament-owner-filter.management-v6-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:0;padding:0;overflow:visible}
+.management-v6-tabs button{min-width:0;min-height:60px;height:60px;padding:5px 1px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;white-space:nowrap;border-radius:6px;line-height:1.2;font-size:12px}
+.management-v6-tabs b{font-size:19px;margin:0;opacity:1;font-variant-numeric:tabular-nums}
+.management-v6-type-options button{font-size:13px}
+.management-v6-page .management-v6-ptn{padding:0}.management-v6-ptn>summary{padding:11px;display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;min-height:46px}.management-v6-ptn>summary::-webkit-details-marker{display:none}.management-v6-ptn>summary strong{color:var(--gold);font-size:14px}.management-v6-ptn>summary span{margin-left:auto;font-size:12px;color:var(--metal)}.management-v6-ptn>summary:after{content:"⌄";color:var(--metal)}.management-v6-ptn[open]>summary:after{transform:rotate(180deg)}.management-v6-ptn-body{padding:0 8px 8px}
+.management-v6-list-heading{margin:10px 0 7px}.management-v6-list-heading .hint{margin:0;text-align:right;font-size:11px}
+.management-v6-list{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.management-v6-card-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.management-v6-card-heading strong{font-size:16px;line-height:1.35}.management-v6-card-heading .badge{flex-shrink:0}
+.management-v6-card .management-v6-meta{margin:4px 0 5px;overflow-wrap:anywhere;font-size:12px}
+.management-v6-card-bottom{display:flex;align-items:center;justify-content:space-between;gap:6px}.management-v6-metrics{margin:0;font-size:12px;min-width:0}.management-v6-metrics b{color:var(--white)}
+.management-v6-card-action{margin:0;flex-shrink:0}.management-v6-card-action .btn{min-height:42px;font-size:12px;padding:5px 8px;white-space:nowrap}
+.management-v6-card .management-card-details{margin:5px 0 0;border-top:1px solid var(--border)}.management-v6-card .management-card-details>summary{min-height:36px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-size:12px;list-style:none}.management-v6-card .management-card-details>summary::-webkit-details-marker{display:none}.management-v6-card .management-card-details>summary:after{content:"⌄"}.management-v6-card .management-card-details[open]>summary:after{transform:rotate(180deg)}
+.management-v6-pager{margin-top:10px}.management-v6-pager .hint{font-size:12px;margin:0;flex:1;min-width:0}.management-v6-pager .btn{min-height:44px;font-size:12px;white-space:nowrap}
+@media(max-width:360px){.management-v6-tabs button{font-size:11px}.management-v6-tabs b{font-size:17px}.management-v6-card-heading strong{font-size:15px}}
+@media(min-width:800px){.management-v6-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.management-v6-list-heading .management-list-sort{width:auto;max-width:56%;min-height:40px;padding:4px 8px;font-size:14px;border-radius:6px;color:var(--gold);background:var(--panel-2);border:1px solid var(--border)}

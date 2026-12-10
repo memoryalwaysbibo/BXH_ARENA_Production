@@ -93,12 +93,12 @@ test('poster management controls appear only in management interface modes',()=>
   assert.match(uiSource,/actions\.insertBefore\(button,copy\|\|null\)/);
   assert.match(uiSource,/button\.closest\("\.lobby-compact-card, \.tournament-management-card"\)/);
 });
-test('expanded event detail order is intro, copy, photo, roster, then registration',()=>{
+test('V12 registration action is in the summary; expanded activity preserves intro, copy, photo and separate roster',()=>{
   const start=core.indexOf('function lobbyCard(t, kind, loggedIn, expanded=false){');
   const end=core.indexOf('\nfunction lobbyMatchesActiveFilters',start);
   const card=core.slice(start,end),summary=card.slice(0,card.indexOf('</summary>'));
   const head=card.indexOf('lobby-event-intro-head'),copy=card.indexOf('lobby-description'),photo=card.indexOf('data-poster-slot'),players=card.indexOf('lobbyPlayerRosterHtml(t)'),registration=card.indexOf('lobbyRegistrationButtons(t,loggedIn)');
-  assert.ok(head>=0&&head<copy&&copy<photo&&photo<players&&players<registration);
+  assert.ok(registration>=0&&registration<head&&head<copy&&copy<photo&&photo<players);
   assert.doesNotMatch(summary,/data-poster-manage/);
   assert.ok(card.includes('放大＋'));
 });

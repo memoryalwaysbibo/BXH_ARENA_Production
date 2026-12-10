@@ -57,18 +57,68 @@ function managementBucket(row){
  if(['live','settling'].includes(row.tournamentPhase))return 'live';
  return row.registrationBucket==='closed'?'registration_closed':row.registrationBucket;
 }
+function category(row){
+ if(row.registrationStatus==='cancelled'||row.tournamentPhase==='cancelled')return 'cancelled';
+ const key=managementBucket(row);
+ return key==='upcoming'?'open':key;
+}
 function orderedCompare(pinCode){return (a,b)=>Number(b.code===pinCode)-Number(a.code===pinCode)
  ||Number(managementBucket(b)==='live')-Number(managementBucket(a)==='live')
  ||(a.eventDate===b.eventDate?a.code.localeCompare(b.code):a.eventDate<b.eventDate?1:-1);}
 function compare(a,b){return orderedCompare(null)(a,b);}
+const dateKey=value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'')&&Number.isFinite(Date.parse(value+'T00:00:00+08:00'))?value:null;
+const taipeiDay=at=>new Date(at+8*3600000).toISOString().slice(0,10);
+function startKey(row){
+ if(Number.isFinite(row.startedAt)&&row.startedAt>0)return row.startedAt;
+ const date=dateKey(row.eventDate),time=/^\d{2}:\d{2}(:\d{2})?$/.test(row.startAt||'')?row.startAt:'00:00';
+ const at=date?Date.parse(date+'T'+time+'+08:00'):NaN;
+ return Number.isFinite(at)?at:null;
+}
+function nullableCompare(a,b,descending=false){
+ if(a===null||a===undefined)return b===null||b===undefined?0:1;
+ if(b===null||b===undefined)return -1;
+ return (a<b?-1:a>b?1:0)*(descending?-1:1);
+}
+const strokeOrder=new Intl.Collator('zh-TW-u-co-stroke',{numeric:true});
+function layoutCompare(status,at,sort='default'){
+ if(sort==='stroke')return (a,b)=>strokeOrder.compare(a.name,b.name)||a.code.localeCompare(b.code);
+ if(sort==='date_asc'||sort==='date_desc')return (a,b)=>
+  nullableCompare(dateKey(a.eventDate),dateKey(b.eventDate),sort==='date_desc')||a.code.localeCompare(b.code);
+ const day=taipeiDay(at);
+ const group=row=>{
+  const k=managementBucket(row),date=dateKey(row.eventDate);
+  if(k==='live')return 0;
+  if(k==='done'||row.tournamentPhase==='cancelled'||row.registrationStatus==='cancelled')return 3;
+  if(k==='draft'||!date)return 4;
+  return date>=day?1:2;
+ };
+ return (a,b)=>{
+  let v=0;
+  if(status==='all'){
+   const ga=group(a),gb=group(b);
+   v=ga-gb;
+   if(!v)v=ga===0?nullableCompare(startKey(a),startKey(b)):ga===4?nullableCompare(a.createdAt,b.createdAt,true):nullableCompare(dateKey(a.eventDate),dateKey(b.eventDate),ga===3);
+  }else if(status==='live')v=nullableCompare(startKey(a),startKey(b));
+  else if(status==='draft')v=nullableCompare(a.createdAt,b.createdAt,true);
+  else if(status==='upcoming')v=nullableCompare(a.registrationOpenAt,b.registrationOpenAt);
+  else v=nullableCompare(dateKey(a.eventDate),dateKey(b.eventDate),status==='done');
+  return v||a.code.localeCompare(b.code);
+ };
+}
 function options(data={}){
  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('invalid-argument');
  const status=data.status||'open',kind=data.kind||'official',mode=data.mode||'admin';
  if(!['open','upcoming','closed','draft','all','live','done','registration_closed'].includes(status)||!['official','community'].includes(kind)
   ||!['admin','partner_organizer','event_staff'].includes(mode)||typeof(data.search??'')!=='string'||data.search?.length>120)throw Error('invalid-argument');
- if(data.cursor!=null&&(typeof data.cursor!=='string'||data.cursor.length>2000))throw Error('invalid-cursor');
+ if(data.cursor!=null&&(typeof data.cursor!=='string'||data.cursor.length>(data.viewVersion===8?8192:2000)))throw Error('invalid-cursor');
  if(data.pinCode!=null&&(typeof data.pinCode!=='string'||!/^BXH-[A-Z0-9]{6}$/.test(data.pinCode)))throw Error('invalid-argument');
- return {status,kind,mode,pinCode:data.pinCode||null,search:norm(data.search||''),cursor:data.cursor||null};
+ const version=data.viewVersion==null?null:data.viewVersion;
+ if(version!==null&&version!==6&&version!==7&&version!==8)throw Error('invalid-argument');
+ const roomType=data.roomType??(version>=6&&kind==='official'?'ranked':null);
+ if(roomType!==null&&(version<6||kind!=='official'||!(['ranked','general'].includes(roomType)||version===8&&roomType==='partner')))throw Error('invalid-argument');
+ const sort=data.sort??'default';
+ if(!['default','stroke','date_asc','date_desc'].includes(sort)||(sort!=='default'&&version!==8))throw Error('invalid-argument');
+ return {sort,status,kind,mode,viewVersion:version,roomType,pinCode:data.pinCode||null,search:norm(data.search||''),cursor:data.cursor||null};
 }
 function partnerGrant(profile,now){
  const g=profile.partnerOrganizer;
@@ -105,9 +155,10 @@ function createSummaryHandler(db,{now=Date.now}={}){return async request=>{
   else throw Error('permission-denied');
   if(opt.kind==='community'&&!(opt.mode==='admin'&&(admin||staff)))throw Error('permission-denied');
   const ownerProfile=grant?{...user,partnerOrganizer:{...user.partnerOrganizer,orderCode:grant.order}}:user;
-  const fields=opt.mode==='event_staff'?[...FIELDS,'eventStaffAssignments.'+uid]:FIELDS;
+  const baseFields=opt.viewVersion>=6?[...FIELDS,'startedAt']:FIELDS;
+  const fields=opt.mode==='event_staff'?[...baseFields,'eventStaffAssignments.'+uid]:baseFields;
   const snapshot=await tx.get(query.select(...fields));
-  let docs=snapshot.docs.map(doc=>({code:doc.id,data:doc.data()}));
+  let docs=snapshot.docs.map(doc=>({code:doc.id,data:doc.data(),createdAt:millis(doc.createTime)}));
   if(opt.mode==='event_staff'){
    const parents=new Map();
    for(const creator of [...new Set(docs.map(row=>row.data.createdBy).filter(Boolean))]){
@@ -118,23 +169,55 @@ function createSummaryHandler(db,{now=Date.now}={}){return async request=>{
   let rows=docs.filter(({data:d})=>d.deletionStatus!=='deleting'
    &&(opt.kind==='community'?d.eventAuthority==='community':d.eventAuthority!=='community')
    &&(!tester||(d.testMode===true&&d.createdBy===uid&&d.eventAuthority==='test'))
-   &&(!grant||ownsEvent(ownerProfile,uid,d,at))).map(({code,data})=>project(code,data,at));
+   &&(!grant||ownsEvent(ownerProfile,uid,d,at))).map(({code,data,createdAt})=>({...project(code,data,at),...(opt.viewVersion>=6?{createdAt,startedAt:millis(data.startedAt),registrationOpenAt:millis(data.registrationOpenAt)}:{})}));
+  if(opt.viewVersion===8){
+   // Ticket rooms store their scheduled start as epoch milliseconds.
+   for(const row of rows){
+    if(row.eventAuthority!=='ticket'||dateKey(row.eventDate)||!/^\d{13}$/.test(row.startAt))continue;
+    const local=new Date(Number(row.startAt)+8*3600000).toISOString();
+    row.eventDate=local.slice(0,10);row.startAt=local.slice(11,19);
+   }
+  }
   rows=rows.filter(row=>row.name.trim()||row.eventDate.trim()||row.location.trim()||row.registrationEnabled
    ||row.confirmedCount||row.waitlistCount||row.tournamentPhase!=='waiting');
+  if(opt.roomType)rows=rows.filter(row=>{
+   const partner=opt.viewVersion===8&&(row.eventAuthority==='ticket'||/^PTN-/.test(row.code));
+   return (partner?'partner':row.ladderMode)===opt.roomType;
+  });
   if(opt.search)rows=rows.filter(row=>[row.name,row.code,row.location].some(value=>norm(value).includes(opt.search)));
-  const counts={all:rows.length,open:0,upcoming:0,closed:0,draft:0,live:0,done:0,registration_closed:0};
-  rows.forEach(row=>{counts[row.registrationBucket]++;const key=managementBucket(row);if(['live','done','registration_closed'].includes(key))counts[key]++;});
-  const compareRows=orderedCompare(opt.pinCode);
-  rows=rows.filter(row=>opt.status==='all'||(['live','done','registration_closed'].includes(opt.status)?managementBucket(row)===opt.status:row.registrationBucket===opt.status)).sort(compareRows);
-  const scopeKey=JSON.stringify([uid,scope,opt.mode,opt.kind,opt.status,opt.search,opt.pinCode]);
+  const v6=opt.viewVersion>=6, grouped=opt.viewVersion>=7;
+  const counts={all:0,open:0,upcoming:0,closed:0,draft:0,live:0,done:0,registration_closed:0};
+  for(const row of rows){
+   if(grouped){
+    const key=category(row);
+    if(key!=='draft')counts.all++;
+    if(key!=='cancelled')counts[key]++;
+   }else{
+    counts.all++;counts[row.registrationBucket]++;
+    const key=managementBucket(row);
+    if(['live','done','registration_closed'].includes(key))counts[key]++;
+   }
+  }
+  const scopeKey=JSON.stringify([uid,scope,opt.mode,opt.kind,opt.status,opt.search,opt.pinCode,...(v6?[opt.viewVersion,opt.roomType]:[]),...(opt.viewVersion===8?[opt.sort]:[])]);
+  let cursor=null,sortAt=at;
   if(opt.cursor){
-   let cursor;try{cursor=JSON.parse(Buffer.from(opt.cursor,'base64url').toString('utf8'));}catch{throw Error('invalid-cursor');}
+   try{cursor=JSON.parse(Buffer.from(opt.cursor,'base64url').toString('utf8'));}catch{throw Error('invalid-cursor');}
    if(cursor.scope!==scopeKey||typeof cursor.after?.code!=='string'||typeof cursor.after?.eventDate!=='string'
     ||!Number.isFinite(cursor.after?.updatedAt))throw Error('invalid-cursor');
-   rows=rows.filter(row=>compareRows(row,cursor.after)>0);
+   if(opt.viewVersion===8&&opt.sort==='stroke'&&typeof cursor.after.name!=='string')throw Error('invalid-cursor');
+   if(v6){
+    if(!Number.isFinite(cursor.sortAt)||cursor.sortAt<0||cursor.sortAt>at||typeof cursor.after.startAt!=='string'||!['createdAt','startedAt','registrationOpenAt'].every(k=>cursor.after[k]===null||Number.isFinite(cursor.after[k])))throw Error('invalid-cursor');
+    sortAt=cursor.sortAt;
+   }
   }
+  // V6 only: sort the authorized filtered universe before slicing, not just a loaded page.
+  // A settings-save focus pin is temporary; ordinary last-managed navigation no longer pins.
+  const ordering=v6?layoutCompare(opt.status,sortAt,opt.sort):orderedCompare(opt.pinCode);
+  const compareRows=v6&&opt.pinCode&&opt.sort==='default'?(a,b)=>Number(b.code===opt.pinCode)-Number(a.code===opt.pinCode)||ordering(a,b):ordering;
+  rows=rows.filter(row=>grouped?(opt.status==='all'?category(row)!=='draft':category(row)===opt.status):opt.status==='all'||(['live','done','registration_closed'].includes(opt.status)?managementBucket(row)===opt.status:row.registrationBucket===opt.status)).sort(compareRows);
+  if(cursor)rows=rows.filter(row=>compareRows(row,cursor.after)>0);
   const items=rows.slice(0,PAGE_SIZE),hasMore=rows.length>PAGE_SIZE,last=items.at(-1);
-  const nextCursor=hasMore?Buffer.from(JSON.stringify({scope:scopeKey,after:{code:last.code,eventDate:last.eventDate,updatedAt:last.updatedAt,tournamentPhase:last.tournamentPhase,archiveStatus:last.archiveStatus,registrationBucket:last.registrationBucket}})).toString('base64url'):null;
+  const nextCursor=hasMore?Buffer.from(JSON.stringify({scope:scopeKey,...(v6?{sortAt}:{}),after:{...(opt.sort==='stroke'?{name:last.name}:{}),code:last.code,eventDate:last.eventDate,updatedAt:last.updatedAt,tournamentPhase:last.tournamentPhase,archiveStatus:last.archiveStatus,registrationBucket:last.registrationBucket,...(v6?{startAt:last.startAt,registrationStatus:last.registrationStatus,createdAt:last.createdAt,startedAt:last.startedAt,registrationOpenAt:last.registrationOpenAt}:{})}})).toString('base64url'):null;
   const individualRooms=items.filter(item=>item.battleMode==='individual');
   if(individualRooms.length){
    const refs=individualRooms.map(item=>db.doc('tournaments/'+item.code));
@@ -145,7 +228,7 @@ function createSummaryHandler(db,{now=Date.now}={}){return async request=>{
     if(occupied!==null)roomsByCode.get(snapshot.id).confirmedCount=occupied;
    }
   }
-  return {ok:true,items,counts,hasMore,nextCursor,pageSize:PAGE_SIZE,asOf:at};
+  return {ok:true,items,counts,hasMore,nextCursor,pageSize:PAGE_SIZE,asOf:at,...(v6?{viewVersion:opt.viewVersion,roomType:opt.roomType}:{}),...(opt.viewVersion===8?{sort:opt.sort}:{})};
  },{readOnly:true});
 };}
 module.exports={FIELDS,PAGE_SIZE,registrationStatus,project,compare,createSummaryHandler};

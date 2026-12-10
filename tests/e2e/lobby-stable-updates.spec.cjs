@@ -185,15 +185,37 @@ const action = (page, code = 'BXH-FIXTURE-1') => card(page, code).locator('.lobb
 
 async function expandCard(page, code = 'BXH-FIXTURE-1') {
   await page.evaluate(() => lobbyFixture.diagnostic('expand:before-click'));
-  await card(page, code).locator(':scope > summary').click();
+  await card(page, code).locator('.lobby-expand-label').click();
   await expect(card(page, code)).toHaveAttribute('open', '');
   await page.evaluate(() => lobbyFixture.diagnostic('expand:after-click'));
 }
 
+test('V12 compact entry opens direct roster or registration independently', async ({ page }) => {
+  await openLobby(page);
+  const room=card(page);
+  await expect(room).not.toHaveAttribute('open','');
+  await expect(action(page)).toBeVisible();
+  await expect(room.locator('[data-value="confirmed"] strong')).toHaveText('2/32');
+  await expect(room.locator('[data-value="waitlist"] strong')).toHaveText('0/4');
+  await room.locator('[data-value="confirmed"]').click();
+  await expect(room.locator('.lobby-direct-roster')).toBeVisible();
+  await expect(room.locator('.lobby-card-detail')).not.toBeVisible();
+  await expect(room.locator('.lobby-roster-confirmed-label')).toBeVisible();
+  await room.locator('[data-value="waitlist"]').click();
+  await expect(room.locator('.lobby-roster-waitlist-label')).toBeVisible();
+  await expect(room.locator('.lobby-direct-roster .lobby-roster-list')).not.toBeVisible();
+  await room.locator('[data-value="close"]').click();
+  await expect(room).not.toHaveAttribute('open','');
+  await action(page).click();
+  await expect.poll(() => page.evaluate(() => lobbyFixture.detailReads)).toEqual(['BXH-FIXTURE-1']);
+  await expect(page.locator('.tournament-v12-detail')).toBeVisible();
+  expect(await page.evaluate(() => lobbyFixture.writes)).toEqual([]);
+});
+
 test('public updates and unrelated render calls retain card, roster, focus and scroll', async ({ page }) => {
   await openLobby(page);
   await expandCard(page);
-  await card(page).locator('.lobby-roster-block > summary').click();
+  await card(page).locator('[data-action="lobby-roster-toggle"][data-value="confirmed"]').click();
   await action(page).focus();
   await page.evaluate(() => {
     const fixture = lobbyFixture;
@@ -218,7 +240,9 @@ test('public updates and unrelated render calls retain card, roster, focus and s
     focus: document.activeElement === lobbyFixture.button,
     scrollDelta: Math.abs(scrollY - lobbyFixture.scroll),
   }))).toEqual({ card: true, roster: true, button: true, open: true, focus: true, scrollDelta: 0 });
-  await expect(card(page).locator('.lobby-detail-grid')).toContainText('3 / 32');
+  await expect(card(page).locator('.lobby-v12-stats')).toHaveCount(2);
+  await expect(card(page).locator('.lobby-v12-stats [data-value="confirmed"] strong')).toHaveText('3/32');
+  await expect(card(page).locator('.lobby-v121-timing')).toContainText('賽事動態');
 });
 
 test('pointer down survives an intervening update and opens the intended detail once', async ({ page }) => {
@@ -338,7 +362,7 @@ test('cached and pending snapshots cannot claim fresh signup eligibility', async
   await expect(action(page)).toHaveText('查看資訊（報名狀態待確認）');
   await page.evaluate(() => lobbyFixture.publish());
   await settle(page);
-  await expect(action(page)).toHaveText('查看與報名');
+  await expect(action(page)).toHaveText('前往報名');
   await page.evaluate(() => lobbyFixture.publish(lobbyFixture.rows, { fromCache: true }));
   await settle(page);
   await expect(action(page)).toHaveText('查看資訊（報名狀態待確認）');
@@ -358,7 +382,7 @@ test('capacity and cutoff updates immediately withdraw signup wording', async ({
   });
   await settle(page);
   await expect(card(page).locator('.lobby-card-actions')).toContainText('已額滿');
-  await expect(action(page)).toHaveText('查看賽事資訊');
+  await expect(action(page)).toHaveText('查看賽事');
   await page.evaluate(() => {
     const rows = structuredClone(lobbyFixture.rows);
     rows[0].registrationCloseAt = Date.now() - 1;
@@ -366,7 +390,7 @@ test('capacity and cutoff updates immediately withdraw signup wording', async ({
   });
   await settle(page);
   await expect(card(page).locator('.lobby-card-actions')).toContainText('報名截止');
-  await expect(action(page)).toHaveText('查看賽事資訊');
+  await expect(action(page)).toHaveText('查看賽事');
 });
 
 test('old query and stopped subscription cannot repaint a later lobby visit', async ({ page }) => {
@@ -574,12 +598,12 @@ test('local cutoff withdraws signup wording while the fresh query remains pendin
     lobbyFixture.holdPublic = true;
   });
   await settle(page);
-  await expect(action(page)).toHaveText('查看與報名');
+  await expect(action(page)).toHaveText('前往報名');
   await page.clock.fastForward(2500);
   await settle(page);
   await expect.poll(() => page.evaluate(() => lobbyFixture.publicQueries.length)).toBeGreaterThan(0);
   await expect(card(page).locator('.lobby-card-actions')).toContainText('報名截止');
-  await expect(action(page)).toHaveText('查看賽事資訊');
+  await expect(action(page)).toHaveText('查看賽事');
   expect(await page.evaluate(() => lobbyFixture.readState().cache === null)).toBe(false);
 });
 
@@ -892,4 +916,55 @@ test('R1 terminal lobby stream keeps fallback until a new server snapshot', asyn
     active: 1, total: initial.total + 1, queries: initial.queries + 1, timer: false, count: 12,
   });
   expect(await page.evaluate(() => lobbyFixture.writes)).toEqual([]);
+});
+
+test('V12.1 compact card keeps two aligned actions and local countdown without new queries', async ({page})=>{
+ await page.clock.install();
+ await openLobby(page);
+ await page.evaluate(()=>{
+   const rows=structuredClone(lobbyFixture.rows);
+   rows[0].registrationOpenAt=Date.now()+3300000;
+   rows[0].registrationStatus='scheduled';
+   lobbyFixture.publish(rows);
+ });
+ await settle(page);
+ const target=card(page);
+ await expect(target.locator('.lobby-v121-timing')).toContainText('賽事動態');
+ await expect(action(page)).toHaveText('前往報名');
+ const before=await page.evaluate(()=>lobbyFixture.publicQueries.length);
+ await page.clock.fastForward(5000);
+ await settle(page);
+ expect(await page.evaluate(()=>lobbyFixture.publicQueries.length)).toBe(before);
+ const detail=await target.locator('.lobby-expand-label').boundingBox();
+ const next=await action(page).boundingBox();
+ expect(Math.abs(detail.y-next.y)).toBeLessThan(2);
+ expect(Math.abs(detail.height-next.height)).toBeLessThan(2);
+ expect(Math.abs(detail.width-next.width)).toBeLessThan(2);
+});
+
+test('V12.1.1 six card labels retain readable weight and color across existing skins',async({page})=>{
+ await openLobby(page);
+ const target=card(page),labels=target.locator('.lobby-v12-stats>*>span');
+ await expect(labels).toHaveCount(6);
+ const skins=['gold','blue','red','green','directive','three-gods','hunter','akatsuki','clow','zeon','gundam'];
+ const original=await page.evaluate(()=>document.documentElement.getAttribute('data-bxh-theme'));
+ try{
+  for(const skin of skins){
+   await page.evaluate(value=>document.documentElement.setAttribute('data-bxh-theme',value),skin);
+   const samples=await labels.evaluateAll(nodes=>nodes.map(node=>{
+    const s=getComputedStyle(node);
+    return {color:s.color,weight:s.fontWeight,size:s.fontSize,opacity:s.opacity};
+   }));
+   expect(samples.length,skin).toBe(6);
+   for(const sample of samples){
+    expect(sample.color,skin).toBe('rgb(208, 210, 212)');
+    expect(Number(sample.weight),skin).toBeGreaterThanOrEqual(500);
+    expect(['9px','10px'],skin).toContain(sample.size);
+    expect(sample.opacity,skin).toBe('1');
+   }
+  }
+ }finally{await page.evaluate(value=>{if(value===null)document.documentElement.removeAttribute('data-bxh-theme');else document.documentElement.setAttribute('data-bxh-theme',value)},original);}
+ await expandCard(page);
+ await expect(labels).toHaveCount(6);
+ await expect(labels.first()).toHaveCSS('color','rgb(208, 210, 212)');
 });

@@ -21,7 +21,7 @@ const loading = between(core, 'function adminTournamentListIdentityKey()', '\nfu
 const app = between(core, 'let adminMailboxRefreshTimer=null;', '\nfunction startLockoutCountdown(){');
 const switchAction = between(core, '  if(action==="switch-tab"){', '\n  if(action==="force-refresh-version"){');
 const refreshAction = between(core, '  if(action==="cloud-refresh-admin-list"){', '\n  if(action==="cloud-admin-copy-code"){');
-const managementActions = between(core, '  if(action==="admin-tournament-filter"){', '\n  if(action==="load-duty-logs"){');
+const managementActions = between(core, '  if(action==="admin-tournament-room-type"){', '\n  if(action==="load-duty-logs"){');
 const searchBinding = between(core, 'function bindAdminTournamentSearchInput(){', '\nfunction bindDynamicInputs(){');
 const cloudMethods = between(cloud, '    async queryAdminTournaments(){', '\n    // v13.13.4：玩家');
 const cloudDeadline = between(cloud, '  function withTimeout(promise, ms, fallbackValue){', '\n  async function tryInitFirebase(){');
@@ -29,7 +29,7 @@ const styles = ['core-competition', 'auth-player', 'player-center-hunter', 'lobb
 const scripts = ['/modules/management-v2/navigation.js', '/modules/management-v2/adapter.js', '/event-poster-ui.js', '/modules/main-app/mailbox.js', '/modules/main-app/tournament-entry-utils.js'];
 function row(name = 'Fixture room', extra = {}) {
   return { code: 'BXH-MOCK01', name, createdBy: 'fixture-owner', createdByName: 'Fixture creator',
-    eventAuthority: 'official', tournamentPhase: 'waiting', archiveStatus: 'ongoing', registrationStatus:'open',registrationEnabled:true, ...extra };
+    eventAuthority: 'official', ladderMode:'ranked', tournamentPhase: 'waiting', archiveStatus: 'ongoing', registrationStatus:'open',registrationEnabled:true, ...extra };
 }
 function html(options) {
   const seed = { rows: [row()], holdQuery: false, holdNames: false, holdRepair: false, ...options };
@@ -70,7 +70,7 @@ const isSuperAdmin = () => userProfile?.role === 'super_admin';
 const isPartnerOrganizerMode = () => activeMode === 'partner_organizer';
 const isEventStaffMode = () => activeMode === 'event_staff';
 const partnerOrganizerGrant = () => userProfile?.partnerOrganizer || {};
-const cloudAvailable = () => true, canCreateOfficialTournament = () => false, canManageMemberRaffles = () => false;
+const cloudAvailable = () => true, canCreateOfficialTournament = () => !!userProfile?.active && ['admin','super_admin','staff'].includes(userProfile.role), canManageMemberRaffles = () => false;
 const registrationStatusLabel = status => ({open:'報名中',scheduled:'即將開放',closed:'已關閉',full:'額滿'})[status]||status;
 const computeTournamentPhase = data => data.tournamentPhase || 'waiting';
 const LOGO_SRC = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
@@ -86,12 +86,12 @@ function callEngagementFunction(name,request){
  const call={...request,uid:currentAuthUid()};fixture.queries.push(call);
  const result=rows=>{
   const search=String(request.search||'').toLowerCase();
-  const group=row=>row.archiveStatus==='completed'||row.tournamentPhase==='done'?'done':['live','settling'].includes(row.tournamentPhase)?'live':row.registrationStatus==='scheduled'?'upcoming':['closed','cancelled'].includes(row.registrationStatus)?'registration_closed':row.registrationStatus==='draft'?'draft':'open';
-  const all=copy(rows).filter(row=>(request.kind==='community'?row.eventAuthority==='community':row.eventAuthority!=='community')&&(!search||[row.name,row.code,row.location||''].some(value=>value.toLowerCase().includes(search))));
-  const counts={all:all.length,open:0,upcoming:0,registration_closed:0,live:0,done:0,draft:0};all.forEach(row=>counts[group(row)]++);
-  const filtered=all.filter(row=>request.status==='all'||group(row)===request.status).sort((a,b)=>Number(b.code===request.pinCode)-Number(a.code===request.pinCode)||Number(group(b)==='live')-Number(group(a)==='live')||a.code.localeCompare(b.code));
+  const group=row=>row.archiveStatus==='completed'||row.tournamentPhase==='done'?'done':['live','settling'].includes(row.tournamentPhase)?'live':row.registrationStatus==='cancelled'?'cancelled':row.registrationStatus==='closed'?'registration_closed':row.registrationStatus==='draft'?'draft':'open';
+  const all=copy(rows).filter(row=>(request.kind==='community'?row.eventAuthority==='community':row.eventAuthority!=='community')&&(request.kind==='community'||(row.eventAuthority==='ticket'||row.code.startsWith('PTN-')?'partner':row.ladderMode||'general')===request.roomType)&&(!search||[row.name,row.code,row.location||''].some(value=>value.toLowerCase().includes(search))));
+  const counts={all:all.filter(r=>group(r)!=="draft").length,open:0,upcoming:0,registration_closed:0,live:0,done:0,draft:0};all.forEach(row=>counts[group(row)]++);
+  const filtered=all.filter(row=>request.status==='all'?group(row)!=='draft':group(row)===request.status).sort((a,b)=>Number(b.code===request.pinCode)-Number(a.code===request.pinCode)||Number(group(b)==='live')-Number(group(a)==='live')||a.code.localeCompare(b.code));
   const offset=Number(request.cursor||0),items=filtered.slice(offset,offset+5),hasMore=offset+5<filtered.length;
-  return {ok:true,items,counts,pageSize:5,hasMore,nextCursor:hasMore?String(offset+5):null};
+  return {ok:true,viewVersion:8,sort:request.sort,roomType:request.roomType??null,items,counts,pageSize:5,hasMore,nextCursor:hasMore?String(offset+5):null};
  };
  if(!fixture.holdQuery)return Promise.resolve(result(fixture.rows));
  return new Promise((resolve,reject)=>{call.resolve=rows=>resolve(result(rows));call.reject=reject;});
@@ -215,9 +215,13 @@ test('a later-page timeout preserves cards and retry requests the same cursor',a
  await page.evaluate(()=>fixture.queries[1].resolve(fixture.rows));await expect(cards(page)).toHaveCount(10);
 });
 test('status tabs replace owner tabs and reset the current page',async({page})=>{
- const rows=[...manyRows(),row('Upcoming event',{code:'UPCOMING',registrationStatus:'scheduled'}),row('Closed event',{code:'CLOSED',registrationStatus:'closed'})];
- await openManagement(page,{rows});await settle(page);await expect(page.locator('[data-filter="mine"]')).toHaveCount(0);
- await page.locator('summary').filter({hasText:'其他分類'}).click();await page.locator('[data-filter="upcoming"]').click();await settle(page);await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Upcoming event');
+ const rows=[row('Scheduled event',{code:'AAA',registrationStatus:'scheduled'}),...manyRows(),
+   row('Draft event',{code:'DRAFT',registrationStatus:'draft'}),row('Closed event',{code:'CLOSED',registrationStatus:'closed'})];
+ await openManagement(page,{rows});await settle(page);
+ await expect(cards(page).filter({hasText:'Scheduled event'})).toHaveCount(1);
+ await expect(page.locator('[data-filter="upcoming"]')).toHaveCount(0);
+ await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-drafts"]').click();await settle(page);await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Draft event');
+ await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-back-list"]').click();await settle(page);
  await page.locator('[data-filter="registration_closed"]').click();await settle(page);await expect(cards(page)).toContainText('Closed event');
  expect(await page.evaluate(()=>fixture.queries.at(-1).cursor)).toBeNull();
 });
@@ -233,10 +237,10 @@ test('Enter submits search without automatic downloads while typing',async({page
  await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Paged room 11');
 });
 test('changing status while another response is pending cannot mix categories',async({page})=>{
- const rows=[...manyRows(),row('Upcoming event',{code:'UPCOMING',registrationStatus:'scheduled'})];await openManagement(page,{rows});await settle(page);
+ const rows=[...manyRows(),row('Draft event',{code:'DRAFT',registrationStatus:'draft'})];await openManagement(page,{rows});await settle(page);
  await page.evaluate(()=>fixture.holdQuery=true);await page.locator('[data-action="admin-tournament-load-more"]').click();await expect.poll(()=>page.evaluate(()=>fixture.queries.length)).toBe(2);
- await page.evaluate(()=>fixture.holdQuery=false);await page.locator('summary').filter({hasText:'其他分類'}).click();await page.locator('[data-filter="upcoming"]').click();await settle(page);
- await page.evaluate(()=>fixture.queries[1].resolve(fixture.rows));await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Upcoming event');
+ await page.evaluate(()=>fixture.holdQuery=false);await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-drafts"]').click();await settle(page);
+ await page.evaluate(()=>fixture.queries[1].resolve(fixture.rows));await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('Draft event');
 });
 test('refresh failure keeps the last five cards and offers an in-place retry',async({page})=>{
  await openManagement(page);await settle(page);await page.evaluate(()=>fixture.holdQuery=true);await refresh(page).click();
@@ -254,23 +258,56 @@ test('empty category differs from a denied first read and remains retryable',asy
  await page.evaluate(()=>{fixture.holdQuery=false;fixture.rows=[];});await refresh(page).click();await settle(page);await expect(page.getByText('此分類目前沒有賽事',{exact:true})).toBeVisible();
 });
 
-test('compact cards keep the last managed room first and retain poster and roster controls inside details',async({page},testInfo)=>{
- const rows=manyRows();rows[8].tournamentPhase='live';rows[11].name='上次接管的房間';
- rows[11].posterUrl='https://firebasestorage.googleapis.com/v0/b/bxh-arena.firebasestorage.app/o/room-posters%2FBXH-000011%2Faaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg?alt=media&token=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
- const errors=await openManagement(page,{rows,lastManaged:'BXH-000011'});await settle(page);
- await expect(cards(page).first()).toContainText('上次接管的房間');await expect(cards(page).nth(1)).toContainText('Paged room 8');
- expect(await page.evaluate(()=>fixture.queries[0].pinCode)).toBe('BXH-000011');
- const details=cards(page).first().locator('.management-card-details');await expect(details).not.toHaveAttribute('open');
- await expect(cards(page).first().getByRole('button',{name:'返回管理',exact:true})).toBeVisible();
+test('compact cards prioritize live rooms, retain resume shortcut and poster and roster controls',async({page},testInfo)=>{
+ const rows=manyRows();rows[8].tournamentPhase='live';rows[1].name='上次接管的房間';
+ rows[1].posterUrl='https://firebasestorage.googleapis.com/v0/b/bxh-arena.firebasestorage.app/o/room-posters%2FBXH-000001%2Faaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg?alt=media&token=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+ const errors=await openManagement(page,{rows,lastManaged:'BXH-000001'});await settle(page);
+ await expect(cards(page).first()).toContainText('Paged room 8');
+ expect(await page.evaluate(()=>fixture.queries[0].pinCode??null)).toBe(null);
+ const savedCard=cards(page).filter({hasText:'上次接管的房間'});await expect(savedCard).toHaveCount(1);
+ const details=savedCard.locator('.management-card-details');await expect(details).not.toHaveAttribute('open');
+ await expect(savedCard.getByRole('button',{name:'返回管理',exact:true})).toBeVisible();
  await expect(details.locator('[data-poster-open]').first()).toBeHidden();
  await details.locator('summary').click();await expect(details).toHaveAttribute('open');
  await expect(details.locator('[data-roster-kind="confirmed"]')).toBeVisible();
  await expect(details.locator('.tournament-poster-stats-layout')).toBeVisible();
- await page.evaluate(()=>render());await expect(cards(page).first().locator('.management-card-details')).toHaveAttribute('open');
- await cards(page).first().locator('summary').click();
+ await page.evaluate(()=>render());await expect(savedCard.locator('.management-card-details')).toHaveAttribute('open');
+ await savedCard.locator('summary').click();
  const tabs=page.locator('[role="tablist"][aria-label="賽事狀態分類"] [role="tab"]');
  for(const tab of await tabs.all())await expect(tab).toBeVisible();
- expect(await tabs.allTextContents()).toEqual(['全部 12','報名中 11','開賽中 1','已結束 0','報名已關閉 0']);
+ expect(await tabs.allTextContents()).toEqual(['全部12','報名中11','已關閉0','比賽中1','已結束0']);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  await page.screenshot({path:testInfo.outputPath('management-compact.png'),fullPage:true});expect(errors).toEqual([]);
+});
+
+test('room types filter the list and drafts open inside creation',async({page})=>{
+ const rows=[...manyRows(),row('一般房測試',{code:'BXH-GEN001',ladderMode:'general'}),
+   row('玩家房草稿',{code:'BXH-PLR001',eventAuthority:'community',registrationStatus:'draft'})];
+ await openManagement(page,{rows});await settle(page);
+ const type=key=>page.locator('[data-room-type="'+key+'"]');
+ await expect(type('ranked')).toHaveAttribute('aria-pressed','true');
+ await type('general').click();await settle(page);
+ await expect(cards(page)).toHaveCount(1);await expect(cards(page).first()).toContainText('一般房測試');
+ expect(await page.evaluate(()=>fixture.queries.at(-1).roomType)).toBe('general');
+ await type('community').click();await settle(page);await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-drafts"]').click();await settle(page);
+ await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('玩家房草稿');
+ expect(await page.evaluate(()=>fixture.queries.at(-1).kind)).toBe('community');
+ await page.locator('[data-action="management-create-menu"]').click();await page.locator('[data-action="management-back-list"]').click();await settle(page);
+ const tabs=page.locator('.management-v6-tabs [role="tab"]');await expect(tabs).toHaveCount(5);
+ const rects=await tabs.evaluateAll(nodes=>nodes.map(n=>({x:n.offsetLeft,y:n.offsetTop,w:n.offsetWidth,h:n.offsetHeight})));
+ expect(rects.every(r=>r.h===rects[0].h&&Math.abs(r.w-rects[0].w)<=1)).toBe(true);
+ expect(new Set(rects.map(r=>r.y)).size).toBe(1);
+ await type('ranked').click();await settle(page);await page.locator('[data-filter="all"]').click();await settle(page);
+ await expect(cards(page)).toHaveCount(5);await expect(type('ranked')).toHaveAttribute('aria-pressed','true');
+});
+
+test('takeover room picker sends partner sort and role-specific card action',async({page})=>{
+ await openManagement(page,{rows:[row('合作交流賽',{code:'PTN-PTN001',eventAuthority:'ticket'})]});
+ await settle(page);await page.locator('[data-room-type="partner"]').click();await settle(page);
+ await page.getByRole('combobox',{name:'賽事排序'}).selectOption('stroke');await settle(page);
+ expect(await page.evaluate(()=>fixture.queries.at(-1).sort)).toBe('stroke');
+ await expect(cards(page)).toHaveCount(1);await expect(cards(page)).toContainText('合作交流賽');
+ await expect(cards(page).locator('[data-action="commerce-open-ticket-room"],[data-action="commerce-referee-room"]')).toHaveCount(1);
+ await page.locator('[data-room-type="ranked"]').click();await settle(page);
+ await expect(cards(page)).toHaveCount(0);
 });

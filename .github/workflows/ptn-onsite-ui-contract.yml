@@ -1,0 +1,17 @@
+name: PTN onsite UI contract
+on:
+  pull_request:
+    paths: ['commerce-ui.js','modules/cloud/cloud-runtime.js','tests/ptn-onsite-ui.test.cjs','tests/ptn-r2-occupancy.test.cjs','modules/main-app/domain-utils.js','.github/workflows/ptn-onsite-ui-contract.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/ptn-onsite-ui.test.cjs tests/ptn-r2-occupancy.test.cjs
