@@ -935,7 +935,7 @@
     try{
       const v3Call=name==='createRegistrationRoomV3'||name==='registrationFlowV3';
       const ptnChargeReview=name==='commerceService'&&(payload?.action==='admin-ptn-charge-review'||/^(admin-)?ptn-case-/.test(payload?.action||''));
-      if(v3Call||ptnChargeReview||['ptnAdminReset','hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2','setOfficialLobbyListing'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-member-search','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop','ticket-room-member-add','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand'].includes(payload?.action))){
+      if(v3Call||ptnChargeReview||['ptnAdminReset','hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2','setOfficialLobbyListing','revertMatchStartV1'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-member-search','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop','ticket-room-member-add','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand'].includes(payload?.action))){
         const verification=ensureHunterClashAppCheck().then(()=>true);
         const verified = await withTimeout((v3Call||ptnChargeReview)?verification.catch(()=>false):verification,15000,false);
         if(!verified){const err=new Error('網站驗證未完成，請重新嘗試。');err.code='functions/permission-denied';err.details={reason:'app-check-unavailable'};throw err;}
@@ -1452,6 +1452,12 @@
   window.addEventListener('pageshow',()=>fourCourtLifecycle?.resume());
 
   window.cloudSync = {
+    // No release flag is set by this candidate. A reviewed release can install
+    // the adapter; the server must independently authorize every request.
+    createRevertMatchStartV1Transport(current){
+      if(window.BXH_REVERT_MATCH_START_RELEASE_V1!==true||!window.BXHRevertMatchStart)return null;
+      return window.BXHRevertMatchStart.createTransport({current,invoke:envelope=>callEngagementFunction('revertMatchStartV1',envelope,30000)});
+    },
     async connect(){ return await tryInitFirebase(); },
     isConfigured(){ return isConfigPresent(); },
     isEnabled(){ return cloudEnabled; },
@@ -3627,6 +3633,11 @@
     async adminOverrideCheckin(payload){
       try { return await callEngagementFunction('adminOverrideCheckin',payload,30000); }
       catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure('checkin-save',payload?.code,e); throw e; }
+    },
+
+    async commitRevertEligibleStart(payload){
+      if(window.BXH_REVERT_MATCH_START_RELEASE_V1!==true||!window.BXH_REVERT_MATCH_START_START_ROOMS?.includes(payload?.code))throw Error('feature-disabled');
+      return callEngagementFunction('revertMatchStartV1',{action:'start',payload},30000);
     },
 
     async commitRegistrationLifecycle(kind,payload){

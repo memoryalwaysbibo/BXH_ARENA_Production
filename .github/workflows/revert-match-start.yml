@@ -1,0 +1,35 @@
+name: Revert Match Start isolated frontend candidate
+on:
+  pull_request:
+    paths: ['modules/main-app/revert-match-start.js', 'tests/revert-match-start-*.test.cjs', 'tests/revert-match-start-ui.browser.cjs', '.github/workflows/revert-match-start.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/revert-match-start-*.test.cjs
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --prefix "$RUNNER_TEMP/revert-browser" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.61.1
+      - run: |
+          "$RUNNER_TEMP/revert-browser/node_modules/.bin/playwright-core" install --with-deps chromium
+      - run: |
+          export NODE_PATH="$RUNNER_TEMP/revert-browser/node_modules"
+          export REVERT_SCREENSHOT_DIR="$RUNNER_TEMP/revert-screenshots"
+          node tests/revert-match-start-ui.browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: revert-match-start-isolated-ui
+          path: ${{ runner.temp }}/revert-screenshots
+          if-no-files-found: warn

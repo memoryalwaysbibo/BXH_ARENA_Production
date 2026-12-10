@@ -3292,7 +3292,7 @@ async function detachConfirmedDeletedRoom(code, expectedRoom=state){
   return true;
 }
 
-function applyRemoteState(remote, authoritative=false){
+function applyRemoteState(remote, authoritative=false,revertReadback=null){
   try{
     if(remote?.roomMissing===true&&authoritative===true){
       const selected=state;
@@ -3303,6 +3303,8 @@ function applyRemoteState(remote, authoritative=false){
     if(!remote || !remote.id) return;
     if(Object.hasOwn(state,"scoreStorage")&&!Object.hasOwn(remote,"scoreStorage"))return;
     if(remote.id !== state.id) return; // safety: only accept updates for the room we're actually in
+    const revertEntry=typeof revertMatchStartEntry==="function"?revertMatchStartEntry():null;
+    if(revertEntry?.status().pending&&revertReadback!==revertEntry)return;
     const localExits=state.forcedCourtExits||{},remoteExits=remote.forcedCourtExits||{};
     if(Object.entries(localExits).some(([n,c])=>Number(remoteExits[n]?.revision||0)<Number(c.revision||0)))return;
     const newerExit=Object.entries(remoteExits).some(([n,c])=>Number(c.revision||0)>Number(localExits[n]?.revision||0));
@@ -11849,7 +11851,8 @@ function bracketCommitController(){
  if(!window.BXHBracketCommit)return null;
  const roomId=state.id,code=state.cloudCode,actorUid=firebaseUser?.uid||null;
  const server=!!code&&Array.isArray(window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS)&&window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS.includes(code);
- const key=String(actorUid||currentRole||'local')+':'+String(code||roomId)+(server?':v2:'+roomId:'');
+ const stagedStart=!server&&state.meta?.ladderMode!=='ranked'&&window.BXH_REVERT_MATCH_START_RELEASE_V1===true&&window.BXH_REVERT_MATCH_START_START_ROOMS?.includes(code)&&typeof window.BXHRevertMatchStart?.combineStartController==='function';
+ const key=String(actorUid||currentRole||'local')+':'+String(code||roomId)+(server?':v2:'+roomId:stagedStart?':revert-start:'+roomId:'');
  if(bracketCommitContext?.key===key)return bracketCommitContext.controller;
  const current=()=>state.id===roomId&&state.cloudCode===code&&(firebaseUser?.uid||null)===actorUid;
  let storage;try{storage=window.sessionStorage;}catch{}
@@ -11919,9 +11922,85 @@ function bracketCommitController(){
   changed:()=>{if(current())renderPreservingScroll();},
   success:()=>{adminOperationalFailure=null;activeTab='people';render();showToast(code?'上傳成功':'儲存成功');}
  });
+ if(stagedStart){
+  const start=window.BXHBracketCommit.createServer({key,code,roomId,storage,current,state:()=>state,includeStartDrawRevision:true,
+   operationId:()=>window.crypto.randomUUID(),
+   send:(kind,payload)=>{if(kind!=='start')throw Error('feature-disabled');return window.cloudSync.commitRevertEligibleStart(payload);},
+   read:()=>window.cloudSync.readBracketFromServer(code),
+   apply:snapshot=>{state=snapshot;void saveRecord(state).catch(e=>console.warn('[bracket local cache]',e));},
+   changed:()=>{if(current())renderPreservingScroll();},
+   success:()=>{adminOperationalFailure=null;publicTournamentsCache=null;myRegistrationsCache=null;resetAdminRegistrationsCache();activeTab='referee';render();showToast('賽事正式開始｜參賽名單與報名功能已鎖定');}
+  });
+  const combined=window.BXHRevertMatchStart.combineStartController(controller,start);
+  bracketCommitContext={key,controller:combined};return combined;
+ }
  bracketCommitContext={key,controller};return controller;
 }
-function bracketCommitBlocked(){return bracketCommitController()?.blocked()||false;}
+// Dormant until a reviewed authenticated cloud adapter supplies room-specific
+// capability and the three server endpoints. No fallback to local score/role.
+let revertMatchStartContext=null;
+function revertMatchStartEntry(){
+ const api=window.BXHRevertMatchStart,cloud=window.cloudSync;
+ let adapter=cloud?.revertMatchStartV1;
+ if(!api||(!adapter&&window.BXH_REVERT_MATCH_START_RELEASE_V1!==true))return null;
+ const roomId=state.id,code=state.cloudCode,actorUid=currentAuthUid(),epoch=engagementSessionEpoch;
+ if(!api||!code||!actorUid)return null;
+ const snapshot=()=>({roomId:state.id,code:state.cloudCode,actorUid:currentAuthUid(),drawId:state.bracketDraw?.id,startedAt:state.startedAt,status:tournamentStatus()});
+ const key=JSON.stringify([actorUid,code,roomId]);
+ if(!adapter&&window.BXH_REVERT_MATCH_START_RELEASE_V1===true){
+  adapter=revertMatchStartContext?.key===key&&revertMatchStartContext.epoch===epoch&&revertMatchStartContext.cloud===cloud?revertMatchStartContext.adapter:cloud?.createRevertMatchStartV1Transport?.(snapshot);
+ }
+ if(!adapter||!['capability','submit','read','preview'].every(k=>typeof adapter[k]==='function'))return null;
+ if(revertMatchStartContext?.key===key&&revertMatchStartContext.epoch===epoch&&revertMatchStartContext.adapter===adapter)return revertMatchStartContext.entry;
+ const current=()=>state.id===roomId&&state.cloudCode===code&&currentAuthUid()===actorUid&&engagementSessionEpoch===epoch&&window.cloudSync===cloud&&(cloud.revertMatchStartV1===adapter||window.BXH_REVERT_MATCH_START_RELEASE_V1===true);
+ let storage;try{storage=window.sessionStorage;}catch{}
+ const entry=api.createEntry({key,storage,current,
+  snapshot,
+  capability:snapshot=>{
+   if(!current()||!canOperateCurrentTournament())return null;
+   const cap=adapter.capability(snapshot);
+   // Local evidence can only make the button more conservative; never grant
+   // remake or ordinary eligibility based on local matches.
+   if(cap?.scoreEvidence==='clear'&&(state.matches||[]).some(m=>m&&!m.isBye&&(m.scoreA>0||m.scoreB>0||m.completed||m.winnerId||m.loserId||m.log?.length||m.faultActions?.length)))
+    return {...cap,scoreEvidence:'recorded',remakeAuthorized:false,remakeVerified:false};
+   return cap;
+  },
+  operationId:()=>window.crypto.randomUUID(),modal:openModal,flush:async()=>{
+   if(!current()||await flushCloudStateWrites()!==true||!current())return false;
+   const clear=await api.localScoreQuiescent({code,roomId,matches:()=>state.matches,uploads:()=>refereeUploads.values(),busyKeys:refereeSeatCommandBusy,
+    online:()=>typeof navigator!=='undefined'&&navigator.onLine===true,recovering:()=>window.BXHRefereeSyncRecovery?.isBusy()===true,
+    readQueue:typeof window.BXHOfflineQueue?.all==='function'?()=>window.BXHOfflineQueue.all():null});
+   return current()&&clear;
+  },
+  submit:request=>adapter.submit(request),read:request=>adapter.read(request),preview:request=>adapter.preview(request),
+  apply:snapshot=>{
+   if(!current()||snapshot.id!==roomId||snapshot.cloudCode!==code)return false;
+   // Only the controller's verified readback can bypass the pending fence.
+   applyRemoteState(snapshot,true,entry);
+   return current()&&state.startedAt===snapshot.startedAt&&state.bracketDraw?.id===snapshot.bracketDraw?.id&&state.updatedAt===snapshot.updatedAt;
+  },
+  changed:()=>{if(current())renderPreservingScroll();},
+  success:()=>{publicTournamentsCache=null;myRegistrationsCache=null;resetAdminRegistrationsCache();activeTab='people';peopleRosterSection='bracket';render();showToast('撤銷開賽成功');},
+  rejected:()=>showToast('雲端已拒絕撤銷開賽，已核對原賽事狀態。',true),warn:message=>showToast(message,true)
+ });
+ revertMatchStartContext={key,epoch,cloud,adapter,entry,current,snapshot,requested:null};return entry;
+}
+// One capability request when the operator enters a particular live draw's
+// existing management panel. No polling, listener or render-driven retry.
+function prepareRevertMatchStartCapability(){
+ if(window.BXH_REVERT_MATCH_START_RELEASE_V1!==true||!canOperateCurrentTournament()||!state.startedAt||!state.bracketDraw?.id)return;
+ const entry=revertMatchStartEntry(),ctx=revertMatchStartContext;
+ if(!entry||entry.blocked()||typeof ctx?.adapter.refresh!=='function')return;
+ const snap=ctx.snapshot(),key=JSON.stringify([snap.drawId,snap.startedAt]);
+ if(ctx.requested===key)return;ctx.requested=key;
+ void ctx.adapter.refresh(snap).then(()=>{if(ctx.current())renderPreservingScroll();});
+}
+function revertMatchStartStatusHtml(){
+ const entry=revertMatchStartEntry(),s=entry?.status();if(!entry?.blocked())return '';
+ return '<p role="status" aria-live="polite">'+(s.busy?'雲端儲存中':'尚未確認撤銷結果，請先核對雲端狀態。')+'</p>'+
+  (s.pending&&!s.busy?'<button class="btn btn-ghost" data-action="revert-match-start-check">確認雲端結果</button>':'');
+}
+function bracketCommitBlocked(){return (typeof revertMatchStartEntry==="function"&&revertMatchStartEntry()?.blocked())||bracketCommitController()?.blocked()||false;}
 function bracketRosterUpdateHtml(){
  if(state.startedAt||state.archiveStatus==='completed'||!state.bracketSize||!(state.matches||[]).length||bracketRosterIsCurrent())return '';
  const action=canOperateCurrentTournament()?'<button class="btn btn-primary" data-action="draw-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>依最新名單重新抽籤</button>':'<p>請主辦更新對戰表。</p>';
@@ -14187,7 +14266,7 @@ function bindOnsiteWaitlistPanel(){
   });
 }
 function peopleRosterMutationLocked(){
-  return !!state.startedAt || !!state.bracketSize || state.archiveStatus==="completed";
+  return (typeof revertMatchStartEntry==="function"&&!!revertMatchStartEntry()?.blocked()) || !!state.startedAt || !!state.bracketSize || state.archiveStatus==="completed";
 }
 function peopleRegistrationSelectionManaged(){
   return !!(state.entrySelection && state.entrySelection.mode==="registration");
@@ -14548,6 +14627,7 @@ function registrationSourceLabel(row){
   return "玩家自行報名";
 }
 function renderPeopleManagement(){
+  if(typeof prepareRevertMatchStartCapability==="function"&&peopleRosterSection==="bracket")prepareRevertMatchStartCapability();
   if(typeof staffRosterReadOnly==='function'&&staffRosterReadOnly())return renderStaffRegistrationRoster();
   const online=!!(state.meta&&state.meta.registrationEnabled);
   const needsCheckin=!!(state.meta&&state.meta.checkinRequired);
@@ -14679,7 +14759,7 @@ function renderPeopleManagement(){
     !!state.startedAt || !!state.bracketSize || bracketCommitBlocked() ||
     (typeof adminRosterBusyOrPending==="function" && adminRosterBusyOrPending()),firebaseUser?.uid)||"" : "";
   const bracketPanel=`
-    ${testRosterStatusHtml}${bracketCommitStatusHtml()}<div class="panel people-bracket-card"><div class="panel-title">對戰表</div><div class="grid grid-3 people-bracket-facts"><div class="stat-box"><div class="label">對戰形式</div><div class="value small">${esc(BATTLE_MODE_LABELS[state.meta.battleMode]||"個人戰")}${state.meta.battleMode==="team"?" "+Math.max(3,Number(state.meta.teamSize)||3)+"V"+Math.max(3,Number(state.meta.teamSize)||3):""}</div></div><div class="stat-box"><div class="label">賽事制度</div><div class="value small">${esc(FORMAT_LABELS[state.meta.formatType]||"單淘汰賽")}</div></div><div class="stat-box"><div class="label">對戰表</div><div class="value small">${state.bracketSize?"已產生":"尚未產生"}</div></div></div><div class="btn-row people-bracket-actions">${bracketDrawButtonHtml()}${groupStageDraw}${state.bracketSize&&!state.startedAt?'<button class="btn btn-danger" data-action="reset-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>重設對戰表</button>':''}${state.bracketSize&&!state.startedAt?'<button class="btn btn-primary" data-action="start-tournament" '+(bracketCommitBlocked()?'disabled':'')+'>賽事開始</button>':''}${state.startedAt?'<span class="badge badge-neon">'+(tournamentStatus()==="settling"?"🟠 結算中":tournamentStatus()==="done"?"⚪ 已結束":tournamentStatus()==="cancelled"?"🔴 已取消":"🟡 比賽中")+'</span>':''}</div></div>
+    ${testRosterStatusHtml}${bracketCommitStatusHtml()}<div class="panel people-bracket-card"><div class="panel-title">對戰表</div><div class="grid grid-3 people-bracket-facts"><div class="stat-box"><div class="label">對戰形式</div><div class="value small">${esc(BATTLE_MODE_LABELS[state.meta.battleMode]||"個人戰")}${state.meta.battleMode==="team"?" "+Math.max(3,Number(state.meta.teamSize)||3)+"V"+Math.max(3,Number(state.meta.teamSize)||3):""}</div></div><div class="stat-box"><div class="label">賽事制度</div><div class="value small">${esc(FORMAT_LABELS[state.meta.formatType]||"單淘汰賽")}</div></div><div class="stat-box"><div class="label">對戰表</div><div class="value small">${state.bracketSize?"已產生":"尚未產生"}</div></div></div><div class="btn-row people-bracket-actions">${bracketDrawButtonHtml()}${groupStageDraw}${state.bracketSize&&!state.startedAt?'<button class="btn btn-danger" data-action="reset-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>重設對戰表</button>':''}${state.bracketSize&&!state.startedAt?'<button class="btn btn-primary" data-action="start-tournament" '+(bracketCommitBlocked()?'disabled':'')+'>賽事開始</button>':''}${state.startedAt?'<span class="badge badge-neon">'+(tournamentStatus()==="settling"?"🟠 結算中":tournamentStatus()==="done"?"⚪ 已結束":tournamentStatus()==="cancelled"?"🔴 已取消":"🟡 比賽中")+'</span>':''}${typeof revertMatchStartEntry==='function'?revertMatchStartEntry()?.html()||'':''}</div>${typeof revertMatchStartStatusHtml==='function'?revertMatchStartStatusHtml():''}</div>
     ${groupStagePanel}
     ${groupStageUi?.rehearsalProbe(state)||""}
     ${renderEntrySelection()}`;
@@ -23409,6 +23489,9 @@ function handleAction(action, target){
     // Ignore stale clicks, modal dismissal, and underlying actions while the flow owns the screen.
     return;
   }
+  if(action==='revert-match-start-check'){if(typeof revertMatchStartEntry==='function')void revertMatchStartEntry()?.check();return;}
+  if(action==='revert-match-start'){if(typeof revertMatchStartEntry==='function')void revertMatchStartEntry()?.open();return;}
+  if(typeof revertMatchStartEntry==='function'&&revertMatchStartEntry()?.blocked()){showToast('請先確認撤銷開賽的雲端結果。',true);return;}
   if((action==='draw-bracket'||action==='admin-force-draw')&&window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)){
     showToast("本場請使用「分組抽籤」",true);return;
   }
@@ -23809,6 +23892,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="people-section"){
     const section=target.getAttribute("data-section");
     if(["confirmed","pending","checked","waitlist","tools","staff","bracket"].includes(section)){
+      if(section==='bracket'&&peopleRosterSection!=='bracket'&&typeof revertMatchStartContext!=='undefined'&&revertMatchStartContext)revertMatchStartContext.requested=null;
       peopleRosterSection=section;
       renderPreservingScroll();
     }
@@ -28263,7 +28347,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   }
   if(action==="modal-overlay" || action==="modal-cancel"){
     if(["player-password-change","ladder-adjust"].includes(pendingModal?.type)&&pendingModal.confirmBusy)return;
-    closeModal(); return;
+    pendingModal?.revertCancel?.();closeModal(); return;
   }
   if(action==="modal-confirm"){
     const mm = pendingModal;
