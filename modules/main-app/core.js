@@ -24873,7 +24873,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
         const infoByCode={};
         for(const code of [...new Set(regs.map(r=>r.tournamentCode))]){
           try{
-            const info=await window.cloudSync.getPublicTournamentSummary(code);
+            const info=await window.cloudSync.getPublicTournamentSummary(code,regs);
             if(!current())return;
             if(info)infoByCode[code]=info;
           }catch(e){if(!current())return;}
