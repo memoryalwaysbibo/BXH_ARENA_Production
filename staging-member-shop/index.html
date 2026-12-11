@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ARENA 玩家測試入口</title><style>
+*{box-sizing:border-box}body{font:16px/1.6 system-ui,sans-serif;color:#203c36;background:#eef4f1;margin:auto;max-width:48rem;padding:12px}header,section{border-radius:12px;padding:18px;margin-bottom:12px;background:white}header{background:#154b40;color:white}h1,h2,p{margin:4px 0 12px}input,button,select{font:inherit;max-width:100%;border:1px solid #698278;border-radius:7px;padding:9px;margin:4px 0}label{display:block}button{background:#18634e;color:white}li{margin:8px 0}
+</style><header>BXH · 測試環境<h1>ARENA 玩家入口</h1></header>
+<section id="login" hidden><h2>登入 ARENA 測試玩家</h2><form id="form"><label>Email<input name="email" autocomplete="username" type="email" required></label><label>密碼<input name="password" autocomplete="current-password" type="password" required></label><button>登入</button></form><button id="google">使用 Google 登入</button></section>
+<section id="lobby" hidden><h2>玩家選單</h2><button id="enter" disabled>BXH 會員商城</button> <button id="logout">登出</button></section>
+<p role="status" id="status">正在準備登入…</p><section id="shop" hidden><h2>我的測試紀錄</h2><p id="points"></p><ul id="orders"></ul><h2>商品一覽</h2><label>測試供貨狀態 <select id="stock"><option>全部</option><option>現貨</option><option>缺貨</option></select></label><label><input id="fresh" type="checkbox">只看新品</label><p id="count"></p><ul id="catalog"></ul></section>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+const q=id=>document.getElementById(id);
+const auth=getAuth(initializeApp(await (await fetch('./arena-config.json')).json()));
+const products=[["BX-09","戰鬥陀螺X通行證","2023-07-15"],["BX-10","極限衝擊戰鬥盤（BX 版）","2023-07-15"],["BX-18","X旋風發射器","2023-10-07"],["BX-20","蒼龍利刃改造組","2023-11-02"],["BX-23","鳳凰飛翼 豪華組","2023-12-27"],["BX-25","戰鬥陀螺X專業收納包","2023-12-27"],["BX-28","旋風發射器 白","2024-03-30"],["BX-33","咆戰猛虎","2024-06-15"],["BX-34","蒼穹龍騎士","2024-07-13"],["BX-35","隨機強化組 Vol.04","2024-07-13"],["BX-51","旋風發射器 黑綠","2026-06-13"],["BX-52","輝耀龍騎士","2026-10-10"],["BX-56","左迴發射器","2026-10-10"],["BX-57","3V3對戰收納盒（新色）","2026-08-08"],["CX-00","新世紀福音戰士改造組","2026-08-29"],["CX-05","隨機強化組 Vol.6","2025-04-26"],["CX-07","天馬爆擊","2025-07-19"],["CX-08","隨機強化組 Vol.7","2025-07-19"],["CX-11","帝王威能","2025-11-01"],["CX-13","龍王閃擊","2026-03-28"],["CX-15","邪神狂怒","2026-03-28"],["CX-16","極限衝擊對戰組C","2026-03-28"],["CX-17","隨機強化組 Vol.10","2026-04-25"],["CX-18","腕龍鞭打 隨機強化組","2026-06-13"],["CX-19","鯊魚裂甲","2026-09-12"],["UX-01","蒼龍爆刃","2024-03-30"],["UX-03","魔導神杖","2024-03-30"],["UX-04","極限衝擊戰鬥盤（UX 版）","2024-04-27"],["UX-06","雄獅巔峰","2024-08-10"],["UX-08","霜輝銀狼","2024-10-12"],["UX-09","武士皇劍 豪華組","2024-11-02"],["UX-10","騎士圓甲改造組","2024-11-02"],["UX-11","衝擊龍神 豪華組","2024-12-28"],["UX-13","魔像奇岩","2025-01-25"],["UX-15","鮫鯊狂鱗改造組","2025-08-09"],["UX-16","時鐘幻象 隨機強化組","2025-10-11"],["UX-17","隕星龍騎士 3-70J","2025-12-27"],["UX-18","古屍詛咒","2025-12-27"],["UX-19","子彈獅鷲H","2026-04-25"],["UX-20","榮耀武神LF","2026-07-11"],["UX-21","惡魔冥界改造組","2026-08-08"]];
+let records=null;
+function clear(){records=null;q('enter').disabled=true;q('shop').hidden=true;q('orders').replaceChildren();q('points').textContent='';q('catalog').replaceChildren()}
+function message(e){q('status').textContent='登入未完成：'+(e.code||'請重試')}
+q('form').onsubmit=async e=>{e.preventDefault();const fields=e.currentTarget.elements;try{await signInWithEmailAndPassword(auth,fields.email.value.trim(),fields.password.value)}catch(err){message(err)}finally{fields.password.value=''}};
+q('google').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(message);
+q('logout').onclick=async()=>{clear();await signOut(auth)};
+onAuthStateChanged(auth,async user=>{
+ clear();q('login').hidden=!!user;q('lobby').hidden=!user;q('status').textContent=user?'正在核對測試資格…':'請使用指定測試帳號。';
+ if(!user)return;
+ try{const response=await fetch('/api/member',{headers:{Authorization:'Bearer '+await user.getIdToken()},cache:'no-store'});
+ if(auth.currentUser!==user)return;
+ if(!response.ok){q('status').textContent=response.status===403?'這個帳號未獲本次測試授權。':'無法讀取會員資料（HTTP '+response.status+'）。';return}
+ const data=await response.json();if(auth.currentUser!==user)return;
+ if(data.fixture!==true||!Array.isArray(data.purchases))throw Error();
+ records=data;q('enter').disabled=false;q('status').textContent='已登入，可開啟商城。';
+ }catch{if(auth.currentUser===user)q('status').textContent='測試服務暫時無法連線。'}
+});
+function line(id,text){const li=document.createElement('li');li.textContent=text;q(id).append(li)}
+function catalog(){const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());q('catalog').replaceChildren();
+products.forEach(([sku,name,date],i)=>{const stock=i%3?'現貨':'缺貨';const [y,m,d]=date.split('-').map(Number);const end=new Date(Date.UTC(y,m,Math.min(d,new Date(Date.UTC(y,m+1,0)).getUTCDate()))).toISOString().slice(0,10);const fresh=today>=date&&today<end;if(q('stock').value!=='全部'&&q('stock').value!==stock||q('fresh').checked&&!fresh)return;line('catalog',sku+' '+name+' · '+stock+' · 日本官方發售日 '+date)});q('count').textContent=q('catalog').children.length+' 項商品'}
+q('stock').onchange=q('fresh').onchange=catalog;q('enter').onclick=()=>{if(!records)return;q('shop').hidden=false;q('points').textContent='可用紅利 '+records.points+' 點';q('orders').replaceChildren();for(const p of records.purchases)line('orders',p.orderId+' · 實付 NT$'+(p.paidCents/100).toFixed(2)+' · 紅利 +'+p.earnedPoints+' 點');catalog();q('shop').scrollIntoView()};
+</script></html>
