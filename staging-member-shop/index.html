@@ -22,6 +22,7 @@ if(new URLSearchParams(location.search).has('pickup')){
   const headers={Authorization:'Bearer '+await user.getIdToken()};
   if(body)headers['Content-Type']='application/json';
   const res=await fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  if(res.status===400&&body?.action==='issue')throw Error('此測試函式未接受出碼要求，請確認已部署支援會員 QR 的版本。');
   if(!res.ok)throw Error(({401:'請重新登入',403:'此帳號未獲授權',409:'庫存不足或訂單狀態已更新',410:'取件碼或查單授權已失效，請會員重新出示 QR',422:'未辨識到會員取件碼'})[res.status]||'測試服務尚未就緒，請稍後重試');
   return res.json()
  }
@@ -82,6 +83,15 @@ if(new URLSearchParams(location.search).has('pickup')){
      const p=document.createElement('p');p.textContent=value;card.append(p)
     }
     if(staff&&['cashWait','cashHeld'].includes(o.phase)){const b=document.createElement('button');b.textContent=o.phase==='cashWait'?'確認並留貨':'備好貨';b.onclick=()=>submit({id:o.id,phase:o.phase==='cashWait'?'cashHeld':'cashReady'});card.append(b)}
+    if(o.phase==='cashReady'){
+     const next=document.createElement('button');
+     next.textContent=staff?'掃會員 QR 辦理取件':'出示會員 QR 辦理取件';
+     next.onclick=()=>{
+      pickupBox.scrollIntoView({block:'start'});
+      if(staff){el('startCam').click()}else{el('issueQr').click()}
+     };
+     card.append(next)
+    }
     el('rows').append(card)
    }
    main.hidden=false
