@@ -1,29 +1,35 @@
-name: Verify BXH staging Hosting access
+name: Publish BXH staging member preview
 on:
   push:
     branches: [staging]
-    paths: [.github/workflows/bxh-staging-hosting.yml]
+    paths:
+      - '.github/workflows/bxh-staging-hosting.yml'
+      - 'staging-member-shop/**'
 permissions:
   contents: read
   id-token: write
 jobs:
-  verify:
+  publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - id: auth
-        uses: google-github-actions/auth@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: projects/835371863784/locations/global/workloadIdentityPools/bxh-staging-actions/providers/github-staging
           service_account: bxh-hosting-deployer@bxh-arena-staging.iam.gserviceaccount.com
-          token_format: access_token
-          create_credentials_file: false
-      - name: Read staging Hosting site
-        env:
-          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+      - name: Publish isolated mobile preview
         run: |
-          curl --silent --show-error --fail --output /dev/null \
-            --header "Authorization: Bearer $ACCESS_TOKEN" \
-            https://firebasehosting.googleapis.com/v1beta1/projects/bxh-arena-staging/sites/bxh-arena-staging
+          mkdir -p "$RUNNER_TEMP/member-site/public"
+          cp staging-member-shop/index.html "$RUNNER_TEMP/member-site/public/"
+          cp PRODUCTION_FIREBASE_WEB_CONFIG.json "$RUNNER_TEMP/member-site/public/arena-config.json"
+          cd "$RUNNER_TEMP/member-site"
+          cat > firebase.json <<'JSON'
+          {"hosting":{"site":"bxh-arena-staging","public":"public","rewrites":[{"source":"/api/member","run":{"serviceId":"bxh-test-member","region":"us-central1"}}]}}
+          JSON
+          npx --yes firebase-tools@14.22.0 hosting:channel:deploy member-shop --project bxh-arena-staging --expires 7d --no-authorized-domains --non-interactive --json > receipt.json || { cat receipt.json; exit 1; }
+          node -e 'const r=require("./receipt.json"); const url=r.result["bxh-arena-staging"].url; console.log("Mobile preview: "+url); require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY,url+"\n")'
