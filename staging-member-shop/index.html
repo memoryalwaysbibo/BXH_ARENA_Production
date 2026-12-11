@@ -3,7 +3,7 @@
 #filters,#series{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}#series{grid-template-columns:repeat(3,minmax(0,1fr))}#filters button,#series button{min-height:44px;padding:6px 0;background:white;color:#174b40;border:1px solid #66847a;border-radius:5px;font-weight:600}#filters button[aria-pressed=true],#series button[aria-pressed=true]{background:#174b40;color:white}.product-table{overflow-x:auto}.product-table table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.product-table td,.product-table th{padding:9px 6px;text-align:left;border-bottom:1px solid #b7c9c1}.product-table th,.product-table td:first-child{white-space:nowrap}button:disabled{opacity:.45}.product-table td:last-child button{white-space:nowrap;min-height:44px}dialog{border:0;border-radius:16px;padding:20px;width:min(94vw,480px);color:inherit;max-height:90dvh}dialog::backdrop{background:#102d26aa}dialog img{width:100%;height:200px;object-fit:contain}dialog details{margin:12px 0}#detailActions{display:flex;gap:8px}.product-table .item-link{background:transparent;color:#125445;text-align:left;text-decoration:underline;border:0;padding:6px 0;white-space:normal}.product-table td{white-space:normal}#mainNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:16px}#mainNav button{min-height:44px;padding:6px 0;background:white;color:#154b40;border:1px solid #578173}#mainNav button[aria-pressed=true]{background:#154b40;color:white}#lobby{text-align:right;padding:4px;background:transparent;margin:0}#ordersPanel label{display:block;margin:10px 0}#sortOrder{font:inherit;padding:8px}.orderScroll{overflow-x:auto}.orderScroll table{border-collapse:collapse;width:100%}.orderScroll th,.orderScroll td{text-align:left;white-space:nowrap;padding:8px 5px;border-bottom:1px solid #cad9d4}.orderScroll button{background:transparent;color:#154b40;text-decoration:underline;padding:6px 0}#orderFilters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}#orderFilters button{background:white;color:#154b40;border:1px solid #638077;min-height:44px;padding:3px 0;font-size:clamp(12px,3.4vw,16px)}#orderFilters button[aria-pressed=true]{background:#154b40;color:white}.buyTools{display:flex;flex-wrap:wrap;align-items:center;gap:4px}.buyTools button{min-height:40px;padding:5px 9px}.buyTools output{min-width:2ch;text-align:center}.product-table .actionRow td{padding-top:0;padding-bottom:12px}.buyTools small{flex-basis:100%}#detailActions{display:block}#basket{padding:0;list-style:none}#basket li{border-bottom:1px solid #c8d7d1;padding:12px 0;display:grid;gap:5px}#basket li div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#basket button{min-height:44px}#basket .removeItem{margin-left:auto;color:#853929;background:white;border:1px solid #c9a69d}#basketTotal{font-weight:700;text-align:right}</style><header>BXH · 測試環境<h1>BXH 商城</h1></header>
 <section id="login" hidden><h2>登入 ARENA 測試玩家</h2><form id="form"><label>Email<input name="email" autocomplete="username" type="email" required></label><label>密碼<input name="password" autocomplete="current-password" type="password" required></label><button>登入</button></form><button id="google">使用 Google 登入</button></section>
 <section id="lobby" hidden><button id="enterShop" type="button" disabled>BXH 商城</button> <button id="logout">登出</button></section>
-<p role="status" id="status">正在準備登入…</p><section id="shop" hidden><nav id="mainNav" aria-label="商城導覽"><button type="button" aria-controls="productsPanel">商城</button><button type="button" aria-controls="cartPanel">購物車</button><button type="button" aria-controls="ordersPanel">我的訂單</button><button type="button" aria-controls="memberPanel">會員中心</button></nav><div id="memberPanel" hidden><h2>會員中心</h2><p id="points"></p></div><div id="ordersPanel" hidden><h2>我的訂單</h2><p id="orderReceipt" role="status"></p><div id="orderFilters" role="group" aria-label="訂單狀態"><button aria-pressed="true">全部</button><button aria-pressed="false">待付款</button><button aria-pressed="false">待出貨</button><button aria-pressed="false">待收貨</button><button aria-pressed="false">已完成</button></div><label>搜尋訂單<input id="findOrder" type="search" placeholder="訂單號碼、商品或狀態"></label><label>排序 <select id="sortOrder"><option value="new">最新優先</option><option value="old">最早優先</option><option value="high">金額由高到低</option><option value="low">金額由低到高</option></select></label><div class="orderScroll"><table><thead><tr><th>編號</th><th>訂單號碼</th><th>購買時間</th><th>金額</th><th>狀態</th></tr></thead><tbody id="orders"></tbody></table></div><p id="emptyOrders" hidden>找不到符合的訂單</p><dialog id="orderInfo" aria-labelledby="orderTitle"><button id="closeOrder">返回我的訂單</button><h2 id="orderTitle"></h2><p id="orderMeta"></p><ul id="orderLines"></ul></dialog></div><div id="cartPanel" hidden><h2>購物車</h2><small>測試訂單會保存在這個瀏覽器，使用同一個 ARENA 帳號登入可查回。</small><ul id="basket"></ul><p id="basketTotal" aria-live="polite"></p><button id="review">購物車結帳</button><div id="checkout" hidden><h3>確認測試訂單</h3><ul id="items"></ul><p id="total"></p><button id="confirm">送出測試訂單</button> <button id="cancel">取消</button></div><p role="status" id="shopping-status"></p></div><div id="productsPanel"><h2>商品一覽</h2><div id="filters" role="group" aria-label="商品篩選"><button type="button" aria-pressed="true">全部</button><button type="button" aria-pressed="false">新品</button><button type="button" aria-pressed="false">現貨</button><button type="button" aria-pressed="false">缺貨</button></div><div id="series" role="group" aria-label="商品系列"><button type="button" aria-pressed="false">BX</button><button type="button" aria-pressed="false">UX</button><button type="button" aria-pressed="false">CX</button></div><small>庫存及售價為測試資料 · 點選品名查看商品</small><dialog id="detail" aria-labelledby="detailTitle"><button id="backList" type="button">‹ 返回商品一覽</button><h2 id="detailTitle"></h2><img id="photo" alt=""><p id="photoStatus"></p><h3>詳細說明</h3><p id="description"></p><p id="detailPrice"></p><details id="detailNotes"><summary>備註</summary><p id="release"></p></details><div id="detailActions"></div><p role="status" id="detailStatus"></p></dialog><p role="status" id="catalogNotice"></p><p id="count"></p><div class="product-table"><table><thead><tr><th scope="col">編號</th><th scope="col">品名</th><th scope="col">庫存</th><th scope="col">售價</th></tr></thead><tbody id="catalog"></tbody></table></div></div></section>
+<p role="status" id="status">正在準備登入…</p><section id="shop" hidden><nav id="mainNav" aria-label="商城導覽"><button type="button" aria-controls="productsPanel">商城</button><button type="button" aria-controls="cartPanel">購物車</button><button type="button" aria-controls="ordersPanel">我的訂單</button><button type="button" aria-controls="memberPanel">會員中心</button></nav><div id="memberPanel" hidden><h2>會員中心</h2><p id="points"></p></div><div id="ordersPanel" hidden><h2>我的訂單</h2><p id="orderReceipt" role="status"></p><div id="orderFilters" role="group" aria-label="訂單狀態"><button aria-pressed="true">全部</button><button aria-pressed="false">待付款</button><button aria-pressed="false">待出貨</button><button aria-pressed="false">待收貨</button><button aria-pressed="false">已完成</button></div><label>搜尋訂單<input id="findOrder" type="search" placeholder="訂單號碼、商品或狀態"></label><label>排序 <select id="sortOrder"><option value="new">最新優先</option><option value="old">最早優先</option><option value="high">金額由高到低</option><option value="low">金額由低到高</option></select></label><div class="orderScroll"><table><thead><tr><th>編號</th><th>訂單號碼</th><th>購買時間</th><th>金額</th><th>狀態</th></tr></thead><tbody id="orders"></tbody></table></div><p id="emptyOrders" hidden>找不到符合的訂單</p><dialog id="orderInfo" aria-labelledby="orderTitle"><button id="closeOrder">返回我的訂單</button><h2 id="orderTitle"></h2><p id="orderMeta"></p><ul id="orderLines"></ul><div id="orderFlow"></div></dialog></div><div id="cartPanel" hidden><h2>購物車</h2><small>測試訂單會保存在這個瀏覽器，使用同一個 ARENA 帳號登入可查回。</small><ul id="basket"></ul><p id="basketTotal" aria-live="polite"></p><button id="review">購物車結帳</button><div id="checkout" hidden><h3>確認測試訂單</h3><ul id="items"></ul><p id="total"></p><fieldset><legend>測試付款方式</legend><label><input style="width:auto" type="radio" name="method" value="現金" checked> 現金</label><label><input style="width:auto" type="radio" name="method" value="LINE Pay" > LINE Pay</label><label><input style="width:auto" type="radio" name="method" value="轉帳" > 轉帳</label></fieldset><small>店家備好貨後才可取件。LINE Pay 模擬付款暫留 5 分鐘。</small><button id="confirm">送出測試訂單</button> <button id="cancel">取消</button></div><p role="status" id="shopping-status"></p></div><div id="productsPanel"><h2>商品一覽</h2><div id="filters" role="group" aria-label="商品篩選"><button type="button" aria-pressed="true">全部</button><button type="button" aria-pressed="false">新品</button><button type="button" aria-pressed="false">現貨</button><button type="button" aria-pressed="false">缺貨</button></div><div id="series" role="group" aria-label="商品系列"><button type="button" aria-pressed="false">BX</button><button type="button" aria-pressed="false">UX</button><button type="button" aria-pressed="false">CX</button></div><small>庫存及售價為測試資料 · 點選品名查看商品</small><dialog id="detail" aria-labelledby="detailTitle"><button id="backList" type="button">‹ 返回商品一覽</button><h2 id="detailTitle"></h2><img id="photo" alt=""><p id="photoStatus"></p><h3>詳細說明</h3><p id="description"></p><p id="detailPrice"></p><details id="detailNotes"><summary>備註</summary><p id="release"></p></details><div id="detailActions"></div><p role="status" id="detailStatus"></p></dialog><p role="status" id="catalogNotice"></p><p id="count"></p><div class="product-table"><table><thead><tr><th scope="col">編號</th><th scope="col">品名</th><th scope="col">庫存</th><th scope="col">售價</th></tr></thead><tbody id="catalog"></tbody></table></div></div></section>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
@@ -37,32 +37,53 @@ const sampleDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).forma
 products.push([sampleSku,'新品展示用測試商品',sampleDate]);
 const inventory=new Map(products.slice().sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})).map(([sku,name],i)=>[sku,{name,stock:i%3?i%5+1:0,price:[295,350,495][i%3]}]));
 inventory.get(sampleSku).stock=3;
-function orderTransaction(uid,order){
+const transitions={
+ cashWait:[['店家確認並留貨','cashHeld']],cashHeld:[['店家已備好貨','cashReady']],cashReady:[['收現並交貨','done']],
+ lineHold:[['模擬付款成功','linePaid'],['模擬付款失敗／取消','void']],linePaid:[['店家確認訂單','lineConfirmed']],lineConfirmed:[['店家已備好貨','paidReady']],
+ transferWait:[['店家確認留貨並通知匯款','transferHeld']],transferHeld:[['店家確認入帳','transferPaid'],['取消未匯款訂單並釋放庫存','void']],transferPaid:[['店家已備好貨','paidReady']],paidReady:[['店家已交貨','done']]
+};
+const phaseLabels={cashWait:'待店家確認',cashHeld:'已留貨・待備貨',cashReady:'可取件・到店付款',lineHold:'模擬付款中・暫留',linePaid:'已付款・待店家確認',lineConfirmed:'已確認・待備貨',transferWait:'待店家確認・請先勿匯款',transferHeld:'已留貨・請匯款',transferPaid:'已入帳・待備貨',paidReady:'可取件・已付款',done:'已完成',void:'已取消',expired:'模擬付款逾時・已釋放'};
+function effective(o,now=Date.now()){return o.phase==='lineHold'&&now>=o.expires?'expired':o.phase}
+function occupies(o){return !['cashWait','transferWait','expired','void'].includes(effective(o))}
+function applyOrder(saved,order,change){
+ let next=order,index=-1;
+ if(change){
+  index=saved.findIndex(o=>o.id===change.id);const old=saved[index];
+  if(!old||!(transitions[effective(old)]||[]).some(([,p])=>p===change.phase))throw Error('訂單狀態已變更，請重新查看');
+  const phase=change.phase;
+  const status=phase==='done'?'已完成':['paidReady','cashReady'].includes(phase)?'待收貨':['linePaid','lineConfirmed','transferPaid'].includes(phase)?'待出貨':phase==='void'?'已取消':old.status;
+  next={...old,phase,status}
+ }
+ if(!change||occupies(next)){
+  for(const item of next.items){
+   const used=saved.reduce((sum,o,i)=>sum+(i===index||!occupies(o)?0:o.items.filter(x=>x.sku===item.sku).reduce((n,x)=>n+x.qty,0)),0);
+   if(used+item.qty>inventory.get(item.sku).stock)throw Error('庫存不足，請重新選擇')
+  }
+ }
+ if(index<0)saved.push(next);else saved[index]=next
+}
+function orderTransaction(uid,order,change){
  return new Promise((resolve,reject)=>{
   const request=indexedDB.open('bxh-member-shop-test-orders',1);
   request.onupgradeneeded=()=>request.result.createObjectStore('accounts');
   request.onerror=()=>reject(request.error);
   request.onsuccess=()=>{
-   const db=request.result,tx=db.transaction('accounts',order?'readwrite':'readonly'),store=tx.objectStore('accounts');
+   const db=request.result,tx=db.transaction('accounts',order||change?'readwrite':'readonly'),store=tx.objectStore('accounts');
    let saved=[],failure;
    tx.oncomplete=()=>{db.close();resolve(saved)};
    tx.onabort=()=>{db.close();reject(failure||tx.error)};
    const read=store.get(uid);
    read.onsuccess=()=>{
     saved=read.result||[];
-    if(!order)return;
-    for(const item of order.items){
-     const used=saved.reduce((sum,o)=>sum+o.items.filter(i=>i.sku===item.sku).reduce((n,i)=>n+i.qty,0),0);
-     if(used+item.qty>inventory.get(item.sku).stock){failure=Error('庫存不足，請重新選擇');tx.abort();return}
-    }
-    saved.push(order);store.put(saved,uid)
+    if(!order&&!change)return;
+    try{applyOrder(saved,order,change);store.put(saved,uid)}catch(e){failure=e;tx.abort()}
    }
   }
  })
 }
 function restoreOrders(saved){
  localOrders.splice(0,localOrders.length,...saved);sold.clear();
- for(const order of saved)for(const item of order.items)sold.set(item.sku,(sold.get(item.sku)||0)+item.qty)
+ for(const order of saved.filter(occupies))for(const item of order.items)sold.set(item.sku,(sold.get(item.sku)||0)+item.qty)
 }
 function available(sku){return inventory.get(sku).stock-(sold.get(sku)||0)}
 function control(label,action,disabled=false){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;b.onclick=action;return b}
@@ -100,7 +121,9 @@ q('confirm').onclick=async()=>{
  const {lines,fromCart}=draft;
  const items=Array.from(lines,([sku,qty])=>{const item=inventory.get(sku);return {sku,name:item.name,unit:item.price,qty,subtotal:item.price*qty}});
  const id='CART-'+crypto.randomUUID().toUpperCase();
- const order={id,time:new Date().toISOString(),amount:items.reduce((sum,i)=>sum+i.subtotal,0),status:'待付款',items,lines:items.map(i=>i.name+' · 單價 NT$'+i.unit+' · 數量 '+i.qty+' · 小計 NT$'+i.subtotal)};
+ const method=document.querySelector('input[name="method"]:checked').value;
+ const phase=method==='現金'?'cashWait':method==='轉帳'?'transferWait':'lineHold';
+ const order={id,method,phase,expires:phase==='lineHold'?Date.now()+300000:null,time:new Date().toISOString(),amount:items.reduce((sum,i)=>sum+i.subtotal,0),status:'待付款',items,lines:items.map(i=>i.name+' · 單價 NT$'+i.unit+' · 數量 '+i.qty+' · 小計 NT$'+i.subtotal)};
  q('confirm').disabled=true;
  try{
   const saved=await orderTransaction(user.uid,order);
@@ -145,7 +168,7 @@ products.slice().sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})).forEach
  for(const value of [sku,name,qty+' 件','NT$'+price]){
    const cell=document.createElement('td');
    if(value===name){const link=control(name,()=>openDetail(sku,name,date));link.className='item-link';cell.append(link)}
-   else cell.textContent=value;
+   else cell.textContent=value===o.status&&o.phase?phaseLabels[effective(o)]:value;
    row.append(cell)
  }
  const actions=document.createElement('tr'),cell=document.createElement('td');actions.className='actionRow';cell.colSpan=4;cell.append(buyTools(sku));actions.append(cell);q('catalog').append(row,actions)});q('count').textContent=(q('catalog').children.length/2)+' 項商品'}
@@ -181,11 +204,29 @@ function setOrderStatus(status){
 }
 for(const button of q('orderFilters').querySelectorAll('button'))button.onclick=()=>setOrderStatus(button.textContent);
 const samples=['待付款','待出貨','待收貨','已完成'].map((status,i)=>({id:'DEMO-00'+(i+1),time:'2026-12-0'+(i+1)+'T02:30:00Z',status,amount:350*(i+1),lines:['示範商品 BX-10 × '+(i+1)]}));
+function showFlow(o){
+ const box=q('orderFlow');box.replaceChildren();if(!o.phase)return;
+ const state=effective(o),summary=document.createElement('p');summary.textContent=o.method+' · '+phaseLabels[state];box.append(summary);
+ for(const item of o.items){const p=document.createElement('p');p.textContent=item.name+' · 目前可售 '+available(item.sku)+' 件';box.append(p)}
+ for(const [label,phase] of transitions[state]||[])box.append(control('測試：'+label,async()=>{
+  const user=auth.currentUser;if(!user||!records)return;
+  try{const saved=await orderTransaction(user.uid,null,{id:o.id,phase});if(auth.currentUser!==user)return;
+   restoreOrders(saved);catalog();refreshCart();renderOrders();const fresh=saved.find(x=>x.id===o.id);q('orderMeta').textContent='總金額 NT$'+fresh.amount.toFixed(2)+' · '+phaseLabels[effective(fresh)];showFlow(fresh)
+  }catch(e){if(auth.currentUser===user){const p=document.createElement('p');p.textContent=e.message;box.append(p)}}
+ }))
+}
+let lastExpired='';
+setInterval(()=>{
+ if(!records)return;
+ const expired=localOrders.filter(o=>effective(o)==='expired').map(o=>o.id).join(',');
+ if(expired===lastExpired)return;lastExpired=expired;restoreOrders([...localOrders]);catalog();renderOrders();
+ const open=localOrders.find(o=>o.id===q('orderTitle').textContent);if(open&&q('orderInfo').open)showFlow(open)
+},1000);
 function renderOrders(){
  if(!records)return;
  const history=records.purchases.map(p=>({id:String(p.orderId),time:null,amount:p.paidCents/100,status:'已完成',lines:['測試消費 · 紅利 +'+p.earnedPoints+' 點']}));
  const query=q('findOrder').value.trim().toLowerCase(),sort=q('sortOrder').value;
- const rows=[...history,...samples,...localOrders].map((o,i)=>({...o,no:i+1})).filter(o=>orderStatus==='全部'||o.status===orderStatus).filter(o=>[o.id,o.no,o.status,...o.lines].join(' ').toLowerCase().includes(query));
+ const rows=[...history,...samples,...localOrders.map(o=>effective(o)==='expired'?{...o,status:'已取消'}:o)].map((o,i)=>({...o,no:i+1})).filter(o=>orderStatus==='全部'||o.status===orderStatus).filter(o=>[o.id,o.no,o.status,...o.lines].join(' ').toLowerCase().includes(query));
  rows.sort((a,b)=>{
   if(sort==='low'||sort==='high')return sort==='low'?a.amount-b.amount:b.amount-a.amount;
   if(!a.time||!b.time)return Number(!a.time)-Number(!b.time);
@@ -196,7 +237,7 @@ function renderOrders(){
   const row=document.createElement('tr'),amount='NT$'+o.amount.toFixed(2),time=o.time?new Date(o.time).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}):'未提供';
   for(const value of [o.no,o.id,time,amount,o.status]){
    const cell=document.createElement('td');
-   if(value===o.id)cell.append(control(o.id,()=>{q('orderTitle').textContent=o.id;q('orderMeta').textContent=[time,'總金額 '+amount,o.status].join(' · ');q('orderLines').replaceChildren();for(const item of o.lines)line('orderLines',item);q('orderInfo').showModal()}));
+   if(value===o.id)cell.append(control(o.id,()=>{q('orderTitle').textContent=o.id;q('orderMeta').textContent=[time,'總金額 '+amount,o.status].join(' · ');q('orderLines').replaceChildren();for(const item of o.lines)line('orderLines',item);showFlow(o);q('orderInfo').showModal()}));
    else cell.textContent=value;
    row.append(cell)
   }
