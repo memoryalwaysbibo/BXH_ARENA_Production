@@ -11,7 +11,7 @@ if(new URLSearchParams(location.search).has('pickup')){
  const staff=new URLSearchParams(location.search).get('pickup')==='staff';
  document.body.innerHTML='<header>BXH · 雲端取件測試<h1></h1></header><section id="access"><form><label>Email<input autocomplete="username" type="email" required></label><label>密碼<input autocomplete="current-password" type="password" required></label><button>登入</button></form><button id="googleLogin">使用 Google 登入</button></section><p role="status" id="notice"></p><main hidden><button id="leave">登出</button><section id="purchase"><h2>現金・到店付款</h2><p>BX-10 極限衝擊戰鬥盤（測試） · 單價 NT$350</p><label>數量<input id="qty" type="number" min="1" max="20" value="1"></label><label>紅利折抵點數<input id="redeem" type="number" min="0" step="1" value="0"></label><p id="discountPreview" aria-live="polite"></p><button id="buy" disabled>送出測試訂單</button></section><section><h2>取件訂單</h2><p id="stock"></p><div id="rows"></div></section></main>';
  const el=id=>document.getElementById(id),main=document.querySelector('main'),form=document.querySelector('form');
- document.querySelector('h1').textContent=staff?'店家取件工作台':'BXH 商城';
+ document.querySelector('h1').textContent=staff?'BXH 倉儲與門市取件工作台':'BXH 商城';
  document.title=document.querySelector('h1').textContent;el('purchase').hidden=staff;el('googleLogin').hidden=staff;
  if(!staff){const memberLink=document.createElement('a');memberLink.href='?view=member';memberLink.textContent='會員中心・查紅利';main.prepend(memberLink)}
  try{
@@ -79,10 +79,28 @@ if(new URLSearchParams(location.search).has('pickup')){
   el('buy').disabled=pending||!valid;
   el('discountPreview').textContent=walletPoints===null?'等待雲端紅利服務':valid?'可用 '+walletPoints+' 點 · 原價 NT$'+gross+' · 折抵 NT$'+redeem+' · 到店應付 NT$'+(gross-redeem)+' · 下單後剩 '+(walletPoints-redeem)+' 點':'可用 '+walletPoints+' 點，請確認數量及折抵點數'
  }
+ let warehouseKey='';
+ if(staff){
+  const section=document.createElement('section');section.innerHTML='<h2>倉儲與取件 · BX-10</h2><p id="whBalance">讀取共用庫存…</p><details><summary>庫存批次與進價</summary><ul id="whLots"></ul></details><details><summary>批次入庫</summary><form id="whReceive"><label>批次日期<input name="date" type="date" required></label><label>批號<input name="lot" maxlength="80" required></label><label>數量<input name="qty" type="number" min="1" max="10000" step="1" required></label><label>每件進價（選填）<input name="cost" type="number" min="0" max="10000000" step="0.01"></label><button disabled>確認測試入庫</button></form><p id="whMsg" role="status"></p></details>';main.insertBefore(section,pickupBox);
+  const f=el('whReceive');f.elements.date.value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
+  let receiving=false;f.oninput=()=>{warehouseKey=''};
+  f.onsubmit=async e=>{e.preventDefault();const u=auth.currentUser;if(!u||receiving)return;receiving=true;warehouseKey||=crypto.randomUUID();
+   const {qty,lot,cost,date}=f.elements;
+   try{await call(u,{action:'receive',key:warehouseKey,qty:Number(qty.value),lot:lot.value.trim(),cost:cost.value===''?null:Number(cost.value),date:date.value});
+    if(u!==auth.currentUser)return;warehouseKey='';qty.value='';el('whMsg').textContent='已入庫';await refresh()
+   }catch(err){el('whMsg').textContent=err.message}finally{receiving=false}}
+ }
+ function warehouseView(w){
+  el('whReceive').querySelector('button').disabled=!w;
+  if(!w){el('whBalance').textContent='等待 staging 倉儲函式更新';return}
+  el('whBalance').textContent='在庫 '+w.stock+' 件 · 已預留 '+(w.stock-w.available)+' 件 · 可售 '+w.available+' 件';
+  el('whLots').replaceChildren();for(const l of w.lots){const li=document.createElement('li');li.textContent=[l.lot,l.date==='0001-01-01'?'期初批次':l.date,l.qty+' 件',l.cost===null?'進價未提供':'單件進價 NT$'+l.cost].join(' · ');el('whLots').append(li)}
+ }
  async function refresh(){
   const user=auth.currentUser;if(!user)return;const seq=++sequence;
   try{const data=await call(user);if(seq!==sequence||user!==auth.currentUser)return;
    if(!Array.isArray(data.orders))throw Error('雲端取件函式尚未發布');
+   if(staff)warehouseView(data.warehouse);
    if(!staff){walletPoints=Number.isInteger(data.points)?data.points:null;pricePreview()}
    el('stock').textContent='目前可售 '+data.available+' 件';el('rows').replaceChildren();
    if(!data.orders.length)el('rows').textContent='目前沒有測試訂單';
