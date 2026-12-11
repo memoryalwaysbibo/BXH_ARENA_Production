@@ -1,0 +1,29 @@
+name: Verify BXH staging Hosting access
+on:
+  push:
+    branches: [staging]
+    paths: [.github/workflows/bxh-staging-hosting.yml]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/835371863784/locations/global/workloadIdentityPools/bxh-staging-actions/providers/github-staging
+          service_account: bxh-hosting-deployer@bxh-arena-staging.iam.gserviceaccount.com
+          token_format: access_token
+          create_credentials_file: false
+      - name: Read staging Hosting site
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          curl --silent --show-error --fail --output /dev/null \
+            --header "Authorization: Bearer $ACCESS_TOKEN" \
+            https://firebasehosting.googleapis.com/v1beta1/projects/bxh-arena-staging/sites/bxh-arena-staging
