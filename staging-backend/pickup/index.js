@@ -343,9 +343,18 @@ functions.http('member', async (req,res)=>{
  try{
   if(conversion && req.method==='POST')await exchange(uid,req.body?.amount,req.body?.key);
   if(!cloud)return res.json(await memberProfile(uid));
+  const action=req.body?.action;
+  const code=req.body?.barcode;
+  if(code!==undefined&&(typeof code!=='string'||!code.length||code.length>160||code!==code.trim()||/[\u0000-\u001f\u007f]/.test(code)||code.startsWith('BXH1:')))return res.status(400).json({error:'invalid-barcode'});
+  const mapping=code?db.collection('bxhTestProductBarcodes').doc(digest(code)):null;
+  if(action==='lookupBarcode'&&staff){
+   if(!mapping)return res.status(400).json({error:'missing-barcode'});
+   const known=await mapping.get();
+   return res.json({sku:known.exists?known.get('sku'):null})
+  }
   const sku=req.body?.sku??req.query.sku??'BX-10';
   const product=productsBySku.get(sku);
-  if(!product)return res.sendStatus(400);
+  if(!product)return res.status(400).json({error:'unknown-sku'});
   const stock=stockRef(sku),initialStock=openingStock(sku),price=product.price;
   if(req.method==='GET'){
    const query=orders.where('buyerUid','==',process.env.BXH_TEST_UID);
@@ -353,15 +362,6 @@ functions.http('member', async (req,res)=>{
    const rows=list.docs.map(doc=>doc.data()).sort((a,b)=>b.time.localeCompare(a.time));
    const warehouse=staff?await db.runTransaction(tx=>warehouseState(tx,sku)):null;
    return res.json({catalog,sku,warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
-  }
-  const action=req.body?.action;
-  const code=req.body?.barcode;
-  if(code!==undefined&&(typeof code!=='string'||!code.length||code.length>160||code!==code.trim()||/[\u0000-\u001f\u007f]/.test(code)||code.startsWith('BXH1:')))return res.sendStatus(400);
-  const mapping=code?db.collection('bxhTestProductBarcodes').doc(digest(code)):null;
-  if(action==='lookupBarcode'&&staff){
-   if(!mapping)return res.sendStatus(400);
-   const known=await mapping.get();
-   return res.json({sku:known.exists?known.get('sku'):null})
   }
   if(staff&&action==='bindBarcode'){
    if(!mapping||req.body.confirmBinding!==true)return res.sendStatus(400);
