@@ -7,7 +7,7 @@ const path = require('node:path');
 // Firebase SDK, player account, registration write, or backend request is used.
 test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
 
-async function openQueue(page, motion = 'reduce') {
+async function openQueue(page, motion = 'reduce', scheduleEntry = false) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => {
@@ -42,7 +42,7 @@ async function openQueue(page, motion = 'reduce') {
   await page.goto('/', { waitUntil: 'load' });
   expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), 'Browser must use the requested motion preference').toBe(motion === 'reduce');
   await page.waitForFunction(() => typeof queueFixture.authCallback === 'function');
-  await page.evaluate(async () => {
+  await page.evaluate(async scheduleEntry => {
     pendingLoginIntent = 'player';
     await queueFixture.authCallback({ uid: 'queue-player', email: 'queue@example.invalid' });
     appPhase = 'player-center'; playerActiveTab = 'registered'; currentRole = 'player';
@@ -54,12 +54,28 @@ async function openQueue(page, motion = 'reduce') {
       matches: [match('m1', 1, 1, 2, 'in_progress'), match('m2', 2, 3, 4, 'in_progress'), match('m3', 3, 5, 6, 'in_progress'), match('m4', 3, 7, 8), match('m5', 1, 9, 10), match('m6', 2, 11, 12)],
       courtAssignments: { court1: { currentMatchId: 'm1', nextMatchId: 'm5' }, court2: { currentMatchId: 'm2', nextMatchId: 'm6' }, court3: { currentMatchId: 'm3', nextMatchId: 'm4' } } } };
     queueFixture.registrations = [{ tournamentCode: 'BXH-QUEUE1', registrationId: 'queue-player', displayName: '測試選手', status: 'confirmed' }];
+    if (scheduleEntry) {
+      playerActiveTab = 'profile';
+      courtCallDiscoveryAt = Date.now();
+      window.cloudSync.queryMyRegistrations = async (options = {}) => {
+        const rows = structuredClone(queueFixture.registrations);
+        if (options.onProgress && !queueFixture.firstScanStarted) {
+          queueFixture.firstScanStarted = true;
+          options.onProgress({ registrations: rows.slice(0, 1), scanned: 1, total: 2 });
+          await new Promise(resolve => { queueFixture.finishScan = resolve; });
+        }
+        return rows;
+      };
+      render();
+      return;
+    }
     myRegistrationsCache = structuredClone(queueFixture.registrations);
     myRegistrationsTournamentInfo = { 'BXH-QUEUE1': structuredClone(queueFixture.info) };
     myRegistrationsLoading = false; myRegistrationsError = null;
     courtCallDiscoveryAt = Date.now();
     render();
-  });
+  }, scheduleEntry);
+  if (scheduleEntry) return errors;
   await expect(page.locator('.queue-dashboard')).toBeVisible();
   await page.waitForTimeout(220); // Allow only the initial legacy viewport restore to finish.
   // Let the existing 2.7s call toast finish before visual capture or switching
@@ -315,4 +331,25 @@ test('queue repeats same-page theme switches and returns to its original palette
   await page.locator('.queue-dashboard').screenshot({ path: path.join(output, `${testInfo.project.name}-roundtrip-shipped.png`), timeout: 10000 });
   expect(errors).toEqual([]);
 });
+});
+
+test('ordinary player sees the first registration, full schedule and refreshed status', async ({ page }) => {
+  const errors = await openQueue(page, 'reduce', true);
+  await page.evaluate(() => {
+    queueFixture.registrations.push({ ...queueFixture.registrations[0], tournamentCode: 'BXH-QUEUE2', status: 'waitlist' });
+  });
+  await page.locator('[data-action="player-switch-tab"][data-tab="registered"]:visible').first().click();
+  const progress = page.getByRole('status').filter({ hasText: '已找到報名紀錄：BXH-QUEUE1' });
+  await expect(progress).toBeVisible();
+  await page.evaluate(() => queueFixture.finishScan());
+  const cards = page.locator('.my-schedule-card');
+  await expect(cards).toHaveCount(2);
+  await expect(progress).toHaveCount(0);
+  const second = cards.filter({ has: page.locator('[data-code="BXH-QUEUE2"]') });
+  await expect(second).toContainText('備取');
+  await page.evaluate(() => { queueFixture.registrations[1].status = 'confirmed'; });
+  await page.locator('[data-action="load-my-registrations"]:visible').first().click();
+  await expect(second).toContainText('正取');
+  await expect(cards).toHaveCount(2);
+  expect(errors).toEqual([]);
 });

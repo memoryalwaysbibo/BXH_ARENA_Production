@@ -5467,7 +5467,7 @@ function reconcileLobbyContext(){
   }
   const owner=lobbyAuthKey();
   if(myRegistrationsOwner!==owner){
-    myRegistrationsOwner=owner;myRegistrationsRequest++;
+    myRegistrationsOwner=owner;myRegistrationsRequest++;myRegistrationsFirstMatch=null;
     myRegistrationsCache=null;myRegistrationsLoading=false;myRegistrationsError=null;myRegistrationsTournamentInfo={};
     publicTournamentsFreshness="unknown";
   }
@@ -5534,7 +5534,7 @@ function invalidateMyRegistrationsCache(result){
     if(result?.queueCancellation===true||(result?.v3Cancellation===true&&result.ok===true&&result.status==="cancelled"))myEventsPlayerSlice?.invalidateConfirmedCancellation();
     else myEventsPlayerSlice?.invalidate(result);
   }
-  myRegistrationsRequest++;myRegistrationsCache=null;myRegistrationsLoading=false;
+  myRegistrationsRequest++;myRegistrationsFirstMatch=null;myRegistrationsCache=null;myRegistrationsLoading=false;
 }
 function shouldBindLobbyInput(element,key,retained=false){
   if(!retained&&!isTournamentLobbyVisible()&&!(appPhase==="player-center"&&playerActiveTab==="registered"&&!mailboxContext().open))return true;
@@ -18224,6 +18224,7 @@ async function startAdminRosterWatch(){
 }
 let myRegistrationsError = null;
 let myRegistrationsLoading = false;
+let myRegistrationsFirstMatch = null;
 let myRegistrationsTournamentInfo = {}; // code -> {name, date, tournamentPhase} for display
 
 const TARGET_GROUP_LABELS = {
@@ -18736,6 +18737,10 @@ function renderPlayerRegisteredTab(options={}){
   if(myRegistrationsCache===null){
     if(!myRegistrationsLoading){
       setTimeout(()=>{ handleAction("load-my-registrations", {getAttribute:()=>null}); }, 0);
+    }
+    const match=myRegistrationsFirstMatch;
+    if(myRegistrationsLoading && match && match.owner===lobbyAuthKey() && match.request===myRegistrationsRequest){
+      return `<div class="panel"><div class="empty-state" role="status">已找到報名紀錄：${esc(match.code)}。正在核對完整賽程與狀態……</div></div>`;
     }
     return `<div class="panel"><div class="empty-state">正在讀取我的賽程……</div></div>`;
   }
@@ -24850,13 +24855,19 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     const owner=lobbyAuthKey(),request=++myRegistrationsRequest;
     const current=()=>owner===lobbyAuthKey()&&request===myRegistrationsRequest;
     const refresh=()=>{if(isTournamentLobbyVisible())requestLobbyRender();else render();};
-    myRegistrationsLoading=true;myRegistrationsError=null;refresh();
+    myRegistrationsFirstMatch=null;myRegistrationsLoading=true;myRegistrationsError=null;refresh();
     (async()=>{
       try{
         if(window.cloudSync?.connect)await window.cloudSync.connect();
         if(!current())return;
         if(!cloudAvailable()||!window.cloudSync?.queryMyRegistrations)throw new Error(PUBLIC_TOURNAMENTS_ERROR_MESSAGES.network);
-        const regs=await window.cloudSync.queryMyRegistrations({force:true});
+        const regs=await window.cloudSync.queryMyRegistrations({force:true,onProgress:progress=>{
+          if(!current() || myRegistrationsCache!==null || myRegistrationsFirstMatch || !progress.registrations.length)return;
+          const code=progress.registrations[0].tournamentCode;
+          if(!code)return;
+          myRegistrationsFirstMatch={owner,request,code};
+          refresh();
+        }});
         if(!current())return;
         const infoByCode={};
         for(const code of [...new Set(regs.map(r=>r.tournamentCode))]){
@@ -24871,7 +24882,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       }catch(e){
         if(current()){myRegistrationsCache=[];myRegistrationsPartial=false;myRegistrationsError=mapRegistrationError(e);}
       }finally{
-        if(current()){myRegistrationsLoading=false;refresh();}
+        if(current()){myRegistrationsFirstMatch=null;myRegistrationsLoading=false;refresh();}
       }
     })();
     return;
