@@ -3750,7 +3750,7 @@ if(testerSession){
         const testPublic=testRoom?{testMode:true,testLabel:"（測試）",eventAuthority:"test",ownerUid:data.ownerUid,createdByRole:"tester",ladderMode:"general",testCreatedAt:Number(data.testCreatedAt||data.createdAt),testExpiresAt:testExpiry,expiresAt:testExpiry}:{};
         const partnerPrivate=partnerSession?{eventAuthority:"official",createdBy:actorUid,createdByRole:"partner_organizer",partnerOrganizationCode:partnerGrant.organizationId,partnerContractOrderCode:data.partnerContractOrderCode}:{};
         const privatePayload=Object.assign({
-          data: JSON.stringify(data),
+          data: options.bracketCommit ? null : JSON.stringify(data),
           entrySelectionWriteRevision:Number(data.entrySelectionRevision||0),
           updatedAt: Date.now(),
           visibility: lobbyVisibility,
@@ -3759,7 +3759,7 @@ if(testerSession){
           archiveStatus: (data && data.archiveStatus) || "ongoing"
         }, registrationFields, communityPrivate, testPrivate, partnerPrivate);
         const publicPayload=Object.assign({
-          bracketView: JSON.stringify(buildPublicMirrorFields(data)),
+          bracketView: options.bracketCommit ? null : JSON.stringify(buildPublicMirrorFields(data)),
           updatedAt: Date.now(),
           visibility: lobbyVisibility
         }, publicRegistrationFields, communityPublic, testPublic);
@@ -3902,7 +3902,7 @@ if(testerSession){
             const canonicalStaff=Array.isArray(remoteDoc.assignedStaffUids)
               ?remoteDoc.assignedStaffUids:(Array.isArray(remoteMeta.assignedStaffUids)?remoteMeta.assignedStaffUids:[]);
             data.meta.assignedStaffUids=[...new Set(canonicalStaff.map(String).filter(Boolean).concat(canonicalUids))];
-            privatePayload.data=JSON.stringify(data);
+            if(!options.bracketCommit)privatePayload.data=JSON.stringify(data);
             // Community rooms are owned by a player and deliberately have no
             // top-level staff/referee assignment contract. Re-adding these
             // admin-only fields here makes an otherwise-valid community sync
@@ -3920,7 +3920,7 @@ if(testerSession){
               delete privatePayload.refereeStationUids;
               delete privatePayload.refereeStationRestrictionEnabled;
             }
-            publicPayload.bracketView=JSON.stringify(buildPublicMirrorFields(data));
+            if(!options.bracketCommit)publicPayload.bracketView=JSON.stringify(buildPublicMirrorFields(data));
           }
           if(options.adminOperationalOverride){
             const before=snap.exists()?JSON.parse(snap.data().data):null;
