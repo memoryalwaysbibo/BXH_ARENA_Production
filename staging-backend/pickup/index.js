@@ -327,6 +327,7 @@ async function memberProfile(uid) {
 functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
+ if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -353,6 +354,14 @@ functions.http('member', async (req,res)=>{
    return res.json({catalog,sku,warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
   }
   const action=req.body?.action;
+  const code=req.body?.barcode;
+  if(code!==undefined&&(typeof code!=='string'||!code.length||code.length>160||code!==code.trim()||/[\u0000-\u001f\u007f]/.test(code)||code.startsWith('BXH1:')))return res.sendStatus(400);
+  const mapping=code?db.collection('bxhTestProductBarcodes').doc(digest(code)):null;
+  if(action==='lookupBarcode'&&staff){
+   if(!mapping)return res.sendStatus(400);
+   const known=await mapping.get();
+   return res.json({sku:known.exists?known.get('sku'):null})
+  }
   if(action==='receive'&&staff){
    const {key,qty,date,lot,cost}=req.body;
    if(typeof key!=='string'||!/^[a-f0-9-]{36}$/i.test(key)||!Number.isSafeInteger(qty)||qty<1||qty>10000||
@@ -360,9 +369,18 @@ functions.http('member', async (req,res)=>{
      typeof lot!=='string'||!lot.trim()||lot.length>80||!(cost===null||(Number.isFinite(cost)&&cost>=0&&cost<=1e7)))return res.sendStatus(400);
    const receipt=stock.collection('movements').doc(key);
    await db.runTransaction(async tx=>{
-    const prev=await tx.get(receipt);if(prev.exists){if(prev.get('qty')!==qty||prev.get('lot')!==lot||prev.get('date')!==date||prev.get('cost')!==cost)throw Error('conflict');return}
+    const prev=await tx.get(receipt);if(prev.exists){if(prev.get('qty')!==qty||prev.get('lot')!==lot||prev.get('date')!==date||prev.get('cost')!==cost||(prev.get('barcode')||null)!==(code||null))throw Error('conflict');return}
+    if(mapping){
+     const [binding,productStock]=await tx.getAll(mapping,stock);
+     const previous=productStock.get('barcode');
+     if((previous&&previous!==code)||(binding.exists&&binding.get('sku')!==sku)||(!binding.exists&&req.body.confirmBinding!==true))throw Error('barcode-conflict');
+     const w=await warehouseState(tx,sku);
+     if(!binding.exists)tx.create(mapping,{sku,barcode:code,actorUid:uid,at:new Date()});
+     tx.set(stock,{barcode:code},{merge:true});incoming(w,qty,date,lot,cost);w.available+=qty;persistWarehouse(tx,w,stock);
+    }else{
     const w=await warehouseState(tx,sku);incoming(w,qty,date,lot,cost);w.available+=qty;persistWarehouse(tx,w,stock);
-    tx.create(receipt,{type:'入庫',sku,qty,date,lot,cost,actorUid:uid,at:new Date()})
+    }
+    tx.create(receipt,{barcode:code||null,type:'入庫',sku,qty,date,lot,cost,actorUid:uid,at:new Date()})
    });return res.json({sku,key})
   }
   if(action==='issue'&&!staff){
@@ -437,7 +455,7 @@ functions.http('member', async (req,res)=>{
   });
   return res.json({id})
  }catch(e){
-  const code={'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
+  const code={'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
   if(code===500)console.error('pickup service failure',e.code||'internal');
   return res.status(code).json({error:code===500?'service-unavailable':e.message})
  }
