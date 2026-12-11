@@ -17832,6 +17832,7 @@ let staffRosterCache=null;
 function resetAdminRegistrationsCache(){ adminRegistrationsCache = null; adminRegistrationsError = null; staffRosterCache=null; }
 let adminRosterUnsub=null, adminRosterCode="", adminRosterGeneration=0;
 let adminRosterSyncChain=Promise.resolve();
+let adminRosterRetryTimer=null, adminRosterRetryAttempt=0, adminRosterOfflineContext=null;
 let adminRosterContextKey="";
 let adminRosterManualContext=null;
 function staffRosterReadOnly(){
@@ -18038,6 +18039,8 @@ function registrationRosterPeopleView(){
   return (appPhase==="community-room"||appPhase==="app") && registrationRosterViewTab()==="people";
 }
 function stopAdminRosterWatch(){
+  if(adminRosterRetryTimer!==null){clearTimeout(adminRosterRetryTimer);adminRosterRetryTimer=null;}
+  adminRosterRetryAttempt=0;adminRosterOfflineContext=null;
   ++adminRosterGeneration;
   if(adminRosterUnsub){ try{ adminRosterUnsub(); }catch(e){} }
   adminRosterUnsub=null; adminRosterCode="";
@@ -18112,12 +18115,43 @@ async function loadAdminRegistrationRows(){
     if(registrationRosterContextIsCurrent(context)){adminRegistrationsLoading=false;render();}
   }
 }
+// Firestore terminal listener errors need a new subscription. Retry only
+// transient failures, scoped to the same room, identity and people view.
+function recoverAdminRosterWatch(context,error){
+  if(!registrationRosterContextIsCurrent(context))return;
+  const attempt=adminRosterRetryAttempt;
+  const code=String(error?.code||'').replace(/^firestore\//,'');
+  stopAdminRosterWatch();
+  adminRegistrationsError=mapRegistrationError(error);
+  if(['unavailable','deadline-exceeded','aborted','internal','resource-exhausted','network'].includes(code||error?.message)){
+    const retryContext=captureRegistrationRosterContext();
+    adminRosterOfflineContext=retryContext;
+    if(attempt<5){
+    adminRosterRetryAttempt=attempt+1;
+    adminRosterRetryTimer=setTimeout(()=>{
+      adminRosterRetryTimer=null;
+      if(registrationRosterContextIsCurrent(retryContext)&&registrationRosterPeopleView())void startAdminRosterWatch();
+    },Math.min(30000,1000*2**attempt));
+    }
+  }
+  renderPreservingScroll();
+}
+// After the finite retry budget, a real browser connectivity transition can
+// restart the listener once. No polling, and never retry permission failures.
+function resumeAdminRosterWatchOnOnline(){
+  const context=adminRosterOfflineContext;
+  if(!context||!registrationRosterContextIsCurrent(context)||!registrationRosterPeopleView()||adminRosterCode)return;
+  if(adminRosterRetryTimer!==null){clearTimeout(adminRosterRetryTimer);adminRosterRetryTimer=null;}
+  adminRosterRetryAttempt=0;adminRosterOfflineContext=null;
+  void startAdminRosterWatch();
+}
+window.addEventListener?.('online',resumeAdminRosterWatchOnOnline);
 async function startAdminRosterWatch(){
   if(staffRosterReadOnly()){stopAdminRosterWatch();return;}
   reconcileRegistrationRosterContext();
   const code=state.cloudCode;
   if(!registrationRosterPeopleView() || !canManageRegistrationRoster() || (!state.meta?.registrationEnabled&&!isCommunityQuickRegistration(state)) || !code) return;
-  if(adminRosterCode===code) return;
+  if(adminRosterCode===code || adminRosterRetryTimer!==null) return;
   if(adminRosterUnsub||adminRosterCode)stopAdminRosterWatch();
   adminRosterCode=code;
   const context=captureRegistrationRosterContext();
@@ -18125,10 +18159,11 @@ async function startAdminRosterWatch(){
   try{
     if(window.cloudSync?.connect) await window.cloudSync.connect();
     if(!registrationRosterContextIsCurrent(context)) return;
-    if(!cloudAvailable() || !window.cloudSync?.subscribeRegistrationsForAdmin) throw new Error("registration listener unavailable");
+    if(!cloudAvailable() || !window.cloudSync?.subscribeRegistrationsForAdmin) throw Object.assign(new Error("registration listener unavailable"),{code:"unavailable"});
     adminRosterUnsub=window.cloudSync.subscribeRegistrationsForAdmin(code, rows=>{
       if(!registrationRosterContextIsCurrent(context)) return;
       adminRegistrationsCache=rows;
+      adminRosterRetryAttempt=0;adminRosterOfflineContext=null;
       adminRegistrationsError=null;
       adminRosterSyncChain=adminRosterSyncChain.catch(()=>{}).then(async()=>{
         if(!registrationRosterContextIsCurrent(context) || rows!==adminRegistrationsCache || peopleRosterBusy) return;
@@ -18157,16 +18192,12 @@ async function startAdminRosterWatch(){
     }, e=>{
       if(!registrationRosterContextIsCurrent(context)) return;
       console.warn("[admin roster watch]",e);
-      adminRegistrationsError=mapRegistrationError(e);
-      stopAdminRosterWatch();
-      renderPreservingScroll();
+      recoverAdminRosterWatch(context,e);
     });
   }catch(e){
     if(!registrationRosterContextIsCurrent(context)) return;
     console.warn("[admin roster watch]",e);
-    adminRegistrationsError=mapRegistrationError(e);
-    stopAdminRosterWatch();
-    renderPreservingScroll();
+    recoverAdminRosterWatch(context,e);
   }
 }
 let myRegistrationsError = null;
