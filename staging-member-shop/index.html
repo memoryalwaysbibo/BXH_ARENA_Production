@@ -91,7 +91,7 @@ if(new URLSearchParams(location.search).has('pickup')){
  let warehouseKey='',scanEntry=null,barcodeLocked=false;
  let resetProductScan=()=>{};
  if(staff){
-  const section=document.createElement('section');section.innerHTML='<h2>倉儲與取件</h2><p id="whBalance">讀取共用庫存…</p><details><summary>庫存批次與進價</summary><ul id="whLots"></ul></details><details id="barBox"><summary>商品掃碼｜入庫與盤點</summary><label>作業<select id="barTask"><option value="receive">批次入庫</option><option value="count">庫存盤點</option></select></label><label>格式<select id="barMode"><option>一維條碼</option><option>商品 QR</option></select></label><button id="barCam">開啟商品相機</button> <button id="barStop" hidden>停止掃描</button><video id="barVideo" muted playsinline hidden style="width:100%;max-height:45vh"></video><form id="barForm"><label>商品條碼<input id="barInput" maxlength="160" autocomplete="off"></label><button>查找商品</button></form><div id="barChoose" hidden><label>首次綁定：核對包裝後選擇品項<select id="barSku"></select></label><button id="barConfirm">確認品項並填寫批次</button></div><p role="status" id="barMsg"></p><div id="countBox" hidden><p>每掃一件累計一次；已留貨仍計入實點。</p><div id="countList"></div><button id="countSet">手動設定目前品項（含 0）</button> <button id="countApply">確認本次盤點</button> <button id="countClear">清除本次盤點</button><p id="countMsg" role="status"></p></div><button id="barCancel" type="button">取消本次掃碼</button></details><details id="batchBox"><summary>批次入庫</summary><form id="whReceive"><label>批次日期<input name="date" type="date" required></label><label>批號<input name="lot" maxlength="80" required></label><label>數量<input name="qty" type="number" min="1" max="10000" step="1" required></label><label>每件進價（選填）<input name="cost" type="number" min="0" max="10000000" step="0.01"></label><button disabled>確認測試入庫</button></form><p id="whMsg" role="status"></p></details>';main.insertBefore(section,pickupBox);
+  const section=document.createElement('section');section.innerHTML='<h2>倉儲與取件</h2><p id="whBalance">讀取共用庫存…</p><details><summary>庫存批次與進價</summary><ul id="whLots"></ul></details><details id="barBox"><summary>商品掃碼｜入庫與盤點</summary><label>作業<select id="barTask"><option value="receive">批次入庫</option><option value="count">庫存盤點</option></select></label><label>格式<select id="barMode"><option>一維條碼</option><option>商品 QR</option></select></label><button id="barCam">開啟商品相機</button> <button id="barStop" hidden>停止掃描</button><video id="barVideo" muted playsinline hidden style="width:100%;max-height:45vh"></video><form id="barForm"><label>商品條碼<input id="barInput" maxlength="160" autocomplete="off"></label><button>查找商品</button></form><div id="barChoose" hidden><label>首次綁定：核對包裝後選擇品項<select id="barSku"></select></label><button id="barConfirm">確認品項並填寫批次</button><button type="button" id="barBindOnly">只綁定條碼</button></div><p role="status" id="barMsg"></p><div id="countBox" hidden><p>每掃一件累計一次；已留貨仍計入實點。</p><div id="countList"></div><button id="countSet">手動設定目前品項（含 0）</button> <button id="countApply">確認本次盤點</button> <button id="countClear">清除本次盤點</button><p id="countMsg" role="status"></p></div><button id="barCancel" type="button">取消本次掃碼</button></details><details id="batchBox"><summary>批次入庫</summary><form id="whReceive"><label>批次日期<input name="date" type="date" required></label><label>批號<input name="lot" maxlength="80" required></label><label>數量<input name="qty" type="number" min="1" max="10000" step="1" required></label><label>每件進價（選填）<input name="cost" type="number" min="0" max="10000000" step="0.01"></label><button disabled>確認測試入庫</button></form><p id="whMsg" role="status"></p></details>';main.insertBefore(section,pickupBox);
   const f=el('whReceive');f.elements.date.value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
   let receiving=false;f.oninput=()=>{warehouseKey=''};
   f.onsubmit=async e=>{e.preventDefault();const u=auth.currentUser;if(!u||receiving||barcodeLocked||(scanEntry&&scanEntry.sku!==selectedSku))return;receiving=true;warehouseKey||=crypto.randomUUID();
@@ -117,14 +117,13 @@ if(new URLSearchParams(location.search).has('pickup')){
    const user=auth.currentUser;if(!user)return;resetProductScan();input.value=code;barcodeLocked=true;const ticket=generation;
    if(!code||code.startsWith('BXH1:')){msg.textContent='請掃商品包裝條碼';return}
    try{const data=await call(user,{action:'lookupBarcode',barcode:code});if(ticket!==generation||auth.currentUser!==user)return;
-    if(el('barTask').value==='count'){
-     if(!data.sku){msg.textContent='此碼尚未綁定。請核對實物後，選擇品項手動設定實點。';return}
+    if(el('barTask').value==='count'&&data.sku){
      if(picker.value!==data.sku){picker.value=data.sku;picker.onchange()}
      msg.textContent='辨識 '+data.sku;await countItem(data.sku,null);return
     }
     if(data.sku){selectItem(data.sku,code,false);return}
     choice.replaceChildren(new Option('請選擇實物對應的品項',''),...Array.from(picker.options,opt=>new Option(opt.textContent,opt.value)));
-    el('barChoose').hidden=false;msg.textContent='首次掃到此碼，請先核對實物與品項。'
+    el('barConfirm').hidden=el('barTask').value==='count';el('barChoose').hidden=false;msg.textContent='首次掃到此碼，請先核對實物與品項。'
    }catch(e){if(ticket===generation)msg.textContent=e.message}
   }
   let countLines=[],countKey='',countOwner='',busyCount=false;
@@ -151,6 +150,16 @@ if(new URLSearchParams(location.search).has('pickup')){
    const user=auth.currentUser;busyCount=true;paintCount();try{await call(user,{action:'applyCount',key:countKey,lines:countLines});if(user!==auth.currentUser)return;
     countLines=[];countKey='';el('countMsg').textContent='盤點已儲存';await refresh()
    }catch(e){el('countMsg').textContent=e.message}finally{busyCount=false;paintCount()}
+  };
+  el('barBindOnly').onclick=async()=>{
+   const sku=choice.value,barcode=input.value.trim(),user=auth.currentUser,ticket=generation;
+   if(!sku||!barcode||!user){msg.textContent='請先選擇實物對應品項';return}
+   if(!confirm('將 '+barcode+' 綁定到 '+choice.selectedOptions[0].textContent+'？庫存數量維持原值。'))return;
+   const button=el('barBindOnly');button.disabled=true;
+   try{await call(user,{action:'bindBarcode',sku,barcode,confirmBinding:true});
+    if(user!==auth.currentUser||ticket!==generation)return;
+    picker.value=sku;picker.onchange();msg.textContent=sku+' 條碼已綁定。可重新掃描開始盤點。'
+   }catch(e){if(user===auth.currentUser&&ticket===generation)msg.textContent=e.message}finally{button.disabled=false}
   };
   el('barConfirm').onclick=()=>{if(choice.value)selectItem(choice.value,input.value.trim(),true)};
   input.oninput=()=>{const typed=input.value;resetProductScan();input.value=typed;barcodeLocked=!!typed};
