@@ -553,7 +553,12 @@ function ticketGuestRoster(room){
     room.onsiteCount!==guests.length||room.occupiedCount!==online.length+guests.length||room.occupiedCount>room.capacity||
     guests.some(g=>!g||typeof g.name!=='string'||typeof g.id!=='string'||g.checkedIn!==true)||
     new Set(guests.map(g=>g.id)).size!==guests.length)return null;
- return {guests,remaining:room.capacity-room.occupiedCount,canEdit:control.canEdit===true&&room.phase==='waiting'&&!room.drawId};
+ const remaining=room.capacity-room.occupiedCount;
+ const quote=control.batchQuote;
+ const maxAdd=quote?.version===1&&quote.roomId===room.roomId&&quote.rosterRevision===room.rosterRevision&&
+  Number.isSafeInteger(quote.maxAdd)&&quote.maxAdd>=remaining&&quote.maxAdd<=192-room.occupiedCount
+  ?quote.maxAdd:remaining;
+ return {guests,remaining,maxAdd,canEdit:control.canEdit===true&&room.phase==='waiting'&&!room.drawId};
 }
 function ticketRosterRows(room){
  const online=Array.isArray(room.participants)?room.participants:[];
@@ -596,7 +601,7 @@ function guestForm(c,room,pending){
  const g=ticketGuestRoster(room);
  if(!g)return '';
  const draft=c.guestDraft?.code===room.code&&c.guestDraft.roomId===room.roomId?c.guestDraft.names:'';
- return `<div class="panel"><div class="panel-title">現場新增選手</div><p class="hint">每行輸入一位選手名稱，剩餘名額：${g.remaining} 人。未綁定帳號的選手可參賽，不獲得帳號積分。</p>${g.canEdit?`<form data-commerce-form="ticket-guest-add"><label>選手名稱<textarea name="names" rows="5" required maxlength="19400" placeholder="每行一位選手">${esc(draft||'')}</textarea></label><button class="btn btn-primary" ${pending||g.remaining===0?'disabled':''}>新增現場選手</button></form>`:'<p class="hint">目前名單已鎖定，僅供查看。</p>'}</div>`;
+ return `<div class="panel"><div class="panel-title">現場新增選手</div><p class="hint">每行輸入一位選手名稱，剩餘名額：${g.remaining} 人。${g.maxAdd>g.remaining?'含可預留擴充券，本批最多 '+g.maxAdd+' 人。':''}未綁定帳號的選手可參賽，不獲得帳號積分。</p>${g.canEdit?`<form data-commerce-form="ticket-guest-add"><label>選手名稱<textarea name="names" rows="5" required maxlength="19400" placeholder="每行一位選手">${esc(draft||'')}</textarea></label><button class="btn btn-primary" ${pending||g.maxAdd===0?'disabled':''}>新增現場選手</button></form>`:'<p class="hint">目前名單已鎖定，僅供查看。</p>'}</div>`;
 }
 function ticketPeoplePanel(c,room,pending,drawPanel,delegate){
  const roster=ticketRosterRows(room),capacity=Number(room.capacity||0);
@@ -1217,11 +1222,13 @@ document.addEventListener('submit',async e=>{
   if(!guestEditable(c,room))return;
   const names=String(values.names||'').split(/\r?\n/).map(n=>n.trim()).filter(Boolean),g=ticketGuestRoster(room);
   c.guestDraft={code:room.code,roomId:room.roomId,names:values.names};
-  if(!names.length||names.some(n=>n.length>100||/[\x00\r\n]/.test(n))||names.length>g.remaining){c.error='請確認每行一位選手，且不超過剩餘名額。';render();return;}
+  if(!names.length||names.some(n=>n.length>100||/[\x00\r\n]/.test(n))||names.length>g.maxAdd){c.error='請確認每行一位選手，且不超過剩餘名額。';render();return;}
   const key=n=>String(n||'').normalize('NFKC').replace(/\s+/g,'').toLocaleLowerCase();
   const keys=names.map(key),existing=new Set(ticketRosterRows(room).map(p=>key(p.name)));
   const confirmDistinct=new Set(keys).size!==keys.length||keys.some(k=>existing.has(k));
-  if(confirmDistinct&&!confirm('名單中已有同名，確認這些是不同選手？'))return;
+  const preview=names.map((name,index)=>`${index+1}. ${name}（現場）`).join('\n');
+  const warning=confirmDistinct?'\n含同名選手，請逐列確認為不同人。':'';
+  if(!confirm(`房號 ${room.code}｜預覽 ${names.length} 人\n${preview}${warning}\n確認依此順序加入正取？`))return;
   payload={action:'ticket-room-guest-add',code:room.code,roomId:room.roomId,rosterRevision:room.rosterRevision,names,confirmDistinct};
  }else if(type==='ticket-expand'){
   const room=c.ticketRoom,quantity=Number(values.quantity);
