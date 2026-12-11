@@ -19,6 +19,23 @@ const price = 350;
 const initialStock = 20;
 const stock = db.collection('bxhTestStock').doc(sku);
 const orders = db.collection('bxhTestOrders');
+// v1.4 batch accounting from Sites source f39d102f, used for physical movements.
+function incoming(p,qty,date,lot,cost=null){let x=p.lots.find(l=>l.date===date&&l.lot===lot&&l.cost===cost);if(x)x.qty+=qty;else p.lots.push({date,lot,qty,cost});p.stock+=qty}
+function outgoing(p,qty){if(p.stock<qty)throw Error('庫存不足');let n=qty,total=0,known=true,used=[];p.lots.sort((a,b)=>a.date.localeCompare(b.date));for(let l of p.lots){let t=Math.min(n,l.qty);if(t){used.push({date:l.date,lot:l.lot,qty:t,cost:l.cost??null});if(l.cost==null)known=false;else total+=t*l.cost}l.qty-=t;n-=t;if(n===0)break}if(n!==0)throw Error('批次庫存不一致');p.lots=p.lots.filter(l=>l.qty>0);p.stock-=qty;return {cost:known?round(total):null,used}}
+function round(n){return Math.round((n+Number.EPSILON)*100)/100}
+
+async function warehouseState(tx){
+ const doc=await tx.get(stock);
+ const available=doc.exists?doc.get('available'):initialStock;
+ if(doc.exists && Array.isArray(doc.get('lots')))return {stock:doc.get('onHand'),lots:doc.get('lots'),available};
+ const open=await tx.get(orders.where('buyerUid','==',process.env.BXH_TEST_UID));
+ const reserved=open.docs.filter(d=>['cashHeld','cashReady'].includes(d.get('phase'))).reduce((n,d)=>n+d.get('items').filter(i=>i.sku===sku).reduce((v,i)=>v+i.qty,0),0);
+ const onHand=available+reserved;
+ return {stock:onHand,available,lots:onHand?[{date:'0001-01-01',lot:'測試期初',qty:onHand,cost:null}]:[]}
+}
+function persistWarehouse(tx,w){
+ tx.set(stock,{onHand:w.stock,lots:w.lots,available:w.available},{merge:true})
+}
 const profile = {fixture:true,points:4,purchases:[{orderId:'TEST-001',paidCents:40250,earnedPoints:4}]};
 
 const pickupRewardId = 'CART-e64209e8-0a0e-4fd8-ad62-0b1911a89240';
@@ -120,9 +137,22 @@ functions.http('member', async (req,res)=>{
    const query=orders.where('buyerUid','==',process.env.BXH_TEST_UID);
    const [list,stockDoc]=await Promise.all([query.get(),stock.get()]);
    const rows=list.docs.map(doc=>doc.data()).sort((a,b)=>b.time.localeCompare(a.time));
-   return res.json({orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
+   const warehouse=staff?await db.runTransaction(tx=>warehouseState(tx)):null;
+   return res.json({warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
   }
   const action=req.body?.action;
+  if(action==='receive'&&staff){
+   const {key,qty,date,lot,cost}=req.body;
+   if(typeof key!=='string'||!/^[a-f0-9-]{36}$/i.test(key)||!Number.isSafeInteger(qty)||qty<1||qty>10000||
+     typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||
+     typeof lot!=='string'||!lot.trim()||lot.length>80||!(cost===null||(Number.isFinite(cost)&&cost>=0&&cost<=1e7)))return res.sendStatus(400);
+   const receipt=stock.collection('movements').doc(key);
+   await db.runTransaction(async tx=>{
+    const prev=await tx.get(receipt);if(prev.exists){if(prev.get('qty')!==qty||prev.get('lot')!==lot||prev.get('date')!==date||prev.get('cost')!==cost)throw Error('conflict');return}
+    const w=await warehouseState(tx);incoming(w,qty,date,lot,cost);w.available+=qty;persistWarehouse(tx,w);
+    tx.create(receipt,{type:'入庫',sku,qty,date,lot,cost,actorUid:uid,at:new Date()})
+   });return res.json({sku,key})
+  }
   if(action==='issue'&&!staff){
    const secret=randomBytes(24).toString('hex'),expires=Date.now()+120000;
    const image=await QRCode.toDataURL('BXH1:'+secret,{width:260,margin:4});
@@ -154,6 +184,11 @@ functions.http('member', async (req,res)=>{
     if(o.get('phase')!=='cashReady'||o.get('method')!=='現金')throw Error('failed-precondition');
     const reward=ledger(o.get('buyerUid')).doc(id);
     const prior=await tx.get(reward);
+    const w=await warehouseState(tx);
+    const qty=o.get('items').filter(i=>i.sku===sku).reduce((n,i)=>n+i.qty,0);
+    if(!qty||qty>w.stock-w.available)throw Error('failed-precondition');
+    const fifo=outgoing(w,qty);persistWarehouse(tx,w);
+    tx.create(stock.collection('movements').doc(id),{type:'交件出庫',sku,qty,orderId:id,actorUid:uid,at:new Date(),...fifo});
     if(!prior.exists)creditCash(tx,reward,id,o.get('amount'));
     const now=new Date();tx.update(ref,{phase:'done',pickupLabel:'已完成',paidAmount:o.get('amount'),paidAt:now,deliveredAt:now,updatedBy:uid,updatedAt:now});
     tx.create(ref.collection('events').doc('done'),{actorUid:uid,at:now,phase:'done',method:'現金',amount:o.get('amount')})
