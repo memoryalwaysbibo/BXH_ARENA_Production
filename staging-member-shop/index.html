@@ -9,7 +9,7 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 if(new URLSearchParams(location.search).has('pickup')){
  const staff=new URLSearchParams(location.search).get('pickup')==='staff';
- document.body.innerHTML='<header>BXH · 雲端取件測試<h1></h1></header><section id="access"><form><label>Email<input autocomplete="username" type="email" required></label><label>密碼<input autocomplete="current-password" type="password" required></label><button>登入</button></form><button id="googleLogin">使用 Google 登入</button></section><p role="status" id="notice"></p><main hidden><button id="leave">登出</button><section id="purchase"><h2>現金・到店付款</h2><p>BX-10 極限衝擊戰鬥盤（測試） · 單價 NT$350</p><label>數量<input id="qty" type="number" min="1" max="20" value="1"></label><label>紅利折抵點數<input id="redeem" type="number" min="0" step="1" value="0"></label><p id="discountPreview" aria-live="polite"></p><button id="buy" disabled>送出測試訂單</button></section><section><h2>取件訂單</h2><p id="stock"></p><div id="rows"></div></section></main>';
+ document.body.innerHTML='<header>BXH · 雲端取件測試<h1></h1></header><section id="access"><form><label>Email<input autocomplete="username" type="email" required></label><label>密碼<input autocomplete="current-password" type="password" required></label><button>登入</button></form><button id="googleLogin">使用 Google 登入</button></section><p role="status" id="notice"></p><main hidden><button id="leave">登出</button><section id="purchase"><h2>現金・到店付款</h2><p id="itemPrice"></p><label>數量<input id="qty" type="number" min="1" max="20" value="1"></label><label>紅利折抵點數<input id="redeem" type="number" min="0" step="1" value="0"></label><p id="discountPreview" aria-live="polite"></p><button id="buy" disabled>送出測試訂單</button></section><section><h2>取件訂單</h2><p id="stock"></p><div id="rows"></div></section></main>';
  const el=id=>document.getElementById(id),main=document.querySelector('main'),form=document.querySelector('form');
  document.querySelector('h1').textContent=staff?'BXH 倉儲與門市取件工作台':'BXH 商城';
  document.title=document.querySelector('h1').textContent;el('purchase').hidden=staff;el('googleLogin').hidden=staff;
@@ -18,11 +18,12 @@ if(new URLSearchParams(location.search).has('pickup')){
  const config=await (await fetch(staff?'/__/firebase/init.json':'./arena-config.json')).json();
  if(config.projectId!==(staff?'bxh-arena-staging':'bxh-arena'))throw Error('登入專案設定有誤');
  const auth=getAuth(initializeApp(config)),url='/api/member?flow=pickup&role='+(staff?'staff':'buyer');
+ let selectedSku='BX-10',unit=350,availableQty=0,productsLoaded=false;
  let timer,sequence=0,pending=false,requestId='';
  async function call(user,body){
   const headers={Authorization:'Bearer '+await user.getIdToken()};
   if(body)headers['Content-Type']='application/json';
-  const res=await fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  const res=await fetch(url+'&sku='+encodeURIComponent(selectedSku),{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
   if(res.status===400&&body?.action==='issue')throw Error('此測試函式未接受出碼要求，請確認已部署支援會員 QR 的版本。');
   if(!res.ok)throw Error(({401:'請重新登入',403:'此帳號未獲授權',409:'庫存不足或訂單狀態已更新',410:'取件碼或查單授權已失效，請會員重新出示 QR',422:'未辨識到會員取件碼'})[res.status]||'測試服務尚未就緒，請稍後重試');
   return res.json()
@@ -74,19 +75,19 @@ if(new URLSearchParams(location.search).has('pickup')){
  window.addEventListener('pagehide',resetPickup);
  let walletPoints=null;
  function pricePreview(){
-  const qty=Number(el('qty').value),redeem=Number(el('redeem').value),gross=qty*350;
-  const valid=Number.isInteger(qty)&&qty>=1&&qty<=20&&Number.isInteger(redeem)&&redeem>=0&&walletPoints!==null&&redeem<=Math.min(walletPoints,gross);
+  const qty=Number(el('qty').value),redeem=Number(el('redeem').value),gross=qty*unit;
+  const valid=Number.isInteger(qty)&&qty>=1&&qty<=Math.min(20,availableQty)&&productsLoaded&&Number.isInteger(redeem)&&redeem>=0&&walletPoints!==null&&redeem<=Math.min(walletPoints,gross);
   el('buy').disabled=pending||!valid;
   el('discountPreview').textContent=walletPoints===null?'等待雲端紅利服務':valid?'可用 '+walletPoints+' 點 · 原價 NT$'+gross+' · 折抵 NT$'+redeem+' · 到店應付 NT$'+(gross-redeem)+' · 下單後剩 '+(walletPoints-redeem)+' 點':'可用 '+walletPoints+' 點，請確認數量及折抵點數'
  }
  let warehouseKey='';
  if(staff){
-  const section=document.createElement('section');section.innerHTML='<h2>倉儲與取件 · BX-10</h2><p id="whBalance">讀取共用庫存…</p><details><summary>庫存批次與進價</summary><ul id="whLots"></ul></details><details><summary>批次入庫</summary><form id="whReceive"><label>批次日期<input name="date" type="date" required></label><label>批號<input name="lot" maxlength="80" required></label><label>數量<input name="qty" type="number" min="1" max="10000" step="1" required></label><label>每件進價（選填）<input name="cost" type="number" min="0" max="10000000" step="0.01"></label><button disabled>確認測試入庫</button></form><p id="whMsg" role="status"></p></details>';main.insertBefore(section,pickupBox);
+  const section=document.createElement('section');section.innerHTML='<h2>倉儲與取件</h2><p id="whBalance">讀取共用庫存…</p><details><summary>庫存批次與進價</summary><ul id="whLots"></ul></details><details><summary>批次入庫</summary><form id="whReceive"><label>批次日期<input name="date" type="date" required></label><label>批號<input name="lot" maxlength="80" required></label><label>數量<input name="qty" type="number" min="1" max="10000" step="1" required></label><label>每件進價（選填）<input name="cost" type="number" min="0" max="10000000" step="0.01"></label><button disabled>確認測試入庫</button></form><p id="whMsg" role="status"></p></details>';main.insertBefore(section,pickupBox);
   const f=el('whReceive');f.elements.date.value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
   let receiving=false;f.oninput=()=>{warehouseKey=''};
   f.onsubmit=async e=>{e.preventDefault();const u=auth.currentUser;if(!u||receiving)return;receiving=true;warehouseKey||=crypto.randomUUID();
    const {qty,lot,cost,date}=f.elements;
-   try{await call(u,{action:'receive',key:warehouseKey,qty:Number(qty.value),lot:lot.value.trim(),cost:cost.value===''?null:Number(cost.value),date:date.value});
+   try{await call(u,{action:'receive',sku:selectedSku,key:warehouseKey,qty:Number(qty.value),lot:lot.value.trim(),cost:cost.value===''?null:Number(cost.value),date:date.value});
     if(u!==auth.currentUser)return;warehouseKey='';qty.value='';el('whMsg').textContent='已入庫';await refresh()
    }catch(err){el('whMsg').textContent=err.message}finally{receiving=false}}
  }
@@ -96,10 +97,24 @@ if(new URLSearchParams(location.search).has('pickup')){
   el('whBalance').textContent='在庫 '+w.stock+' 件 · 已預留 '+(w.stock-w.available)+' 件 · 可售 '+w.available+' 件';
   el('whLots').replaceChildren();for(const l of w.lots){const li=document.createElement('li');li.textContent=[l.lot,l.date==='0001-01-01'?'期初批次':l.date,l.qty+' 件',l.cost===null?'進價未提供':'單件進價 NT$'+l.cost].join(' · ');el('whLots').append(li)}
  }
+ const chooser=document.createElement('section');
+ chooser.innerHTML='<label>選擇商品<select id="skuPicker" style="width:100%;padding:10px;font:inherit" disabled></select></label>';
+ main.insertBefore(chooser,main.children[1]||null);
+ const picker=el('skuPicker');
+ picker.onchange=()=>{
+  selectedSku=picker.value;warehouseKey='';requestId='';availableQty=0;productsLoaded=false;
+  if(staff){warehouseView(null);el('whMsg').textContent='';const f=el('whReceive');for(const n of ['qty','lot','cost'])f.elements[n].value=''}
+  else{el('qty').value='1';el('redeem').value='0';el('itemPrice').textContent='載入中…';pricePreview()}
+  refresh()
+ };
  async function refresh(){
   const user=auth.currentUser;if(!user)return;const seq=++sequence;
   try{const data=await call(user);if(seq!==sequence||user!==auth.currentUser)return;
    if(!Array.isArray(data.orders))throw Error('雲端取件函式尚未發布');
+   if(!Array.isArray(data.catalog)||data.sku!==selectedSku){el('notice').textContent='等待 staging 41 品項函式部署';return}
+   if(!picker.options.length){for(const p of data.catalog){const opt=document.createElement('option');opt.value=p.sku;opt.textContent=p.sku+' · '+p.name;picker.append(opt)}picker.value=selectedSku}
+   picker.disabled=false;productsLoaded=true;unit=data.unit;availableQty=data.available;
+   if(!staff)el('itemPrice').textContent=picker.selectedOptions[0].textContent+' · 測試單價 NT$'+unit;
    if(staff)warehouseView(data.warehouse);
    if(!staff){walletPoints=Number.isInteger(data.points)?data.points:null;pricePreview()}
    el('stock').textContent='目前可售 '+data.available+' 件';el('rows').replaceChildren();
@@ -129,7 +144,7 @@ if(new URLSearchParams(location.search).has('pickup')){
   try{await call(user,body);if(user!==auth.currentUser)return;requestId='';if(!staff)el('redeem').value='0';el('notice').textContent='已儲存 '+body.id;await refresh()}
   catch(e){if(user===auth.currentUser)el('notice').textContent=e.message}finally{pending=false;if(!staff)pricePreview()}
  }
- el('buy').onclick=()=>{const qty=Number(el('qty').value);if(!Number.isInteger(qty)||qty<1||qty>20){el('notice').textContent='數量請填 1 到 20';return}requestId||='CART-'+crypto.randomUUID();submit({id:requestId,qty,redeem:Number(el('redeem').value)})};
+ el('buy').onclick=()=>{const qty=Number(el('qty').value);if(!Number.isInteger(qty)||qty<1||qty>20){el('notice').textContent='數量請填 1 到 20';return}requestId||='CART-'+crypto.randomUUID();submit({id:requestId,sku:selectedSku,qty,redeem:Number(el('redeem').value)})};
  el('qty').oninput=el('redeem').oninput=()=>{requestId='';pricePreview()};
  form.onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,form.elements[0].value.trim(),form.elements[1].value)}catch{el('notice').textContent='登入失敗，請確認帳號與密碼'}finally{form.elements[1].value=''}};
  el('googleLogin').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(()=>el('notice').textContent='登入未完成');
