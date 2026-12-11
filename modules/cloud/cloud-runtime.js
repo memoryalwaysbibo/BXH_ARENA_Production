@@ -2733,6 +2733,7 @@
             Object.defineProperty(result,'failedReads',{value:failures.map(({code,error,eventDate,eventName})=>({code,reason:String(error?.code||'read-failed'),eventDate,eventName})),enumerable:false});
             failures.forEach(({code,error,eventDate,eventName})=>scan.failureSubscribers.forEach(callback=>{try{callback(code,error?.code||'read-failed',{eventDate,eventName});}catch(e){}}));
           }
+          scan.result=result;
           return result;
         })().catch(error=>{if(personalScan===scan)personalScan=null;throw error;});
       }
@@ -2882,9 +2883,12 @@
 
     // 輕量讀取，供「已報名」分頁補上完整活動卡片資訊；只讀 publicTournaments
     // 的公開安全欄位，不含任何私人資料。
-    async getPublicTournamentSummary(code){
+    async getPublicTournamentSummary(code, registrations){
       try{
-        const snap = await fx.getDoc(fx.doc(dbHandle, "publicTournaments", code));
+        const sameScan=registrations && personalScan?.result===registrations && personalScan.uid===authHandle?.currentUser?.uid;
+        const listed=sameScan ? personalPublicDocs.get(code) : null;
+        const confirmed=listed?.metadata?.fromCache===false && listed.metadata.hasPendingWrites===false;
+        const snap=confirmed ? listed : await fx.getDoc(fx.doc(dbHandle, "publicTournaments", code));
         if(!snap.exists()) return null;
         const d = snap.data();
         let parsedData=null;
