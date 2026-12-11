@@ -14,26 +14,234 @@ const buyerAuth = getAuth(initializeApp({projectId:'bxh-arena'}));
 const staging = initializeApp({projectId:PROJECT}, 'staging');
 const staffAuth = getAuth(staging);
 const db = getFirestore(staging);
-const sku = 'BX-10';
-const price = 350;
-const initialStock = 20;
-const stock = db.collection('bxhTestStock').doc(sku);
+const catalog = [
+ {
+  "sku": "BX-09",
+  "name": "戰鬥陀螺X通行證",
+  "price": 295
+ },
+ {
+  "sku": "BX-10",
+  "name": "極限衝擊戰鬥盤（BX 版）",
+  "price": 350
+ },
+ {
+  "sku": "BX-18",
+  "name": "X旋風發射器",
+  "price": 495
+ },
+ {
+  "sku": "BX-20",
+  "name": "蒼龍利刃改造組",
+  "price": 295
+ },
+ {
+  "sku": "BX-23",
+  "name": "鳳凰飛翼 豪華組",
+  "price": 350
+ },
+ {
+  "sku": "BX-25",
+  "name": "戰鬥陀螺X專業收納包",
+  "price": 495
+ },
+ {
+  "sku": "BX-28",
+  "name": "旋風發射器 白",
+  "price": 295
+ },
+ {
+  "sku": "BX-33",
+  "name": "咆戰猛虎",
+  "price": 350
+ },
+ {
+  "sku": "BX-34",
+  "name": "蒼穹龍騎士",
+  "price": 495
+ },
+ {
+  "sku": "BX-35",
+  "name": "隨機強化組 Vol.04",
+  "price": 295
+ },
+ {
+  "sku": "BX-51",
+  "name": "旋風發射器 黑綠",
+  "price": 350
+ },
+ {
+  "sku": "BX-52",
+  "name": "輝耀龍騎士",
+  "price": 495
+ },
+ {
+  "sku": "BX-56",
+  "name": "左迴發射器",
+  "price": 295
+ },
+ {
+  "sku": "BX-57",
+  "name": "3V3對戰收納盒（新色）",
+  "price": 350
+ },
+ {
+  "sku": "CX-00",
+  "name": "新世紀福音戰士改造組",
+  "price": 495
+ },
+ {
+  "sku": "CX-05",
+  "name": "隨機強化組 Vol.6",
+  "price": 295
+ },
+ {
+  "sku": "CX-07",
+  "name": "天馬爆擊",
+  "price": 350
+ },
+ {
+  "sku": "CX-08",
+  "name": "隨機強化組 Vol.7",
+  "price": 495
+ },
+ {
+  "sku": "CX-11",
+  "name": "帝王威能",
+  "price": 295
+ },
+ {
+  "sku": "CX-13",
+  "name": "龍王閃擊",
+  "price": 350
+ },
+ {
+  "sku": "CX-15",
+  "name": "邪神狂怒",
+  "price": 495
+ },
+ {
+  "sku": "CX-16",
+  "name": "極限衝擊對戰組C",
+  "price": 295
+ },
+ {
+  "sku": "CX-17",
+  "name": "隨機強化組 Vol.10",
+  "price": 350
+ },
+ {
+  "sku": "CX-18",
+  "name": "腕龍鞭打 隨機強化組",
+  "price": 495
+ },
+ {
+  "sku": "CX-19",
+  "name": "鯊魚裂甲",
+  "price": 295
+ },
+ {
+  "sku": "UX-01",
+  "name": "蒼龍爆刃",
+  "price": 350
+ },
+ {
+  "sku": "UX-03",
+  "name": "魔導神杖",
+  "price": 495
+ },
+ {
+  "sku": "UX-04",
+  "name": "極限衝擊戰鬥盤（UX 版）",
+  "price": 295
+ },
+ {
+  "sku": "UX-06",
+  "name": "雄獅巔峰",
+  "price": 350
+ },
+ {
+  "sku": "UX-08",
+  "name": "霜輝銀狼",
+  "price": 495
+ },
+ {
+  "sku": "UX-09",
+  "name": "武士皇劍 豪華組",
+  "price": 295
+ },
+ {
+  "sku": "UX-10",
+  "name": "騎士圓甲改造組",
+  "price": 350
+ },
+ {
+  "sku": "UX-11",
+  "name": "衝擊龍神 豪華組",
+  "price": 495
+ },
+ {
+  "sku": "UX-13",
+  "name": "魔像奇岩",
+  "price": 295
+ },
+ {
+  "sku": "UX-15",
+  "name": "鮫鯊狂鱗改造組",
+  "price": 350
+ },
+ {
+  "sku": "UX-16",
+  "name": "時鐘幻象 隨機強化組",
+  "price": 495
+ },
+ {
+  "sku": "UX-17",
+  "name": "隕星龍騎士 3-70J",
+  "price": 295
+ },
+ {
+  "sku": "UX-18",
+  "name": "古屍詛咒",
+  "price": 350
+ },
+ {
+  "sku": "UX-19",
+  "name": "子彈獅鷲H",
+  "price": 495
+ },
+ {
+  "sku": "UX-20",
+  "name": "榮耀武神LF",
+  "price": 295
+ },
+ {
+  "sku": "UX-21",
+  "name": "惡魔冥界改造組",
+  "price": 350
+ }
+];
+const productsBySku = new Map(catalog.map(p=>[p.sku,p]));
+const openingStock = sku => sku==='BX-10'?20:0;
+const stockRef = sku => db.collection('bxhTestStock').doc(sku);
 const orders = db.collection('bxhTestOrders');
 // v1.4 batch accounting from Sites source f39d102f, used for physical movements.
 function incoming(p,qty,date,lot,cost=null){let x=p.lots.find(l=>l.date===date&&l.lot===lot&&l.cost===cost);if(x)x.qty+=qty;else p.lots.push({date,lot,qty,cost});p.stock+=qty}
 function outgoing(p,qty){if(p.stock<qty)throw Error('庫存不足');let n=qty,total=0,known=true,used=[];p.lots.sort((a,b)=>a.date.localeCompare(b.date));for(let l of p.lots){let t=Math.min(n,l.qty);if(t){used.push({date:l.date,lot:l.lot,qty:t,cost:l.cost??null});if(l.cost==null)known=false;else total+=t*l.cost}l.qty-=t;n-=t;if(n===0)break}if(n!==0)throw Error('批次庫存不一致');p.lots=p.lots.filter(l=>l.qty>0);p.stock-=qty;return {cost:known?round(total):null,used}}
 function round(n){return Math.round((n+Number.EPSILON)*100)/100}
 
-async function warehouseState(tx){
+async function warehouseState(tx,sku){
+ const stock=stockRef(sku),initialStock=openingStock(sku);
  const doc=await tx.get(stock);
  const available=doc.exists?doc.get('available'):initialStock;
  if(doc.exists && Array.isArray(doc.get('lots')))return {stock:doc.get('onHand'),lots:doc.get('lots'),available};
+ if(!doc.exists && sku!=='BX-10')return {stock:0,lots:[],available:0};
  const open=await tx.get(orders.where('buyerUid','==',process.env.BXH_TEST_UID));
  const reserved=open.docs.filter(d=>['cashHeld','cashReady'].includes(d.get('phase'))).reduce((n,d)=>n+d.get('items').filter(i=>i.sku===sku).reduce((v,i)=>v+i.qty,0),0);
  const onHand=available+reserved;
  return {stock:onHand,available,lots:onHand?[{date:'0001-01-01',lot:'測試期初',qty:onHand,cost:null}]:[]}
 }
-function persistWarehouse(tx,w){
+function persistWarehouse(tx,w,stock){
  tx.set(stock,{onHand:w.stock,lots:w.lots,available:w.available},{merge:true})
 }
 const profile = {fixture:true,points:4,purchases:[{orderId:'TEST-001',paidCents:40250,earnedPoints:4}]};
@@ -133,12 +341,16 @@ functions.http('member', async (req,res)=>{
  try{
   if(conversion && req.method==='POST')await exchange(uid,req.body?.amount,req.body?.key);
   if(!cloud)return res.json(await memberProfile(uid));
+  const sku=req.body?.sku??req.query.sku??'BX-10';
+  const product=productsBySku.get(sku);
+  if(!product)return res.sendStatus(400);
+  const stock=stockRef(sku),initialStock=openingStock(sku),price=product.price;
   if(req.method==='GET'){
    const query=orders.where('buyerUid','==',process.env.BXH_TEST_UID);
    const [list,stockDoc]=await Promise.all([query.get(),stock.get()]);
    const rows=list.docs.map(doc=>doc.data()).sort((a,b)=>b.time.localeCompare(a.time));
-   const warehouse=staff?await db.runTransaction(tx=>warehouseState(tx)):null;
-   return res.json({warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
+   const warehouse=staff?await db.runTransaction(tx=>warehouseState(tx,sku)):null;
+   return res.json({catalog,sku,warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
   }
   const action=req.body?.action;
   if(action==='receive'&&staff){
@@ -149,7 +361,7 @@ functions.http('member', async (req,res)=>{
    const receipt=stock.collection('movements').doc(key);
    await db.runTransaction(async tx=>{
     const prev=await tx.get(receipt);if(prev.exists){if(prev.get('qty')!==qty||prev.get('lot')!==lot||prev.get('date')!==date||prev.get('cost')!==cost)throw Error('conflict');return}
-    const w=await warehouseState(tx);incoming(w,qty,date,lot,cost);w.available+=qty;persistWarehouse(tx,w);
+    const w=await warehouseState(tx,sku);incoming(w,qty,date,lot,cost);w.available+=qty;persistWarehouse(tx,w,stock);
     tx.create(receipt,{type:'入庫',sku,qty,date,lot,cost,actorUid:uid,at:new Date()})
    });return res.json({sku,key})
   }
@@ -184,10 +396,13 @@ functions.http('member', async (req,res)=>{
     if(o.get('phase')!=='cashReady'||o.get('method')!=='現金')throw Error('failed-precondition');
     const reward=ledger(o.get('buyerUid')).doc(id);
     const prior=await tx.get(reward);
-    const w=await warehouseState(tx);
+    const sku=o.get('items')[0]?.sku;
+    if(!productsBySku.has(sku)||o.get('items').some(i=>i.sku!==sku))throw Error('invalid-item');
+    const stock=stockRef(sku);
+    const w=await warehouseState(tx,sku);
     const qty=o.get('items').filter(i=>i.sku===sku).reduce((n,i)=>n+i.qty,0);
     if(!qty||qty>w.stock-w.available)throw Error('failed-precondition');
-    const fifo=outgoing(w,qty);persistWarehouse(tx,w);
+    const fifo=outgoing(w,qty);persistWarehouse(tx,w,stock);
     tx.create(stock.collection('movements').doc(id),{type:'交件出庫',sku,qty,orderId:id,actorUid:uid,at:new Date(),...fifo});
     if(!prior.exists)creditCash(tx,reward,id,o.get('amount'));
     const now=new Date();tx.update(ref,{phase:'done',pickupLabel:'已完成',paidAmount:o.get('amount'),paidAt:now,deliveredAt:now,updatedBy:uid,updatedAt:now});
@@ -199,14 +414,14 @@ functions.http('member', async (req,res)=>{
   const {id,qty,phase}=req.body||{};
   if(!/^CART-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id||''))return res.sendStatus(400);
   if(staff){await advancePickup({db,verifiedToken:token,orderId:id,next:phase});return res.json({id})}
-  if(phase||!Number.isInteger(qty)||qty<1||qty>initialStock)return res.sendStatus(400);
+  if(phase||!Number.isInteger(qty)||qty<1||qty>20)return res.sendStatus(400);
   const redeem=req.body.redeem??0;
   if(!Number.isSafeInteger(redeem)||redeem<0||redeem>qty*price)return res.sendStatus(400);
   const ref=orders.doc(id);
   await db.runTransaction(async tx=>{
    const [existing,inventory]=await tx.getAll(ref,stock);
    if(existing.exists){
-    if(existing.get('buyerUid')!==uid || existing.get('items')[0].qty!==qty || (existing.get('redeemedPoints')||0)!==redeem)throw Error('conflict');
+    if(existing.get('buyerUid')!==uid || existing.get('items')[0].sku!==sku || existing.get('items')[0].qty!==qty || (existing.get('redeemedPoints')||0)!==redeem)throw Error('conflict');
     return
    }
    if((inventory.exists?inventory.get('available'):initialStock)<qty)throw Error('insufficient-stock');
@@ -218,7 +433,7 @@ functions.http('member', async (req,res)=>{
     tx.create(wallet.collection('receipts').doc(id),{orderId:id,points:redeem,discount:redeem,at:new Date()})
    }
    if(!inventory.exists)tx.create(stock,{available:initialStock});
-   tx.create(ref,{id,buyerUid:uid,time:new Date().toISOString(),method:'現金',phase:'cashWait',pickupLabel:'待店家確認',grossAmount:qty*price,redeemedPoints:redeem,amount:qty*price-redeem,items:[{sku,name:'極限衝擊戰鬥盤（測試）',qty,unit:price,subtotal:price*qty}]})
+   tx.create(ref,{id,buyerUid:uid,time:new Date().toISOString(),method:'現金',phase:'cashWait',pickupLabel:'待店家確認',grossAmount:qty*price,redeemedPoints:redeem,amount:qty*price-redeem,items:[{sku,name:product.name,qty,unit:price,subtotal:price*qty}]})
   });
   return res.json({id})
  }catch(e){
