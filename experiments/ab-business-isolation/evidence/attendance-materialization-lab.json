@@ -1,0 +1,39 @@
+{
+  "scope": "synthetic projection storage comparison; not existing check-in writer, formal authorization, or production latency",
+  "whole": {
+    "model": "whole-paired-documents",
+    "attempts": 71,
+    "reads": 142,
+    "stagedWrites": 140,
+    "readBytes": 1977662,
+    "writeBytes": 1949736,
+    "successful": 40,
+    "extraAttempts": 30,
+    "commitP95Ms": 3472.82,
+    "elapsedMs": 32998.3,
+    "confirmationDocuments": 2,
+    "confirmationBytes": 27842,
+    "confirmationMs": 49.49,
+    "eligibleCount": 24,
+    "duplicateSuppressed": true,
+    "pairedReadbackMatched": true
+  },
+  "scoped": {
+    "model": "scoped-paired-rows",
+    "attempts": 41,
+    "reads": 82,
+    "stagedWrites": 80,
+    "readBytes": 3472,
+    "writeBytes": 3340,
+    "successful": 40,
+    "extraAttempts": 0,
+    "commitP95Ms": 25.17,
+    "elapsedMs": 196.48,
+    "confirmationDocuments": 64,
+    "confirmationBytes": 2684,
+    "confirmationMs": 10.39,
+    "eligibleCount": 24,
+    "duplicateSuppressed": true,
+    "pairedReadbackMatched": true
+  }
+}

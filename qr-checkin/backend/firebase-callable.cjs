@@ -85,6 +85,9 @@ function createCheckinHandler(db,secretValue){return async request=>{
       // partial tournament or expose the private state through this endpoint.
       const mirror=JSON.parse(publicPatch.bracketView||publicRoom.bracketView||'{}');
       mirror.players=(state.players||[]).map(p=>({id:p.id,name:p.name,checkedIn:p.checkedIn===true}));
+      // Keep the already-confirmed roster version aligned with its public
+      // player projection in the same existing transaction.
+      mirror.registrationRosterRevision=state.registrationRosterRevision;
       if(aggregate&&!drawCommit){const runtime=onsite.advanceRuntime(room,state,mirror);Object.assign(privatePatch,runtime);Object.assign(publicPatch,runtime);}
       tx.update(ref,{...privatePatch,qrCheckinManaged:true,qrCheckinRevision:revision,data:JSON.stringify(state),updatedAt:now});
       tx.update(pub,{...publicPatch,qrCheckinManaged:true,qrCheckinRevision:revision,bracketView:JSON.stringify(mirror),updatedAt:now});

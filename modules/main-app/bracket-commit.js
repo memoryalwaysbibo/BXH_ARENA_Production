@@ -62,7 +62,7 @@ function create(ctx){
  async function retry(firstSubmission=false){
   if(busy||!pending||!ctx.current())return false;
   busy=true;error='';result='';difference=null;phaseAt=0;timings=[];
-  let lateWrite=null,cancelled=false,confirmedByTransaction=false;
+  let lateWrite=null,cancelled=false,confirmedByTransaction=false,diagnosticRead=null;
   let stopWaiting;
   const stop=new Promise(resolve=>{stopWaiting=resolve;});
   cancelRetry=()=>{cancelled=true;stopWaiting();};
@@ -97,6 +97,7 @@ function create(ctx){
      for(let attempt=0;attempt<3;attempt++){
       if(!ctx.current())throw Error('stale-context');
       try{latest=await run(()=>ctx.read());}catch(e){if(cancelled||e.message==='confirmation-timeout')throw e;latest={ok:false};}
+      if(latest?.ok===true)diagnosticRead=latest;
       if(accept(latest)||competing(latest))return latest;
       if(attempt<2)await pause(attempt+1);
      }
@@ -123,6 +124,7 @@ function create(ctx){
      try{
       if(pending.adminOperationalOverride&&!ctx.authorizeOverride?.(pending.adminOperationalOverride))throw Error('admin-override-not-authorized');
       progress('writing');
+      diagnosticRead=null;
       acknowledged=await run(()=>{
        const promise=Promise.resolve(ctx.write(clone(pending.snapshot),{bracketCommit:{baseSignature:pending.baseSignature},...(pending.externalBracketImport?{externalBracketImport:true}:{}),...(pending.adminOperationalOverride?{adminOperationalOverride:pending.adminOperationalOverride}:{})}));
        inFlightWrite=promise;
@@ -183,7 +185,7 @@ function create(ctx){
    try{if(e.message!=='permission-denied')await waitForFeedback();}catch{return false;}
    error=e.message||'cloud-save-unconfirmed';result='failed';
    if(ctx.cloud()&&pending&&/stale|conflict|roster-changed/.test(error)){
-    try{const current=await deadline(ctx.read(),5000);if(ctx.current()&&current?.ok&&current.data?.id===pending.snapshot.id)
+    try{const current=diagnosticRead??await deadline(ctx.read(),5000);if(ctx.current()&&current?.ok&&current.data?.id===pending.snapshot.id)
      difference=rosterDifference(pending.snapshot,current.data);}catch{}
    }
    try{ctx.trace?.({phase,error,elapsedMs:Date.now()-phaseAt,timings:timings.slice()});}catch{}
@@ -287,10 +289,17 @@ function createServer(ctx){
   }
  }catch{}
  function clear(){pending=null;try{ctx.storage?.removeItem(key);}catch{}}
- async function readPair(){
+ async function readPair(observation={}){
   let timer;
+  // A UI timeout does not cancel the underlying server read. Within this
+  // one confirmation round, wait for it rather than fan out another read.
+  if(!observation.inFlight){
+   const read=Promise.resolve().then(ctx.read);
+   observation.inFlight=read;
+   read.finally(()=>{if(observation.inFlight===read)observation.inFlight=null;}).catch(()=>{});
+  }
   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('confirmation-timeout')),ctx.readTimeoutMs??8000);});
-  const latest=await Promise.race([Promise.resolve().then(ctx.read),timeout]).finally(()=>clearTimeout(timer));
+  const latest=await Promise.race([observation.inFlight,timeout]).finally(()=>clearTimeout(timer));
   if(!ctx.current()||!latest?.ok||latest.data?.id!==ctx.roomId||!latest.publicData||
      signature(latest.data)!==signature(latest.publicData))throw Error('confirmation-timeout');
   return latest;
@@ -298,10 +307,10 @@ function createServer(ctx){
  async function confirm(receipt,kind){
   // A server-only read can fail briefly even after the transaction has committed.
   // Keep the same operation pending and retry the read, never generating a new draw.
-  const attempts=ctx.confirmationAttempts??3;
+  const attempts=ctx.confirmationAttempts??3,observation={};
   for(let attempt=0;attempt<attempts;attempt++){
    try{
-    const latest=await readPair();
+    const latest=await readPair(observation);
     if(latest.data.bracketDraw?.id===receipt.drawId&&
        (kind!=='start'||latest.data.startedAt===receipt.startedAt&&latest.publicData.startedAt===receipt.startedAt)){
      return latest;

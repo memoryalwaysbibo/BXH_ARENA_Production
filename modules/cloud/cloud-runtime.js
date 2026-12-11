@@ -27,6 +27,67 @@
     } catch (_) { /* Diagnostics must never alter the operation outcome. */ }
   }
 
+  // Disabled integration candidate: observe ONLY the already-authorized
+  // paired readback, never pass raw documents to a separate consumer.
+  // This does not change routing, authorization, reads or response shape.
+  const AB_READBACK_OBSERVATION_ENABLED = false;
+  function observeAbReadback(privateDoc, publicDoc, data, publicData){
+    try {
+      const classify = (rootA,rootB,stateA,stateB,key) => {
+        const values = [rootA,rootB,stateA,stateB].map(x=>x?.[key]).filter(x=>x!=null);
+        if (!values.length) return "missing";
+        if (values.some(x=>!Number.isSafeInteger(x)||x<0)) return "invalid";
+        if (values.some(x=>x!==values[0])) return "mismatch";
+        if ((rootA?.[key]??stateA?.[key])==null||(rootB?.[key]??stateB?.[key])==null) return "partial";
+        return "matched";
+      };
+      const keys = ["registrationFlowVersion","registrationQueueVersion","registrationRosterRevision",
+        "qrCheckinRevision","registrationFormalRevision","onsiteWaitlistRuntimeRevision"];
+      const versions = Object.fromEntries(keys.map(key=>[key,classify(privateDoc,publicDoc,data,publicData,key)]));
+      // Bucket roots are not authoritative scores. Their existing lifecycle
+      // and composition remain separate; never compare stale root matches.
+      const bucket = [privateDoc,publicDoc,data,publicData].some(x=>x&&
+        (Object.hasOwn(x,"scoreStorage")||Object.hasOwn(x,"scoreBucketProjection")));
+      const supported = [data,publicData].every(s=>s?.meta&&
+        (!s.meta.battleMode||s.meta.battleMode==="individual")&&
+        (!s.meta.formatType||s.meta.formatType==="single")&&
+        s.meta.playMode!=="enchantment"&&s.meta.bronzeMatch!==true&&
+        s.meta.eventAuthority!=="ticket");
+      const compareRows = (a,b,project) => {
+        if (!Array.isArray(a)||!Array.isArray(b)) return "missing";
+        const normalize = rows => {
+          const ids=new Set();
+          return rows.map(row=>{
+            if(typeof row?.id!=="string"||!row.id||ids.has(row.id)) throw Error("invalid-row");
+            ids.add(row.id);
+            return project(row);
+          }).sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:0);
+        };
+        try { return JSON.stringify(normalize(a))===JSON.stringify(normalize(b))?"matched":"mismatch"; }
+        catch (_) { return "invalid"; }
+      };
+      let content = {scope:bucket?"existing-bucket":supported?"individual-single":"unsupported"};
+      if(!bucket&&supported){
+        const roster=p=>{
+          if(typeof p.name!=="string"||typeof p.checkedIn!=="boolean"&&p.checkedIn!=null)throw Error("invalid-player");
+          return [p.id,p.name,p.checkedIn===true];
+        };
+        const pairing=m=>[m.id,m.bracket??null,m.round??0,m.indexInRound??0,m.a?.playerId??null,m.b?.playerId??null,!!m.isBye];
+        const scores=m=>[...pairing(m),m.station??null,m.scoreA??null,m.scoreB??null,m.winnerId??null,m.loserId??null,!!m.completed,m.status||"pending",m.resultMethod??null];
+        const result=s=>[s.archiveStatus||"ongoing",s.startedAt??null,s.completedAt??null,s.archivedAt??null,
+          s.championId??null,s.runnerUpId??null,s.thirdId??null,s.fourthId??null,s.ladderPointsAwarded===true];
+        content={...content,roster:compareRows(data.players,publicData.players,roster),
+          pairing:compareRows(data.matches,publicData.matches,pairing),
+          scores:compareRows(data.matches,publicData.matches,scores),
+          result:JSON.stringify(result(data))===JSON.stringify(result(publicData))?"matched":"mismatch"};
+      }
+      // No IDs, names, revision values, raw documents or errors in diagnostics.
+      console.debug("[BXH A/B readback observation]", {versions,content,
+        phase:privateDoc?.tournamentPhase==null||publicDoc?.tournamentPhase==null?"missing":
+          privateDoc.tournamentPhase===publicDoc.tournamentPhase?"matched":"mismatch"});
+    } catch (_) { /* Observation never changes the existing read result. */ }
+  }
+
   // Release switch: flip only after the isolated Callable source is verified
   // and systemConfig/refereeSeatsV1.autoCreateEnabled is enabled.
   const AUTO_SEAT_ROOM_CREATE_ROLLOUT = true;
@@ -3648,9 +3709,10 @@
           fx.getDocFromServer(fx.doc(dbHandle,'publicTournaments',normalized))
         ]);
         if(!privateSnap.exists()||!publicSnap.exists())return {ok:false};
-        const d=privateSnap.data(),data=JSON.parse(d.data),publicData=JSON.parse(publicSnap.data().bracketView);
+        const d=privateSnap.data(),p=publicSnap.data(),data=JSON.parse(d.data),publicData=JSON.parse(p.bracketView);
         for(const key of ['createdBy','ownerUid','createdByRole'])if(d[key])data[key]=d[key];
         data.cloudCode=normalized;
+        if(typeof AB_READBACK_OBSERVATION_ENABLED!=="undefined"&&AB_READBACK_OBSERVATION_ENABLED)observeAbReadback(d,p,data,publicData);
         return {ok:true,data,publicData};
       }catch{return {ok:false};}
     },
