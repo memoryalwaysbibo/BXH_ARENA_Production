@@ -44,33 +44,58 @@ async function exchange(uid, amount, key) {
  });
 }
 function spendingRef(uid){return db.collection('bxhTestMembers').doc(uid).collection('simulation').doc('checkoutRedemptions')}
-function availablePoints(reward, exchange, spending){
- return profile.points+(reward.get('earnedPoints')||0)+(exchange.get('credited')||0)-(spending.get('spent')||0)
+function ledger(uid) {
+ return db.collection('bxhTestMembers').doc(uid).collection('rewardLedger');
+}
+function creditCash(tx, reward, orderId, paidAmount) {
+ const paidCents = Math.round(paidAmount * 100);
+ if (!Number.isSafeInteger(paidCents) || paidCents < 0) throw Error('invalid-amount');
+ tx.create(reward,{orderId,paidCents,earnedPoints:Math.floor(paidCents/10000),creditedAt:new Date()});
+}
+function earnedTotal(snapshot) {
+ return snapshot.docs.reduce((sum,doc)=>sum+doc.get('earnedPoints'),0);
+}
+function availablePoints(rewards,exchange,spending){
+ return profile.points+earnedTotal(rewards)+(exchange.get('credited')||0)-(spending.get('spent')||0)
 }
 async function checkoutPoints(uid){
- const reward=db.collection('bxhTestMembers').doc(uid).collection('rewardLedger').doc(pickupRewardId);
- return availablePoints(...await db.getAll(reward,exchangeAccount(uid),spendingRef(uid)))
+ return availablePoints(...await Promise.all([ledger(uid).get(),exchangeAccount(uid).get(),spendingRef(uid).get()]))
+}
+function matchesDiscountedPickup(o,uid){
+ return o.buyerUid===uid && o.method==='現金' && o.phase==='done' && o.paidAt && o.deliveredAt &&
+  o.grossAmount===350 && o.redeemedPoints===10 && o.amount===340 && o.paidAmount===340
+}
+async function reconcilePickup(uid){
+ const marker=db.collection('bxhTestMembers').doc(uid).collection('migrations').doc('firstDiscountedPickup340');
+ await db.runTransaction(async tx=>{
+  const flag=await tx.get(marker);
+  if(flag.exists)return;
+  const [owned,credited]=await Promise.all([tx.get(orders.where('buyerUid','==',uid)),tx.get(ledger(uid))]);
+  const recorded=new Set(credited.docs.map(d=>d.id));
+  const eligible=owned.docs.filter(d=>matchesDiscountedPickup(d.data(),uid)&&!recorded.has(d.id));
+  const legacy=owned.docs.find(d=>d.id===pickupRewardId && d.get('method')==='現金' && d.get('phase')==='done' && d.get('paidAt') && d.get('deliveredAt') && d.get('paidAmount')===350);
+  const target=eligible.length===1?eligible[0]:null;
+  let verified=false;
+  if(target){
+   const [payment,redemption]=await tx.getAll(target.ref.collection('events').doc('done'),spendingRef(uid).collection('receipts').doc(target.id));
+   verified=payment.get('amount')===340 && payment.get('method')==='現金' && payment.get('phase')==='done' && redemption.get('points')===10 && redemption.get('orderId')===target.id;
+  }
+  if(legacy&&!recorded.has(legacy.id))creditCash(tx,ledger(uid).doc(legacy.id),legacy.id,350);
+  if(verified){
+   creditCash(tx,ledger(uid).doc(target.id),target.id,340);
+   tx.create(marker,{orderId:target.id,at:new Date()})
+  }
+ })
 }
 async function memberProfile(uid) {
- const reward = db.collection('bxhTestMembers').doc(uid).collection('rewardLedger').doc(pickupRewardId);
- const entry = await db.runTransaction(async tx => {
-  const prior = await tx.get(reward);
-  if (prior.exists) return prior.data();
-  const order = await tx.get(orders.doc(pickupRewardId));
-  if (!order.exists || order.get('buyerUid') !== uid || order.get('method') !== '現金' ||
-      order.get('phase') !== 'done' || !order.get('paidAt') || !order.get('deliveredAt') ||
-      order.get('paidAmount') !== 350) return null;
-  const paidCents = Math.round(order.get('paidAmount') * 100);
-  const credit = { orderId: pickupRewardId, paidCents, earnedPoints: Math.floor(paidCents / 10000) };
-  tx.create(reward, { ...credit, creditedAt: new Date() });
-  return credit;
- });
- const rewardEntries = entry ? [{orderId:entry.orderId,paidCents:entry.paidCents,earnedPoints:entry.earnedPoints}] : [];
+ await reconcilePickup(uid);
+ const rewards=await ledger(uid).get();
+ const rewardEntries=rewards.docs.map(d=>({orderId:d.id,paidCents:d.get('paidCents'),earnedPoints:d.get('earnedPoints')}));
  const account = exchangeAccount(uid);
  const [balance, receipts] = await Promise.all([account.get(),account.collection('receipts').orderBy('at','desc').limit(20).get()]);
  const credited = balance.exists ? balance.get('credited') : 0;
  const spent=(await spendingRef(uid).get()).get('spent')||0;
- return { ...profile, points:profile.points+(entry?entry.earnedPoints:0)+credited-spent,rewardEntries,
+ return { ...profile, points:profile.points+earnedTotal(rewards)+credited-spent,rewardEntries,
   exchange:{remaining:balance.exists?balance.get('remaining'):initialActivity,receipts:receipts.docs.map(d=>({spent:d.get('spent'),earned:d.get('earned')}))} };
 }
 
@@ -127,6 +152,9 @@ functions.http('member', async (req,res)=>{
     if(!g.exists||g.get('hash')!==digest(grant)||g.get('expires')<=Date.now()||!o.exists||g.get('buyer')!==o.get('buyerUid'))throw Error('invalid-code');
     if(o.get('phase')==='done')return;
     if(o.get('phase')!=='cashReady'||o.get('method')!=='現金')throw Error('failed-precondition');
+    const reward=ledger(o.get('buyerUid')).doc(id);
+    const prior=await tx.get(reward);
+    if(!prior.exists)creditCash(tx,reward,id,o.get('amount'));
     const now=new Date();tx.update(ref,{phase:'done',pickupLabel:'已完成',paidAmount:o.get('amount'),paidAt:now,deliveredAt:now,updatedBy:uid,updatedAt:now});
     tx.create(ref.collection('events').doc('done'),{actorUid:uid,at:now,phase:'done',method:'現金',amount:o.get('amount')})
    });
@@ -148,8 +176,8 @@ functions.http('member', async (req,res)=>{
    }
    if((inventory.exists?inventory.get('available'):initialStock)<qty)throw Error('insufficient-stock');
    if(redeem){
-    const wallet=spendingRef(uid),credit=db.collection('bxhTestMembers').doc(uid).collection('rewardLedger').doc(pickupRewardId);
-    const snapshots=await tx.getAll(credit,exchangeAccount(uid),wallet);
+    const wallet=spendingRef(uid);
+    const snapshots=[await tx.get(ledger(uid)),...await tx.getAll(exchangeAccount(uid),wallet)];
     if(availablePoints(...snapshots)<redeem)throw Error('insufficient-points');
     tx.set(wallet,{spent:(snapshots[2].get('spent')||0)+redeem});
     tx.create(wallet.collection('receipts').doc(id),{orderId:id,points:redeem,discount:redeem,at:new Date()})
