@@ -21659,6 +21659,7 @@ function refreshPresenceBadge(){
  const allowed=userProfile?.role==='super_admin';
  document.querySelectorAll('.online-presence').forEach(el=>{if(!allowed)el.remove();});
  if(!allowed)return;
+ if(document.visibilityState!=='visible')return;
  document.querySelectorAll('header.topbar .t-conn-heading').forEach(host=>{
   if(!host.querySelector('.online-presence'))host.insertAdjacentHTML('beforeend',renderOnlinePresence());
  });
