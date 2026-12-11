@@ -934,9 +934,10 @@
     if(!functionsHandle || !fnx) throw new Error("service-unavailable");
     try{
       const v3Call=name==='createRegistrationRoomV3'||name==='registrationFlowV3';
-      if(v3Call||['ptnAdminReset','hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2','setOfficialLobbyListing'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand'].includes(payload?.action))){
+      const ptnChargeReview=name==='commerceService'&&(payload?.action==='admin-ptn-charge-review'||/^(admin-)?ptn-case-/.test(payload?.action||''));
+      if(v3Call||ptnChargeReview||['ptnAdminReset','hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamCommand','teamEmblemUpload','ladderTeamDisplay','registrationDrawV2','registrationStartV2','setOfficialLobbyListing'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-member-search','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop','ticket-room-member-add','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand'].includes(payload?.action))){
         const verification=ensureHunterClashAppCheck().then(()=>true);
-        const verified = await withTimeout(v3Call?verification.catch(()=>false):verification,15000,false);
+        const verified = await withTimeout((v3Call||ptnChargeReview)?verification.catch(()=>false):verification,15000,false);
         if(!verified){const err=new Error('網站驗證未完成，請重新嘗試。');err.code='functions/permission-denied';err.details={reason:'app-check-unavailable'};throw err;}
         if(epoch!==engagementSessionEpoch || uid!==(firebaseUser&&firebaseUser.uid)) throw new Error('stale-session');
       }
@@ -1140,7 +1141,7 @@
         }
         throw Error('registration-operation-unconfirmed');
       }
-      if(['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand','ticket-room-guest-add','ticket-room-guest-remove'].includes(action))return callEngagementFunction('registrationRosterQueueV2',{...payload,action,...(unassigned?{}:{code})},30000);
+      if(['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-member-search','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop','ticket-room-member-add','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand','ticket-room-guest-add','ticket-room-guest-remove'].includes(action))return callEngagementFunction('registrationRosterQueueV2',{...payload,action,...(unassigned?{}:{code})},30000);
       if(['ticket-room-draw','ticket-room-start'].includes(action))return callEngagementFunction(action==='ticket-room-draw'?'registrationDrawV2':'registrationStartV2',{...payload,code},30000);
       throw Error('invalid-action');
     },
@@ -1467,6 +1468,12 @@
       if(!cloudEnabled||!functionsHandle||!fnx)throw Error("homepage-r2-unavailable");
       await ensureHunterClashAppCheck();
       return (await fnx.httpsCallable(functionsHandle,"readArenaHomeR2",{timeout:15000})(request)).data;
+    },
+    // Candidate transport stays disabled by its explicit R2 flag; no data writes.
+    async submitHomepageR2BrowserMeasurement(event){
+      if(window.BXHHomepageR2?.transportEnabled!==true||!cloudEnabled||!functionsHandle||!fnx)return;
+      await ensureHunterClashAppCheck();
+      return (await fnx.httpsCallable(functionsHandle,"recordArenaHomeR2BrowserMeasurement",{timeout:5000})(event)).data;
     },
     watchArenaHomeR2Version(next,fail){
       if(!cloudEnabled||!fx?.onSnapshot)throw Error("homepage-r2-unavailable");
@@ -3743,7 +3750,7 @@ if(testerSession){
         const testPublic=testRoom?{testMode:true,testLabel:"（測試）",eventAuthority:"test",ownerUid:data.ownerUid,createdByRole:"tester",ladderMode:"general",testCreatedAt:Number(data.testCreatedAt||data.createdAt),testExpiresAt:testExpiry,expiresAt:testExpiry}:{};
         const partnerPrivate=partnerSession?{eventAuthority:"official",createdBy:actorUid,createdByRole:"partner_organizer",partnerOrganizationCode:partnerGrant.organizationId,partnerContractOrderCode:data.partnerContractOrderCode}:{};
         const privatePayload=Object.assign({
-          data: JSON.stringify(data),
+          data: options.bracketCommit ? null : JSON.stringify(data),
           entrySelectionWriteRevision:Number(data.entrySelectionRevision||0),
           updatedAt: Date.now(),
           visibility: lobbyVisibility,
@@ -3752,7 +3759,7 @@ if(testerSession){
           archiveStatus: (data && data.archiveStatus) || "ongoing"
         }, registrationFields, communityPrivate, testPrivate, partnerPrivate);
         const publicPayload=Object.assign({
-          bracketView: JSON.stringify(buildPublicMirrorFields(data)),
+          bracketView: options.bracketCommit ? null : JSON.stringify(buildPublicMirrorFields(data)),
           updatedAt: Date.now(),
           visibility: lobbyVisibility
         }, publicRegistrationFields, communityPublic, testPublic);
@@ -3895,7 +3902,7 @@ if(testerSession){
             const canonicalStaff=Array.isArray(remoteDoc.assignedStaffUids)
               ?remoteDoc.assignedStaffUids:(Array.isArray(remoteMeta.assignedStaffUids)?remoteMeta.assignedStaffUids:[]);
             data.meta.assignedStaffUids=[...new Set(canonicalStaff.map(String).filter(Boolean).concat(canonicalUids))];
-            privatePayload.data=JSON.stringify(data);
+            if(!options.bracketCommit)privatePayload.data=JSON.stringify(data);
             // Community rooms are owned by a player and deliberately have no
             // top-level staff/referee assignment contract. Re-adding these
             // admin-only fields here makes an otherwise-valid community sync
@@ -3913,7 +3920,7 @@ if(testerSession){
               delete privatePayload.refereeStationUids;
               delete privatePayload.refereeStationRestrictionEnabled;
             }
-            publicPayload.bracketView=JSON.stringify(buildPublicMirrorFields(data));
+            if(!options.bracketCommit)publicPayload.bracketView=JSON.stringify(buildPublicMirrorFields(data));
           }
           if(options.adminOperationalOverride){
             const before=snap.exists()?JSON.parse(snap.data().data):null;

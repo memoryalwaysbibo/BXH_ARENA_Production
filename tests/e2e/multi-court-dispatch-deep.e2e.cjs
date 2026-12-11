@@ -87,16 +87,19 @@ test('two courts preserve independent work and automatically return PASS after i
   await page.locator('[data-action="community-create-submit"]').click();
   await expect(page.locator('.community-room-notice')).toBeVisible({timeout:30000});
 
+  const roomNavigation = page.getByRole('navigation', {name:'房間管理'});
   // Expand the community room to two courts through the actual settings UI.
-  await page.locator('[data-action="community-switch-room-tab"][data-tab="settings"]').click();
+  await roomNavigation.getByRole('button', {name:'房間設定',exact:true}).click();
   await page.locator('#cset-stations').fill('2');
   await page.locator('[data-action="community-save-settings"]').click();
   // The local station count changes before the settings transaction finishes.
   // Wait for the existing write gate to release before creating the roster.
   await page.waitForFunction(()=>Number(state.meta?.stations)===2&&!communitySettingsSaving&&!communitySettingsWriteGate,null,{timeout:30000});
 
+  await expect(page.getByRole('region', {name:'房間總覽'})).toBeVisible();
+
   // Host + three on-site players = four-player field.
-  await page.locator('[data-action="community-switch-room-tab"][data-tab="people"]').click();
+  await roomNavigation.getByRole('button', {name:'人員管理',exact:true}).click();
   // Re-entering People starts an owner roster catch-up. Its final render can
   // replace the quick-add editor, so finish that read before typing the fixture.
   await page.waitForFunction(() =>
@@ -142,7 +145,7 @@ test('two courts preserve independent work and automatically return PASS after i
 
   // Stay on the roster screen until the asynchronous start commit completes.
   await page.waitForFunction(() => Boolean(state.startedAt), null, { timeout: 30000 });
-  await page.locator('[data-action="community-switch-room-tab"][data-tab="referee"]').click();
+  await roomNavigation.getByRole('button', {name:'裁判台',exact:true}).click();
   await expect(page.locator('#court-card-1')).toBeVisible({timeout:30000});
   await expect(page.locator('#court-card-2')).toBeVisible({timeout:30000});
 

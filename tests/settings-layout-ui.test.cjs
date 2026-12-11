@@ -77,16 +77,20 @@ test('compact header excludes creation and routine configuration; routine contro
 });
 
 test('tournament management retains official, PTN and tester creation entry without expanding role permissions',()=>{
-  const c=setup({hasAdminAccess:()=>true,adminTournamentListLoaded:true,adminTournamentListBusy:false,adminTournamentListError:null,adminTournamentListItems:[],adminTournamentListSearch:'',adminTournamentListFilter:'all',scheduleAdminTournamentListRefresh:()=>{},firebaseUser:null,document:{querySelectorAll:()=>[]},currentSettingsSavedNotice:()=>null,readManagedRoomRecord:()=>null,adminTournamentListControlsHtml:()=>'',adminTournamentListPaginationHtml:()=>'',userProfile:{role:'super_admin',active:true}});
+  const c=setup({hasAdminAccess:()=>true,adminTournamentListLoaded:true,adminTournamentListBusy:false,adminTournamentListError:null,adminTournamentListItems:[],adminTournamentListSearch:'',adminTournamentListFilter:'all',scheduleAdminTournamentListRefresh:()=>{},firebaseUser:null,document:{querySelectorAll:()=>[]},currentSettingsSavedNotice:()=>null,readManagedRoomRecord:()=>null,adminTournamentListControlsHtml:()=>'',managementSortHtml:()=>'',adminTournamentListRoomType:'official',adminTournamentListPaginationHtml:()=>'',userProfile:{role:'super_admin',active:true}});
   vm.runInContext(fn('renderTournamentManagementTab'),c);
+  c.managementCreateMenu=false;
+  assert.match(c.renderTournamentManagementTab(),/data-action="management-create-menu">＋ 新增賽事/);
+  c.managementCreateMenu=true;
   const admin=c.renderTournamentManagementTab();
-  assert.match(admin,/data-action="cloud-admin-new-tournament">＋ 新增賽事/);
+  assert.match(admin,/data-action="cloud-admin-new-tournament">建立新賽事/);
+  assert.match(admin,/data-action="management-drafts">草稿/);
   c.canCreateOfficialTournament=()=>false;c.isTester=()=>true;
   const tester=c.renderTournamentManagementTab();
-  assert.match(tester,/data-action="new-tournament-blank">＋ 新增測試賽事/);
+  assert.match(tester,/data-action="new-tournament-blank">建立新賽事/);
   assert.doesNotMatch(tester,/data-action="cloud-admin-new-tournament"/);
   c.isTester=()=>false;c.isPartnerOrganizerMode=()=>true;c.window.BXHCommerce={ticketPilot:()=>true};
-  assert.match(c.renderTournamentManagementTab(),/data-action="commerce-open-ticket-create">＋ 新增賽事/);
+  assert.match(c.renderTournamentManagementTab(),/data-action="commerce-open-ticket-create">建立新賽事/);
   c.window.BXHCommerce.ticketPilot=()=>false;
   assert.doesNotMatch(c.renderTournamentManagementTab(),/data-action="(?:cloud-admin-new-tournament|new-tournament-blank|commerce-open-ticket-create)"/);
 });

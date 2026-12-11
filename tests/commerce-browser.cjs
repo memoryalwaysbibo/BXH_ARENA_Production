@@ -24,6 +24,7 @@ assert.ok(timeGuard,'Actual application time-change handler is required');
   await page.evaluate(()=>{
    window.currentAuthUid=()=>window.testUid||'buyer';window.engagementSessionEpoch=1;window.isSuperAdmin=()=>!!window.testAdmin;window.isPartnerOrganizerMode=()=>window.testUid==='ticket_buyer';window.activeTab='';
    window.esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+   Object.defineProperty(window,'activeMode',{get:()=>isPartnerOrganizerMode()?'partner_organizer':isSuperAdmin()?'admin':'player'});
    window.hasAdminAccess=()=>isPartnerOrganizerMode()||isSuperAdmin();
    window.testView='shop';window.render=()=>document.querySelector('#app').innerHTML=window.testView==='admin'?BXHCommerce.adminPage():window.testView==='orders'?BXHCommerce.orders():window.testView==='management'?((activeTab==='management'?BXHCommerce.ticketCreationPage():BXHCommerce.ticketManagedTab(activeTab))||('<button data-action="commerce-open-ticket-create">＋ 新增賽事</button>'+(window.testShowPtnCards?BXHCommerce.ownedTicketRoomCard():''))):BXHCommerce.shop();
    window.testProduct={id:'skin_test',version:1,name:'星空獵人 Skin（隔離測試）',description:'收藏外觀示範。這是隔離測試商品，沒有正式販售。',terms:'永久持有；測試商品說明。',priceTwd:100,imageUrl:'https://example.invalid/skin.svg',audience:'all',sort:0,status:'published',purchasable:true,delivery:{kind:'skin',assetId:'test_skin',quantity:1,durationDays:0}};
@@ -155,7 +156,7 @@ assert.ok(timeGuard,'Actual application time-change handler is required');
   if(ptn){
    await page.evaluate(()=>{window.testShowPtnCards=true;render();});
    await page.locator('[data-action="commerce-open-ticket-room"][data-id="PTN-TEST32"]').click();
-   await page.getByText('報名資訊',{exact:true}).waitFor();
+   await page.getByText('報名管理已鎖定，名單僅供查看。',{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>activeTab),'registrations');
    assert.equal(await page.locator('[data-action="commerce-ticket-open-manage"]').count(),0);
    await page.evaluate(()=>{activeTab='people';render();});

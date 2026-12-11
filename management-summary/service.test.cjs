@@ -181,3 +181,45 @@ test('V6 scheduling order uses start time, event date, immutable creation time a
  assert.deepEqual(seen,['LIVE-A','LIVE-B','NEXT-A','OPEN-LATE','NEXT-B','OPEN-EARLY','CLOSED-A','CLOSED-B','DONE-B','DONE-A','DRAFT-B','DRAFT-A']);
  data.find(x=>x.code==='DRAFT-A').updatedAt=999999999;assert.equal((await t.call({...q,status:'draft'})).items[0].code,'DRAFT-B');
 });
+
+test('V7 counts published rooms before pagination and groups scheduled rooms under registration',async()=>{
+ const data=[
+  ['OPEN',{}],['SCHEDULED',{registrationOpenAt:NOW+1}],['FULL',{registrationStatus:'full'}],
+  ['ENDTIME',{registrationCloseAt:NOW}],['MANUAL',{registrationStatus:'closed'}],
+  ['LIVE',{tournamentPhase:'live'}],['SETTLE',{tournamentPhase:'settling'}],['DONE',{archiveStatus:'completed'}],
+  ['VOID',{eventCancelled:true}],['DRAFT',{registrationStatus:'draft'}]
+ ].map(([code,extra])=>room(code,{ladderMode:'ranked',...extra}));
+ const t=fixture(profile,data),q={viewVersion:7,roomType:'ranked'};
+ const all=await t.call({...q,status:'all'}),next=await t.call({...q,status:'all',cursor:all.nextCursor});
+ assert.equal(all.viewVersion,7);assert.equal(all.items.length,5);
+ assert.deepEqual(all.counts,{all:9,open:3,upcoming:0,closed:0,draft:1,live:2,done:1,registration_closed:2});
+ assert.deepEqual([...all.items,...next.items].map(r=>r.code).sort(),data.map(r=>r.code).filter(c=>c!=='DRAFT').sort());
+ for(const [status,codes] of Object.entries({open:['FULL','OPEN','SCHEDULED'],registration_closed:['ENDTIME','MANUAL'],live:['LIVE','SETTLE'],done:['DONE'],draft:['DRAFT']})){
+  assert.deepEqual((await t.call({...q,status})).items.map(r=>r.code).sort(),codes);
+ }
+ await assert.rejects(t.call({...q,viewVersion:6,status:'all',cursor:all.nextCursor}),/invalid-cursor/);
+});
+
+test('V8 isolates partner rooms and sorts all candidates before paging',async()=>{
+ const names=['龍','山','一','林','大','水','日'];
+ const data=names.map((name,i)=>room('PTN-00000'+i,{name,ladderMode:'ranked',eventAuthority:'ticket',
+  eventDate:i===0?'':'2026-12-0'+(8-i)}));
+ const t=fixture(profile,[...data,room('BXH-000111',{ladderMode:'ranked'})]);
+ const q={status:'all',roomType:'partner',viewVersion:8};
+ for(const sort of ['stroke','date_asc','date_desc']){
+  const first=await t.call({...q,sort}),second=await t.call({...q,sort,cursor:first.nextCursor});
+  assert.equal(first.counts.all,7);assert.equal(second.hasMore,false);
+  const namesInOrder=[...first.items,...second.items].map(r=>r.name);
+  assert.equal(new Set(namesInOrder).size,7);
+  if(sort==='stroke'){assert.equal(namesInOrder[0],'一');assert.equal(namesInOrder.at(-1),'龍');}
+  else {assert.equal(namesInOrder.at(-1),'龍');assert.equal(namesInOrder[0],sort==='date_asc'?'日':'山');}
+  await assert.rejects(t.call({...q,cursor:first.nextCursor}),/invalid-cursor/);
+ }
+ assert.deepEqual((await t.call({...q,roomType:'ranked'})).items.map(r=>r.code),['BXH-000111']);
+ assert.equal((await t.call({...q,viewVersion:7,roomType:'ranked'})).counts.all,8);
+});
+test('ticket schedule epoch supplies the local date when eventDate is absent',async()=>{
+ const t=fixture(profile,[room('PTN-123456',{eventAuthority:'ticket',eventDate:'',startAt:Date.parse('2026-12-07T16:05:00Z')})]);
+ const {items}=await t.call({status:'all',roomType:'partner',viewVersion:8});
+ assert.equal(items[0].eventDate,'2026-12-08');assert.equal(items[0].startAt,'00:05:00');
+});

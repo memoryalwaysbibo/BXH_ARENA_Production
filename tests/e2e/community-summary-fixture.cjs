@@ -53,9 +53,10 @@ function projectOnsiteSummary(uid, user, tournament, pub, registrations) {
   const state = JSON.parse(tournament.data), mirror = JSON.parse(pub.bracketView);
   if (!object(state) || !Array.isArray(state.players) || !object(mirror)) throw Error('corrupt-state');
   if (tournament.registrationSelection || pub.registrationSelection || state.entrySelection?.mode === 'registration') throw Error('unsupported-room');
-  // Keep this fixture narrower than the real backend: no online registration,
-  // even if its counters or runtime projection accidentally claim to be empty.
-  if (registrations.length || [tournament,pub].some(doc => doc.registrationEnabled !== false || doc.confirmedCount !== 0 || doc.waitlistCount !== 0)) throw Error('unsupported-online-registration');
+  // Both open and closed rooms can have an entirely on-site roster.
+  if (typeof tournament.registrationEnabled !== 'boolean' || pub.registrationEnabled !== tournament.registrationEnabled ||
+      state.meta?.registrationEnabled !== tournament.registrationEnabled) throw Error('registration-state-conflict');
+  if (registrations.length || [tournament,pub].some(doc => doc.confirmedCount !== 0 || doc.waitlistCount !== 0)) throw Error('unsupported-online-registration');
   if ([tournament,pub].some(doc => doc.systemClosed || doc.eventCancelled || doc.archiveStatus === 'completed' || doc.tournamentPhase !== 'waiting') || state.meta?.eventCancelled) throw Error('tournament-started');
   for (const doc of [tournament,pub,state,mirror]) assertPendingBracketOnly(doc);
   if (state.waitlistPlayers !== undefined && !Array.isArray(state.waitlistPlayers)) throw Error('corrupt-state');
