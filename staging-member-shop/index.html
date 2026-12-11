@@ -25,6 +25,7 @@ if(new URLSearchParams(location.search).has('pickup')){
   if(body)headers['Content-Type']='application/json';
   const res=await fetch(url+'&sku='+encodeURIComponent(selectedSku),{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
   if(res.status===400&&body?.action==='issue')throw Error('此測試函式未接受出碼要求，請確認已部署支援會員 QR 的版本。');
+  if(!res.ok&&res.status===409&&body?.barcode)throw Error('條碼綁定或入庫內容有衝突，請重新核對商品。');
   if(!res.ok)throw Error(({401:'請重新登入',403:'此帳號未獲授權',409:'庫存不足或訂單狀態已更新',410:'取件碼或查單授權已失效，請會員重新出示 QR',422:'未辨識到會員取件碼'})[res.status]||'測試服務尚未就緒，請稍後重試');
   return res.json()
  }
@@ -33,7 +34,7 @@ if(new URLSearchParams(location.search).has('pickup')){
  const message=document.createElement('p');message.setAttribute('role','status');pickupBox.append(message);
  let stream=null,session=0,qrTimer,scannerLoad,scanGrant='';
  function stopCamera(){session++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(staff){el('cam').srcObject=null;el('cam').hidden=true;el('stopCam').hidden=true}}
- function resetPickup(){stopCamera();clearInterval(qrTimer);scanGrant='';message.textContent='';if(staff){el('readyOrders').replaceChildren();el('scanInput').value=''}else{el('memberQr').hidden=true;el('memberQr').removeAttribute('src')}}
+ function resetPickup(){if(staff)resetProductScan();stopCamera();clearInterval(qrTimer);scanGrant='';message.textContent='';if(staff){el('readyOrders').replaceChildren();el('scanInput').value=''}else{el('memberQr').hidden=true;el('memberQr').removeAttribute('src')}}
  if(!staff)el('issueQr').onclick=async()=>{
   const user=auth.currentUser;if(!user)return;const b=el('issueQr');b.disabled=true;
   try{const data=await call(user,{action:'issue'});if(user!==auth.currentUser)return;
@@ -80,16 +81,66 @@ if(new URLSearchParams(location.search).has('pickup')){
   el('buy').disabled=pending||!valid;
   el('discountPreview').textContent=walletPoints===null?'等待雲端紅利服務':valid?'可用 '+walletPoints+' 點 · 原價 NT$'+gross+' · 折抵 NT$'+redeem+' · 到店應付 NT$'+(gross-redeem)+' · 下單後剩 '+(walletPoints-redeem)+' 點':'可用 '+walletPoints+' 點，請確認數量及折抵點數'
  }
- let warehouseKey='';
+ let warehouseKey='',scanEntry=null,barcodeLocked=false;
+ let resetProductScan=()=>{};
  if(staff){
-  const section=document.createElement('section');section.innerHTML='<h2>倉儲與取件</h2><p id="whBalance">讀取共用庫存…</p><details><summary>庫存批次與進價</summary><ul id="whLots"></ul></details><details><summary>批次入庫</summary><form id="whReceive"><label>批次日期<input name="date" type="date" required></label><label>批號<input name="lot" maxlength="80" required></label><label>數量<input name="qty" type="number" min="1" max="10000" step="1" required></label><label>每件進價（選填）<input name="cost" type="number" min="0" max="10000000" step="0.01"></label><button disabled>確認測試入庫</button></form><p id="whMsg" role="status"></p></details>';main.insertBefore(section,pickupBox);
+  const section=document.createElement('section');section.innerHTML='<h2>倉儲與取件</h2><p id="whBalance">讀取共用庫存…</p><details><summary>庫存批次與進價</summary><ul id="whLots"></ul></details><details id="barBox"><summary>商品條碼掃描入庫</summary><label>格式<select id="barMode"><option>一維條碼</option><option>商品 QR</option></select></label><button id="barCam">開啟商品相機</button> <button id="barStop" hidden>停止掃描</button><video id="barVideo" muted playsinline hidden style="width:100%;max-height:45vh"></video><form id="barForm"><label>商品條碼<input id="barInput" maxlength="160" autocomplete="off"></label><button>查找商品</button></form><div id="barChoose" hidden><label>首次綁定：核對包裝後選擇品項<select id="barSku"></select></label><button id="barConfirm">確認品項並填寫批次</button></div><p role="status" id="barMsg"></p><button id="barCancel" type="button">取消本次掃碼</button></details><details id="batchBox"><summary>批次入庫</summary><form id="whReceive"><label>批次日期<input name="date" type="date" required></label><label>批號<input name="lot" maxlength="80" required></label><label>數量<input name="qty" type="number" min="1" max="10000" step="1" required></label><label>每件進價（選填）<input name="cost" type="number" min="0" max="10000000" step="0.01"></label><button disabled>確認測試入庫</button></form><p id="whMsg" role="status"></p></details>';main.insertBefore(section,pickupBox);
   const f=el('whReceive');f.elements.date.value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
   let receiving=false;f.oninput=()=>{warehouseKey=''};
-  f.onsubmit=async e=>{e.preventDefault();const u=auth.currentUser;if(!u||receiving)return;receiving=true;warehouseKey||=crypto.randomUUID();
+  f.onsubmit=async e=>{e.preventDefault();const u=auth.currentUser;if(!u||receiving||barcodeLocked||(scanEntry&&scanEntry.sku!==selectedSku))return;receiving=true;warehouseKey||=crypto.randomUUID();
    const {qty,lot,cost,date}=f.elements;
-   try{await call(u,{action:'receive',sku:selectedSku,key:warehouseKey,qty:Number(qty.value),lot:lot.value.trim(),cost:cost.value===''?null:Number(cost.value),date:date.value});
-    if(u!==auth.currentUser)return;warehouseKey='';qty.value='';el('whMsg').textContent='已入庫';await refresh()
+   try{await call(u,{action:'receive',sku:selectedSku,...(scanEntry?{barcode:scanEntry.code,confirmBinding:scanEntry.bind}:{}),key:warehouseKey,qty:Number(qty.value),lot:lot.value.trim(),cost:cost.value===''?null:Number(cost.value),date:date.value});
+    if(u!==auth.currentUser)return;resetProductScan();warehouseKey='';qty.value='';el('whMsg').textContent='已入庫';await refresh()
    }catch(err){el('whMsg').textContent=err.message}finally{receiving=false}}
+ }
+ if(staff){
+  let generation=0,camera=null,library=null;
+  const msg=el('barMsg'),video=el('barVideo'),input=el('barInput'),choice=el('barSku');
+  function stop(){generation++;camera?.getTracks().forEach(t=>t.stop());camera=null;video.srcObject=null;video.hidden=true;el('barStop').hidden=true}
+  resetProductScan=()=>{stop();barcodeLocked=false;scanEntry=null;warehouseKey='';input.value='';msg.textContent='';el('barChoose').hidden=true};
+  el('barCancel').onclick=resetProductScan;el('barStop').onclick=resetProductScan;
+  el('barMode').onchange=resetProductScan;
+  function selectItem(sku,code,bind){
+   if(!Array.from(picker.options).some(opt=>opt.value===sku)){msg.textContent='商品目錄載入中，請稍後重掃';return}
+   picker.value=sku;picker.onchange();input.value=code;scanEntry={sku,code,bind};barcodeLocked=false;
+   msg.textContent=code+' → '+picker.selectedOptions[0].textContent+(bind?'（確認入庫時綁定）':'');
+   el('batchBox').open=true;el('whReceive').elements.qty.value='1';el('batchBox').scrollIntoView({block:'center'})
+  }
+  async function lookup(code){
+   const user=auth.currentUser;if(!user)return;resetProductScan();input.value=code;barcodeLocked=true;const ticket=generation;
+   if(!code||code.startsWith('BXH1:')){msg.textContent='請掃商品包裝條碼';return}
+   try{const data=await call(user,{action:'lookupBarcode',barcode:code});if(ticket!==generation||auth.currentUser!==user)return;
+    if(data.sku){selectItem(data.sku,code,false);return}
+    choice.replaceChildren(new Option('請選擇實物對應的品項',''),...Array.from(picker.options,opt=>new Option(opt.textContent,opt.value)));
+    el('barChoose').hidden=false;msg.textContent='首次掃到此碼，請先核對實物與品項。'
+   }catch(e){if(ticket===generation)msg.textContent=e.message}
+  }
+  el('barConfirm').onclick=()=>{if(choice.value)selectItem(choice.value,input.value.trim(),true)};
+  input.oninput=()=>{const typed=input.value;resetProductScan();input.value=typed;barcodeLocked=!!typed};
+  el('barForm').onsubmit=e=>{e.preventDefault();lookup(input.value.trim())};
+  el('barCam').onclick=async()=>{
+   resetProductScan();stopCamera();barcodeLocked=true;const ticket=generation;el('barStop').hidden=false;
+   try{
+    if(!window.ZXing){library||=new Promise((resolve,reject)=>{const tag=document.createElement('script');tag.src='/api/member?asset=product-scanner';tag.onload=()=>window.ZXing?resolve():reject(Error());tag.onerror=reject;document.head.append(tag)});await library}
+    if(ticket!==generation)return;
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    if(ticket!==generation){stream.getTracks().forEach(t=>t.stop());return}
+    camera=stream;video.srcObject=stream;video.hidden=false;await video.play();
+    const X=window.ZXing,hints=new Map(),qr=el('barMode').selectedIndex===1;
+    hints.set(X.DecodeHintType.POSSIBLE_FORMATS,(qr?['QR_CODE']:['EAN_13','EAN_8','UPC_A','UPC_E','CODE_128','CODE_39','ITF','CODABAR']).map(k=>X.BarcodeFormat[k]));
+    hints.set(X.DecodeHintType.TRY_HARDER,true);const reader=new X.MultiFormatReader();reader.setHints(hints);
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+    msg.textContent=qr?'將商品 QR 對準畫面中央':'將條碼橫向對準畫面中央';
+    function read(){if(ticket!==generation)return;
+     const w=video.videoWidth,h=video.videoHeight,ratio=qr?1:3.1,cw=Math.min(w,h*ratio),ch=cw/ratio;
+     if(cw>0){canvas.width=Math.min(900,Math.round(cw));canvas.height=Math.max(1,Math.round(canvas.width/ratio));ctx.drawImage(video,(w-cw)/2,(h-ch)/2,cw,ch,0,0,canvas.width,canvas.height);
+      try{const code=reader.decodeWithState(new X.BinaryBitmap(new X.HybridBinarizer(new X.HTMLCanvasElementLuminanceSource(canvas)))).getText();lookup(code.trim());return}catch{}}
+     setTimeout(read,200)
+    }read()
+   }catch{if(ticket===generation){stop();library=null;msg.textContent='無法啟動商品相機。請檢查相機權限，或輸入包裝條碼後查找。'}}
+  };
+  el('barBox').ontoggle=()=>{if(!el('barBox').open&&camera)stop()};
+  el('startCam').addEventListener('click',()=>{stop()});
  }
  function warehouseView(w){
   el('whReceive').querySelector('button').disabled=!w;
@@ -102,6 +153,7 @@ if(new URLSearchParams(location.search).has('pickup')){
  main.insertBefore(chooser,main.children[1]||null);
  const picker=el('skuPicker');
  picker.onchange=()=>{
+  if(staff)resetProductScan();
   selectedSku=picker.value;warehouseKey='';requestId='';availableQty=0;productsLoaded=false;
   if(staff){warehouseView(null);el('whMsg').textContent='';const f=el('whReceive');for(const n of ['qty','lot','cost'])f.elements[n].value=''}
   else{el('qty').value='1';el('redeem').value='0';el('itemPrice').textContent='載入中…';pricePreview()}
