@@ -21,6 +21,25 @@ const stock = db.collection('bxhTestStock').doc(sku);
 const orders = db.collection('bxhTestOrders');
 const profile = {fixture:true,points:4,purchases:[{orderId:'TEST-001',paidCents:40250,earnedPoints:4}]};
 
+const pickupRewardId = 'CART-e64209e8-0a0e-4fd8-ad62-0b1911a89240';
+async function memberProfile(uid) {
+ const reward = db.collection('bxhTestMembers').doc(uid).collection('rewardLedger').doc(pickupRewardId);
+ const entry = await db.runTransaction(async tx => {
+  const prior = await tx.get(reward);
+  if (prior.exists) return prior.data();
+  const order = await tx.get(orders.doc(pickupRewardId));
+  if (!order.exists || order.get('buyerUid') !== uid || order.get('method') !== '現金' ||
+      order.get('phase') !== 'done' || !order.get('paidAt') || !order.get('deliveredAt') ||
+      order.get('paidAmount') !== 350) return null;
+  const paidCents = Math.round(order.get('paidAmount') * 100);
+  const credit = { orderId: pickupRewardId, paidCents, earnedPoints: Math.floor(paidCents / 10000) };
+  tx.create(reward, { ...credit, creditedAt: new Date() });
+  return credit;
+ });
+ const rewardEntries = entry ? [{orderId:entry.orderId,paidCents:entry.paidCents,earnedPoints:entry.earnedPoints}] : [];
+ return { ...profile, points: profile.points + (entry ? entry.earnedPoints : 0), rewardEntries };
+}
+
 functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
@@ -34,8 +53,8 @@ functions.http('member', async (req,res)=>{
  let token;
  try{token=await (staff?staffAuth:buyerAuth).verifyIdToken(bearer[1])}catch{return res.sendStatus(401)}
  if(token.uid!==uid)return res.sendStatus(403);
- if(!cloud)return res.json(profile);
  try{
+  if(!cloud)return res.json(await memberProfile(uid));
   if(req.method==='GET'){
    const query=orders.where('buyerUid','==',process.env.BXH_TEST_UID);
    const [list,stockDoc]=await Promise.all([query.get(),stock.get()]);
