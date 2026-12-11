@@ -363,6 +363,18 @@ functions.http('member', async (req,res)=>{
    const known=await mapping.get();
    return res.json({sku:known.exists?known.get('sku'):null})
   }
+  if(staff&&action==='bindBarcode'){
+   if(!mapping||req.body.confirmBinding!==true)return res.sendStatus(400);
+   await db.runTransaction(async tx=>{
+    const [binding,item]=await tx.getAll(mapping,stock);
+    if((binding.exists&&binding.get('sku')!==sku)||(item.get('barcode')&&item.get('barcode')!==code))throw Error('barcode-conflict');
+    if(binding.exists&&item.get('barcode')===code)return;
+    if(!item.exists){const w=await warehouseState(tx,sku);persistWarehouse(tx,w,stock)}
+    if(!binding.exists)tx.create(mapping,{sku,barcode:code,actorUid:uid,at:new Date()});
+    tx.set(stock,{barcode:code},{merge:true})
+   });
+   return res.json({sku,barcode:code})
+  }
   if(staff&&action==='countBase'){
    const w=await db.runTransaction(tx=>warehouseState(tx,sku));
    return res.json({sku,before:w.stock,reserved:w.stock-w.available,version:countVersion(w)})
