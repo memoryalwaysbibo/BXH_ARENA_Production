@@ -43,6 +43,14 @@ async function exchange(uid, amount, key) {
   tx.create(receipt,{spent:amount,earned,at:new Date()});
  });
 }
+function spendingRef(uid){return db.collection('bxhTestMembers').doc(uid).collection('simulation').doc('checkoutRedemptions')}
+function availablePoints(reward, exchange, spending){
+ return profile.points+(reward.get('earnedPoints')||0)+(exchange.get('credited')||0)-(spending.get('spent')||0)
+}
+async function checkoutPoints(uid){
+ const reward=db.collection('bxhTestMembers').doc(uid).collection('rewardLedger').doc(pickupRewardId);
+ return availablePoints(...await db.getAll(reward,exchangeAccount(uid),spendingRef(uid)))
+}
 async function memberProfile(uid) {
  const reward = db.collection('bxhTestMembers').doc(uid).collection('rewardLedger').doc(pickupRewardId);
  const entry = await db.runTransaction(async tx => {
@@ -61,7 +69,8 @@ async function memberProfile(uid) {
  const account = exchangeAccount(uid);
  const [balance, receipts] = await Promise.all([account.get(),account.collection('receipts').orderBy('at','desc').limit(20).get()]);
  const credited = balance.exists ? balance.get('credited') : 0;
- return { ...profile, points:profile.points+(entry?entry.earnedPoints:0)+credited,rewardEntries,
+ const spent=(await spendingRef(uid).get()).get('spent')||0;
+ return { ...profile, points:profile.points+(entry?entry.earnedPoints:0)+credited-spent,rewardEntries,
   exchange:{remaining:balance.exists?balance.get('remaining'):initialActivity,receipts:receipts.docs.map(d=>({spent:d.get('spent'),earned:d.get('earned')}))} };
 }
 
@@ -86,7 +95,7 @@ functions.http('member', async (req,res)=>{
    const query=orders.where('buyerUid','==',process.env.BXH_TEST_UID);
    const [list,stockDoc]=await Promise.all([query.get(),stock.get()]);
    const rows=list.docs.map(doc=>doc.data()).sort((a,b)=>b.time.localeCompare(a.time));
-   return res.json({orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price});
+   return res.json({orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
   }
   const action=req.body?.action;
   if(action==='issue'&&!staff){
@@ -128,20 +137,29 @@ functions.http('member', async (req,res)=>{
   if(!/^CART-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id||''))return res.sendStatus(400);
   if(staff){await advancePickup({db,verifiedToken:token,orderId:id,next:phase});return res.json({id})}
   if(phase||!Number.isInteger(qty)||qty<1||qty>initialStock)return res.sendStatus(400);
+  const redeem=req.body.redeem??0;
+  if(!Number.isSafeInteger(redeem)||redeem<0||redeem>qty*price)return res.sendStatus(400);
   const ref=orders.doc(id);
   await db.runTransaction(async tx=>{
    const [existing,inventory]=await tx.getAll(ref,stock);
    if(existing.exists){
-    if(existing.get('buyerUid')!==uid || existing.get('items')[0].qty!==qty)throw Error('conflict');
+    if(existing.get('buyerUid')!==uid || existing.get('items')[0].qty!==qty || (existing.get('redeemedPoints')||0)!==redeem)throw Error('conflict');
     return
    }
    if((inventory.exists?inventory.get('available'):initialStock)<qty)throw Error('insufficient-stock');
+   if(redeem){
+    const wallet=spendingRef(uid),credit=db.collection('bxhTestMembers').doc(uid).collection('rewardLedger').doc(pickupRewardId);
+    const snapshots=await tx.getAll(credit,exchangeAccount(uid),wallet);
+    if(availablePoints(...snapshots)<redeem)throw Error('insufficient-points');
+    tx.set(wallet,{spent:(snapshots[2].get('spent')||0)+redeem});
+    tx.create(wallet.collection('receipts').doc(id),{orderId:id,points:redeem,discount:redeem,at:new Date()})
+   }
    if(!inventory.exists)tx.create(stock,{available:initialStock});
-   tx.create(ref,{id,buyerUid:uid,time:new Date().toISOString(),method:'現金',phase:'cashWait',pickupLabel:'待店家確認',amount:qty*price,items:[{sku,name:'極限衝擊戰鬥盤（測試）',qty,unit:price,subtotal:price*qty}]})
+   tx.create(ref,{id,buyerUid:uid,time:new Date().toISOString(),method:'現金',phase:'cashWait',pickupLabel:'待店家確認',grossAmount:qty*price,redeemedPoints:redeem,amount:qty*price-redeem,items:[{sku,name:'極限衝擊戰鬥盤（測試）',qty,unit:price,subtotal:price*qty}]})
   });
   return res.json({id})
  }catch(e){
-  const code={'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
+  const code={'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
   if(code===500)console.error('pickup service failure',e.code||'internal');
   return res.status(code).json({error:code===500?'service-unavailable':e.message})
  }
