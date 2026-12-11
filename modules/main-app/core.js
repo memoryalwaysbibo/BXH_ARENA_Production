@@ -17857,7 +17857,10 @@ async function loadStaffRegistrationRoster(){
     const result=await window.cloudSync.readStaffRegistrationRoster(context.code);
     if(!isCurrent())return;
     if(result?.ok!==true||result.code!==String(context.code).toUpperCase()||!Array.isArray(result.rows))throw Error('staff-roster-read-failed');
-    staffRosterCache={key:context.key,rows:result.rows,checkinEnabled:result.checkinEnabled===true,promotionEnabled:result.promotionEnabled===true};
+    const previous=staffRosterCache?.key===context.key?staffRosterCache.rows:null;
+    const ordinary=[state.registrationFlowVersion,state.meta?.registrationFlowVersion,state.registrationQueueVersion,state.meta?.registrationQueueVersion].every(v=>v==null||v===1)&&!state.qrCheckinManaged&&!state.meta?.qrCheckinManaged;
+    const displayDiff=ordinary?staffRosterDisplayDiff(previous,result.rows,!!state.meta?.checkinRequired):'';
+    staffRosterCache={key:context.key,rows:result.rows,displayDiff,checkinEnabled:result.checkinEnabled===true,promotionEnabled:result.promotionEnabled===true};
     adminRegistrationsError=null;
     showToast('玩家名單已同步');
   }catch(error){
@@ -17975,6 +17978,24 @@ async function staffRosterPromote(target){
     }}finally{staffPromotionBusy=false;if(current())render();}
    }});
 }
+function staffRosterDisplayDiff(previous, current, needsCheckin){
+  if(!Array.isArray(previous)||!Array.isArray(current))return '';
+  const changes=[];
+  for(const [status,label] of [['confirmed','正取'],['waitlist','備取']]){
+    const before=previous.filter(row=>row.status===status);
+    const after=current.filter(row=>row.status===status);
+    const describe=row=>{
+      if(!row)return '—';
+      const check=status==='confirmed'&&needsCheckin?(row.checkedIn?'（已報到）':'（未報到）'):'';
+      return esc(row.name)+check;
+    };
+    for(let i=0;i<Math.max(before.length,after.length);i++){
+      const left=describe(before[i]),right=describe(after[i]);
+      if(left!==right)changes.push('<li>'+label+' 第 '+(i+1)+' 位：'+left+' → '+right+'</li>');
+    }
+  }
+  return changes.length?'<details><summary>同步前後名單差異</summary><ol>'+changes.join('')+'</ol></details>':'';
+}
 function renderStaffRegistrationRoster(){
   if(adminRosterUnsub||adminRosterCode)stopAdminRosterWatch();
   const rows=staffRosterCache?.key===registrationRosterContextKey()?staffRosterCache.rows:null;
@@ -18015,6 +18036,7 @@ function renderStaffRegistrationRoster(){
     <p class="hint">${staffRosterCache?.promotionEnabled===true?'升正取會即時核對名額；名額已滿時請由房主調整。':staffRosterCache?.checkinEnabled===true?'可為正取選手報到或取消報到；請依實際到場選手逐位操作。':'工作人員可同步查看正取、備取與報到狀態。'}</p>
     <button class="btn btn-primary" data-action="load-staff-registration-roster" ${peopleRosterBusy||staffCheckinBusy||staffPromotionBusy?'disabled':''}>${peopleRosterBusy?'同步中…':'重新同步名單'}</button>
     ${adminRegistrationsError?`<div class="banner warn" role="alert">${esc(adminRegistrationsError)}</div>`:''}
+    ${rows&&!adminRegistrationsError&&!peopleRosterBusy?staffRosterCache.displayDiff||'':''}
     ${controls}
     ${section==='tools'?'<p class="hint">此身分可重新同步名單；其他操作依既有授權。</p>':rows?`<p>正取 ${confirmed} 人 ／ 備取 ${waitlist} 人</p><div class="table-scroll"><table class="rank-table people-roster-table"><thead><tr><th>#</th><th>姓名</th><th>名單</th><th>報到</th>${staffRosterCache?.promotionEnabled===true?'<th>遞補</th>':''}</tr></thead><tbody>${viewRows.map((row,index)=>`<tr><td>${index+1}</td><td class="people-col-name">${esc(row.name)}</td><td>${status[row.status]||'—'}</td><td>${checkinLabel(row)}</td>${staffRosterCache?.promotionEnabled===true?`<td>${promotionLabel(row)}</td>`:''}</tr>`).join('')}</tbody></table></div>`:`<div class="empty-state">${adminRegistrationsError?'尚未取得最新名單':'正在讀取玩家名單…'}</div>`}
     </div></div></section>`;
