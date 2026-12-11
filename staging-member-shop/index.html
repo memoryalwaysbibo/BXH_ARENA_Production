@@ -22,9 +22,54 @@ if(new URLSearchParams(location.search).has('pickup')){
   const headers={Authorization:'Bearer '+await user.getIdToken()};
   if(body)headers['Content-Type']='application/json';
   const res=await fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
-  if(!res.ok)throw Error(({401:'請重新登入',403:'此帳號未獲授權',409:'庫存不足或訂單狀態已更新'})[res.status]||'測試服務尚未就緒，請稍後重試');
+  if(!res.ok)throw Error(({401:'請重新登入',403:'此帳號未獲授權',409:'庫存不足或訂單狀態已更新',410:'取件碼或查單授權已失效，請會員重新出示 QR',422:'未辨識到會員取件碼'})[res.status]||'測試服務尚未就緒，請稍後重試');
   return res.json()
  }
+ const pickupBox=document.createElement('section');main.insertBefore(pickupBox,el('purchase'));
+ pickupBox.innerHTML=staff?'<h2>門市取件</h2><button id="startCam">掃描會員 QR</button> <button id="stopCam" hidden>關閉相機</button><video id="cam" muted playsinline hidden style="width:100%;max-width:440px"></video><details><summary>使用 USB 掃描器</summary><form id="scanForm"><input id="scanInput" aria-label="掃描會員 QR" autocomplete="off"><button>讀取</button></form></details><div id="readyOrders"></div>':'<h2>門市取件</h2><button id="issueQr">出示會員 QR</button><div><img id="memberQr" hidden alt="門市取件會員 QR" width="240" height="240"></div>';
+ const message=document.createElement('p');message.setAttribute('role','status');pickupBox.append(message);
+ let stream=null,session=0,qrTimer,scannerLoad,scanGrant='';
+ function stopCamera(){session++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(staff){el('cam').srcObject=null;el('cam').hidden=true;el('stopCam').hidden=true}}
+ function resetPickup(){stopCamera();clearInterval(qrTimer);scanGrant='';message.textContent='';if(staff){el('readyOrders').replaceChildren();el('scanInput').value=''}else{el('memberQr').hidden=true;el('memberQr').removeAttribute('src')}}
+ if(!staff)el('issueQr').onclick=async()=>{
+  const user=auth.currentUser;if(!user)return;const b=el('issueQr');b.disabled=true;
+  try{const data=await call(user,{action:'issue'});if(user!==auth.currentUser)return;
+   el('memberQr').src=data.image;el('memberQr').hidden=false;clearInterval(qrTimer);
+   const tick=()=>{const sec=Math.max(0,Math.ceil((data.expires-Date.now())/1000));message.textContent=sec?'請向店員出示此碼 · 剩餘 '+sec+' 秒':'已到期，請重新出示會員 QR';if(!sec){clearInterval(qrTimer);el('memberQr').hidden=true}};tick();qrTimer=setInterval(tick,1000)
+  }catch(e){message.textContent=e.message}finally{b.disabled=false}
+ };
+ async function scanned(code){
+  stopCamera();const user=auth.currentUser;if(!user)return;const generation=session;
+  scanGrant='';el('readyOrders').replaceChildren();message.textContent='正在查詢可取件訂單…';
+  try{const data=await call(user,{action:'scan',code});if(user!==auth.currentUser||generation!==session)return;
+   scanGrant=data.grant;message.textContent=data.orders.length?'請核對訂單並收現後交貨':'這位會員目前沒有可取件的現金訂單';
+   for(const o of data.orders){const card=document.createElement('article'),label=document.createElement('p'),b=document.createElement('button');
+    label.textContent=[o.id,...o.items.map(i=>i.name+' × '+i.qty),'應收 NT$'+o.amount].join(' · ');b.textContent='確認收現並交貨';
+    b.onclick=async()=>{if(!confirm('已收現 NT$'+o.amount+' 並交付此單商品？'))return;b.disabled=true;
+     try{await call(user,{action:'handover',grant:data.grant,id:o.id});if(user!==auth.currentUser)return;card.remove();message.textContent=o.id+' 已完成';await refresh()}
+     catch(e){message.textContent=e.message;b.disabled=false}};
+    card.append(label,b);el('readyOrders').append(card)
+   }
+  }catch(e){if(user===auth.currentUser)message.textContent=e.message}
+ }
+ if(staff){
+  el('scanForm').onsubmit=e=>{e.preventDefault();const code=el('scanInput').value.trim();el('scanInput').value='';scanned(code)};
+  el('stopCam').onclick=stopCamera;
+  el('startCam').onclick=async()=>{
+   stopCamera();const generation=session;el('stopCam').hidden=false;
+   try{
+    if(!window.jsQR){scannerLoad||=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/api/member?asset=scanner';script.onload=()=>window.jsQR?resolve():reject(Error());script.onerror=reject;document.head.append(script)});await scannerLoad}
+    if(generation!==session)return;
+    const source=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    if(generation!==session){source.getTracks().forEach(t=>t.stop());return}
+    stream=source;const v=el('cam');v.srcObject=source;v.hidden=false;await v.play();
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});canvas.width=600;canvas.height=Math.max(1,Math.round(600*v.videoHeight/v.videoWidth));message.textContent='請將會員 QR 對準鏡頭';
+    const read=()=>{if(generation!==session)return;ctx.drawImage(v,0,0,canvas.width,canvas.height);const frame=ctx.getImageData(0,0,canvas.width,canvas.height),hit=window.jsQR(frame.data,frame.width,frame.height);
+    if(hit&&/^BXH1:[0-9a-f]{48}$/.test(hit.data)){scanned(hit.data);return}setTimeout(read,200)};read()
+   }catch{if(generation===session){scannerLoad=null;stopCamera();message.textContent='相機未能啟動，請確認相機權限或使用 USB 掃描器。'}}
+  };
+ }
+ window.addEventListener('pagehide',resetPickup);
  async function refresh(){
   const user=auth.currentUser;if(!user)return;const seq=++sequence;
   try{const data=await call(user);if(seq!==sequence||user!==auth.currentUser)return;
@@ -51,7 +96,7 @@ if(new URLSearchParams(location.search).has('pickup')){
  el('qty').onchange=()=>{requestId=''};
  form.onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,form.elements[0].value.trim(),form.elements[1].value)}catch{el('notice').textContent='登入失敗，請確認帳號與密碼'}finally{form.elements[1].value=''}};
  el('googleLogin').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(()=>el('notice').textContent='登入未完成');
- el('leave').onclick=()=>signOut(auth);onAuthStateChanged(auth,user=>{clearInterval(timer);sequence++;requestId='';main.hidden=true;el('rows').replaceChildren();el('notice').textContent='';el('access').hidden=!!user;
+ el('leave').onclick=()=>signOut(auth);onAuthStateChanged(auth,user=>{clearInterval(timer);resetPickup();sequence++;requestId='';main.hidden=true;el('rows').replaceChildren();el('notice').textContent='';el('access').hidden=!!user;
  if(user){main.hidden=false;el('purchase').hidden=staff;refresh();timer=setInterval(()=>{if(!document.hidden)refresh()},5000)}});
  window.addEventListener('focus',refresh);
  }catch(e){el('notice').textContent='無法載入登入設定：'+e.message}
