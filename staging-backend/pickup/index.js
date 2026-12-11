@@ -241,6 +241,7 @@ async function warehouseState(tx,sku){
  const onHand=available+reserved;
  return {stock:onHand,available,lots:onHand?[{date:'0001-01-01',lot:'測試期初',qty:onHand,cost:null}]:[]}
 }
+function countVersion(w){return digest(JSON.stringify([w.stock,w.available,w.lots.map(l=>[l.date,l.lot,l.qty,l.cost??null])]))}
 function persistWarehouse(tx,w,stock){
  tx.set(stock,{onHand:w.stock,lots:w.lots,available:w.available},{merge:true})
 }
@@ -362,6 +363,39 @@ functions.http('member', async (req,res)=>{
    const known=await mapping.get();
    return res.json({sku:known.exists?known.get('sku'):null})
   }
+  if(staff&&action==='countBase'){
+   const w=await db.runTransaction(tx=>warehouseState(tx,sku));
+   return res.json({sku,before:w.stock,reserved:w.stock-w.available,version:countVersion(w)})
+  }
+  if(staff&&action==='applyCount'){
+   const {key,lines}=req.body;
+   if(typeof key!=='string'||!/^[a-f0-9-]{36}$/i.test(key)||!Array.isArray(lines)||lines.length<1||lines.length>catalog.length)return res.sendStatus(400);
+   const seen=new Set();
+   for(const l of lines){
+    if(!l||!productsBySku.has(l.sku)||seen.has(l.sku)||!Number.isSafeInteger(l.count)||l.count<0||l.count>1000000||typeof l.version!=='string'||!/^[0-9a-f]{64}$/.test(l.version))return res.sendStatus(400);
+    seen.add(l.sku)
+   }
+   const signature=digest(JSON.stringify(lines.map(l=>[l.sku,l.count,l.version]))),receipt=db.collection('bxhTestStocktakes').doc(key);
+   await db.runTransaction(async tx=>{
+    const prior=await tx.get(receipt);
+    if(prior.exists){if(prior.get('signature')!==signature)throw Error('conflict');return}
+    const states=await Promise.all(lines.map(l=>warehouseState(tx,l.sku)));
+    const now=new Date(),date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(now),results=[];
+    for(const [i,l] of lines.entries()){
+     const w=states[i],before=w.stock,delta=l.count-before;
+     if(countVersion(w)!==l.version)throw Error('stale-count');
+     if(l.count<w.stock-w.available)throw Error('reserved-count');
+     const movement={type:'盤點',sku:l.sku,before,count:l.count,delta,actorUid:uid,at:now};
+     if(delta>0)incoming(w,delta,date,'盤點調整',null);
+     if(delta<0)Object.assign(movement,outgoing(w,-delta));
+     if(delta){w.available+=delta;persistWarehouse(tx,w,stockRef(l.sku))}
+     tx.create(stockRef(l.sku).collection('movements').doc('count-'+key),movement);
+     results.push({sku:l.sku,before,count:l.count,delta})
+    }
+    tx.create(receipt,{signature,results,actorUid:uid,at:now})
+   });
+   return res.json({key})
+  }
   if(action==='receive'&&staff){
    const {key,qty,date,lot,cost}=req.body;
    if(typeof key!=='string'||!/^[a-f0-9-]{36}$/i.test(key)||!Number.isSafeInteger(qty)||qty<1||qty>10000||
@@ -455,7 +489,7 @@ functions.http('member', async (req,res)=>{
   });
   return res.json({id})
  }catch(e){
-  const code={'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
+  const code={'stale-count':409,'reserved-count':409,'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
   if(code===500)console.error('pickup service failure',e.code||'internal');
   return res.status(code).json({error:code===500?'service-unavailable':e.message})
  }
