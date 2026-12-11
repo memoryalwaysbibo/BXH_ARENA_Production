@@ -4,6 +4,10 @@ const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
 const { advancePickup } = require('./advance-pickup.cjs');
+const { randomBytes,createHash }=require('node:crypto');
+const QRCode=require('qrcode');
+
+const digest=value=>createHash('sha256').update(value).digest('hex');
 const PROJECT = 'bxh-arena-staging';
 const STAFF = 'jPW0u3ymvIgJi6hZ1nsKmgRfEvt1';
 const buyerAuth = getAuth(initializeApp({projectId:'bxh-arena'}));
@@ -19,6 +23,7 @@ const profile = {fixture:true,points:4,purchases:[{orderId:'TEST-001',paidCents:
 
 functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
+ if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  const cloud=req.query.flow==='pickup';
  const staff=cloud && req.query.role==='staff';
  if(req.method!=='GET' && !(cloud && req.method==='POST'))return res.sendStatus(405);
@@ -37,6 +42,42 @@ functions.http('member', async (req,res)=>{
    const rows=list.docs.map(doc=>doc.data()).sort((a,b)=>b.time.localeCompare(a.time));
    return res.json({orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price});
   }
+  const action=req.body?.action;
+  if(action==='issue'&&!staff){
+   const secret=randomBytes(24).toString('hex'),expires=Date.now()+120000;
+   const image=await QRCode.toDataURL('BXH1:'+secret,{width:260,margin:4});
+   await db.collection('bxhPickupCodes').doc(uid).set({hash:digest(secret),expires});
+   return res.json({image,expires})
+  }
+  if(action==='scan'&&staff){
+   const raw=req.body.code;
+   if(typeof raw!=='string'||!/^BXH1:[0-9a-f]{48}$/.test(raw))return res.status(422).json({error:'invalid-code'});
+   const buyer=process.env.BXH_TEST_UID,codeRef=db.collection('bxhPickupCodes').doc(buyer);
+   const grant=randomBytes(24).toString('hex'),grantRef=db.collection('bxhPickupDesk').doc(uid);
+   const ready=await db.runTransaction(async tx=>{
+    const c=await tx.get(codeRef);
+    if(!c.exists||c.get('hash')!==digest(raw.slice(5))||c.get('expires')<=Date.now())throw Error('invalid-code');
+    const found=await tx.get(orders.where('buyerUid','==',buyer));
+    tx.delete(codeRef);tx.set(grantRef,{hash:digest(grant),buyer,expires:Date.now()+300000});
+    return found.docs.map(d=>d.data()).filter(o=>o.phase==='cashReady'&&o.method==='現金')
+   });
+   return res.json({grant,orders:ready})
+  }
+  if(action==='handover'&&staff){
+   const {grant,id}=req.body;
+   if(typeof grant!=='string'||!/^[0-9a-f]{48}$/.test(grant)||typeof id!=='string'||!/^CART-[0-9a-f-]{36}$/i.test(id))return res.sendStatus(400);
+   const ref=orders.doc(id),desk=db.collection('bxhPickupDesk').doc(uid);
+   await db.runTransaction(async tx=>{
+    const [g,o]=await tx.getAll(desk,ref);
+    if(!g.exists||g.get('hash')!==digest(grant)||g.get('expires')<=Date.now()||!o.exists||g.get('buyer')!==o.get('buyerUid'))throw Error('invalid-code');
+    if(o.get('phase')==='done')return;
+    if(o.get('phase')!=='cashReady'||o.get('method')!=='現金')throw Error('failed-precondition');
+    const now=new Date();tx.update(ref,{phase:'done',pickupLabel:'已完成',paidAmount:o.get('amount'),paidAt:now,deliveredAt:now,updatedBy:uid,updatedAt:now});
+    tx.create(ref.collection('events').doc('done'),{actorUid:uid,at:now,phase:'done',method:'現金',amount:o.get('amount')})
+   });
+   return res.json({id})
+  }
+  if(action)return res.sendStatus(403);
   const {id,qty,phase}=req.body||{};
   if(!/^CART-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id||''))return res.sendStatus(400);
   if(staff){await advancePickup({db,verifiedToken:token,orderId:id,next:phase});return res.json({id})}
@@ -54,7 +95,7 @@ functions.http('member', async (req,res)=>{
   });
   return res.json({id})
  }catch(e){
-  const code={'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
+  const code={'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
   if(code===500)console.error('pickup service failure',e.code||'internal');
   return res.status(code).json({error:code===500?'service-unavailable':e.message})
  }
