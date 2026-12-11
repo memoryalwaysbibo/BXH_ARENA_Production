@@ -22,6 +22,27 @@ const orders = db.collection('bxhTestOrders');
 const profile = {fixture:true,points:4,purchases:[{orderId:'TEST-001',paidCents:40250,earnedPoints:4}]};
 
 const pickupRewardId = 'CART-e64209e8-0a0e-4fd8-ad62-0b1911a89240';
+const initialActivity = 5000;
+function exchangeAccount(uid) {
+ return db.collection('bxhTestMembers').doc(uid).collection('simulation').doc('activityExchangeV1');
+}
+async function exchange(uid, amount, key) {
+ if (!Number.isSafeInteger(amount) || amount < 50 || amount > initialActivity || amount % 50 ||
+     typeof key !== 'string' || !/^[a-f0-9-]{36}$/i.test(key)) throw Error('invalid-argument');
+ const account = exchangeAccount(uid), receipt = account.collection('receipts').doc(key);
+ await db.runTransaction(async tx => {
+  const [balance, prior] = await tx.getAll(account,receipt);
+  if (prior.exists) {
+   if (prior.get('spent') !== amount) throw Error('conflict');
+   return;
+  }
+  const remaining = balance.exists ? balance.get('remaining') : initialActivity;
+  if (remaining < amount) throw Error('insufficient-activity');
+  const earned = amount / 50;
+  tx.set(account,{remaining:remaining-amount, credited:(balance.exists?balance.get('credited'):0)+earned});
+  tx.create(receipt,{spent:amount,earned,at:new Date()});
+ });
+}
 async function memberProfile(uid) {
  const reward = db.collection('bxhTestMembers').doc(uid).collection('rewardLedger').doc(pickupRewardId);
  const entry = await db.runTransaction(async tx => {
@@ -37,15 +58,20 @@ async function memberProfile(uid) {
   return credit;
  });
  const rewardEntries = entry ? [{orderId:entry.orderId,paidCents:entry.paidCents,earnedPoints:entry.earnedPoints}] : [];
- return { ...profile, points: profile.points + (entry ? entry.earnedPoints : 0), rewardEntries };
+ const account = exchangeAccount(uid);
+ const [balance, receipts] = await Promise.all([account.get(),account.collection('receipts').orderBy('at','desc').limit(20).get()]);
+ const credited = balance.exists ? balance.get('credited') : 0;
+ return { ...profile, points:profile.points+(entry?entry.earnedPoints:0)+credited,rewardEntries,
+  exchange:{remaining:balance.exists?balance.get('remaining'):initialActivity,receipts:receipts.docs.map(d=>({spent:d.get('spent'),earned:d.get('earned')}))} };
 }
 
 functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  const cloud=req.query.flow==='pickup';
+ const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
- if(req.method!=='GET' && !(cloud && req.method==='POST'))return res.sendStatus(405);
+ if(req.method!=='GET' && !((cloud||conversion) && req.method==='POST'))return res.sendStatus(405);
  const uid=staff?STAFF:process.env.BXH_TEST_UID;
  if(!uid)return res.sendStatus(503);
  const bearer=/^Bearer (\S+)$/.exec(req.get('Authorization')||'');
@@ -54,6 +80,7 @@ functions.http('member', async (req,res)=>{
  try{token=await (staff?staffAuth:buyerAuth).verifyIdToken(bearer[1])}catch{return res.sendStatus(401)}
  if(token.uid!==uid)return res.sendStatus(403);
  try{
+  if(conversion && req.method==='POST')await exchange(uid,req.body?.amount,req.body?.key);
   if(!cloud)return res.json(await memberProfile(uid));
   if(req.method==='GET'){
    const query=orders.where('buyerUid','==',process.env.BXH_TEST_UID);
@@ -114,7 +141,7 @@ functions.http('member', async (req,res)=>{
   });
   return res.json({id})
  }catch(e){
-  const code={'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
+  const code={'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
   if(code===500)console.error('pickup service failure',e.code||'internal');
   return res.status(code).json({error:code===500?'service-unavailable':e.message})
  }
