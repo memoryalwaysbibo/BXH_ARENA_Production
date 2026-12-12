@@ -343,6 +343,12 @@ functions.http('member', async (req,res)=>{
  try{
   if(conversion && req.method==='POST')await exchange(uid,req.body?.amount,req.body?.key);
   if(!cloud)return res.json(await memberProfile(uid));
+  if(req.method==='GET' && staff && req.query.lookupHash!==undefined){
+   const hash=req.query.lookupHash;
+   if(typeof hash!=='string'||!/^[0-9a-f]{64}$/.test(hash))return res.status(400).json({error:'invalid-hash'});
+   const binding=await db.collection('bxhTestProductBarcodes').doc(hash).get();
+   return res.json({lookupHash:hash,sku:binding.exists?binding.get('sku'):null})
+  }
   const action=req.body?.action;
   const code=req.body?.barcode;
   if(code!==undefined&&(typeof code!=='string'||!code.length||code.length>160||code!==code.trim()||/[\u0000-\u001f\u007f]/.test(code)||code.startsWith('BXH1:')))return res.status(400).json({error:'invalid-barcode'});
