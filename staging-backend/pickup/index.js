@@ -325,11 +325,18 @@ async function memberProfile(uid) {
   exchange:{remaining:balance.exists?balance.get('remaining'):initialActivity,receipts:receipts.docs.map(d=>({spent:d.get('spent'),earned:d.get('earned')}))} };
 }
 
+async function bindingState(tx,sku,stockDoc){
+ const value=stockDoc.get('barcode');
+ const links=await tx.get(db.collection('bxhTestProductBarcodes').where('sku','==',sku).limit(2));
+ if((value===undefined||value===null||value==='')&&links.empty)return {state:'unbound'};
+ if(typeof value!=='string'||!value||links.size!==1||links.docs[0].id!==digest(value)||links.docs[0].get('barcode')!==value)return {state:'mismatch'};
+ return {state:'bound',barcode:value}
+}
 functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -446,7 +453,33 @@ functions.http('member', async (req,res)=>{
    const [list,stockDoc]=await Promise.all([query.get(),stock.get()]);
    const rows=list.docs.map(doc=>doc.data()).sort((a,b)=>b.time.localeCompare(a.time));
    const warehouse=staff?await db.runTransaction(tx=>warehouseState(tx,sku)):null;
+   if(staff&&req.query.withBinding==='1'){
+    try{warehouse.binding=await db.runTransaction(async tx=>bindingState(tx,sku,await tx.get(stock)))}
+    catch{warehouse.binding={state:'unavailable'}}
+   }
    return res.json({catalog,sku,warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
+  }
+  if(staff&&req.method==='POST'&&action==='replaceBarcode'){
+   const {previous,key,confirmChange}=req.body;
+   if(!mapping||!productsBySku.has(req.body.sku)||typeof previous!=='string'||!previous||previous.length>160||previous===code||confirmChange!==true||typeof key!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key))throw Error('invalid-argument');
+   const old=db.collection('bxhTestProductBarcodes').doc(digest(previous));
+   const log=stock.collection('barcodeChanges').doc(key);
+   await db.runTransaction(async tx=>{
+    const [item,target,event]=await tx.getAll(stock,mapping,log);
+    if(event.exists){
+     if(event.get('previous')!==previous||event.get('barcode')!==code||event.get('actorUid')!==uid||item.get('barcode')!==code)throw Error('barcode-stale');
+     return
+    }
+    const current=await bindingState(tx,sku,item);
+    if(current.state!=='bound'||current.barcode!==previous)throw Error('barcode-stale');
+    if(target.exists)throw Error('barcode-conflict');
+    const at=new Date();
+    tx.delete(old);
+    tx.create(mapping,{sku,barcode:code,actorUid:uid,at});
+    tx.update(stock,{barcode:code});
+    tx.create(log,{sku,previous,barcode:code,actorUid:uid,at})
+   });
+   return res.json({sku,barcode:code})
   }
   if(staff&&action==='bindBarcode'){
    if(!mapping)return res.status(400).json({error:'missing-barcode'});
@@ -587,7 +620,7 @@ functions.http('member', async (req,res)=>{
   });
   return res.json({id})
  }catch(e){
-  const code={'price-changed':409,'stale-count':409,'reserved-count':409,'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
+  const code={'barcode-stale':409,'price-changed':409,'stale-count':409,'reserved-count':409,'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
   if(code===500)console.error('pickup service failure',e.code||'internal');
   return res.status(code).json({error:code===500?'service-unavailable':e.message})
  }
