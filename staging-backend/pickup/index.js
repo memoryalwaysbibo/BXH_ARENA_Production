@@ -329,7 +329,7 @@ functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -360,6 +360,72 @@ functions.http('member', async (req,res)=>{
    if(!mapping)return res.status(400).json({error:'missing-barcode'});
    const known=await mapping.get();
    return res.json({sku:known.exists?known.get('sku'):null})
+  }
+  if(staff&&req.method==='POST'&&['posMember','posQuote','posSale'].includes(action)){
+   const buyer=process.env.BXH_TEST_UID;
+   if(!buyer)return res.sendStatus(503);
+   const desk=db.collection('bxhTestPosSessions');
+   if(action==='posMember'){
+    const {phone,qr}=req.body;
+    const mobile=phone==='0900000000'&&qr===undefined;
+    if(!mobile&&(phone!==undefined||typeof qr!=='string'||!/^BXH1:[0-9a-f]{48}$/.test(qr)))return res.status(404).json({error:'unknown-member'});
+    const grant=randomBytes(24).toString('hex'),expires=Date.now()+900000;
+    const points=await checkoutPoints(buyer);
+    await db.runTransaction(async tx=>{
+     if(!mobile){
+      const ref=db.collection('bxhPickupCodes').doc(buyer),c=await tx.get(ref);
+      if(!c.exists||c.get('hash')!==digest(qr.slice(5))||!(c.get('expires')>Date.now()))throw Error('invalid-code');
+      tx.delete(ref)
+     }
+     tx.create(desk.doc(digest(grant)),{buyer,staff:uid,expires,via:mobile?'phone':'qr'})
+    });
+    return res.json({grant,expires,points,name:'測試會員 01',masked:'09•• ••• 000'})
+   }
+   const {grant,lines,totalCents}=req.body;
+   if(typeof grant!=='string'||!/^[0-9a-f]{48}$/.test(grant)||!Array.isArray(lines)||!lines.length||lines.length>catalog.length||!Number.isSafeInteger(totalCents))throw Error('invalid-argument');
+   const unique=new Set();let cents=0;
+   const items=lines.map(line=>{
+    const p=productsBySku.get(line?.sku);
+    if(!p||unique.has(p.sku)||!Number.isSafeInteger(line.qty)||line.qty<1||line.qty>10000||typeof line.hash!=='string'||!/^[0-9a-f]{64}$/.test(line.hash))throw Error('invalid-argument');
+    unique.add(p.sku);
+    const subtotal=Math.round(p.price*100)*line.qty;
+    cents+=subtotal;
+    return {sku:p.sku,name:p.name,unit:p.price,qty:line.qty,subtotal:subtotal/100}
+   });
+   if(cents!==totalCents||cents<=0)throw Error('price-changed');
+   const amount=cents/100,key=digest(grant),id='POS-'+key.slice(0,24),ref=orders.doc(id),ticket=desk.doc(key);
+   const signature=digest(JSON.stringify(lines.map(i=>[i.sku,i.qty,i.hash,totalCents])));
+   const result=await db.runTransaction(async tx=>{
+    const [g,old]=await tx.getAll(ticket,ref);
+    if(!g.exists||g.get('staff')!==uid||g.get('buyer')!==buyer)throw Error('invalid-code');
+    if(old.exists){
+     if(g.get('signature')!==signature||old.get('buyerUid')!==buyer)throw Error('conflict');
+     if(action==='posQuote')throw Error('conflict');
+     return {id,amount:old.get('paidAmount'),earned:Math.floor(cents/10000)}
+    }
+    if(g.get('signature')||!(g.get('expires')>Date.now()))throw Error('invalid-code');
+    const changes=[];
+    for(const {sku,qty,hash} of lines){
+     const mapping=await tx.get(db.collection('bxhTestProductBarcodes').doc(hash));
+     if(mapping.get('sku')!==sku)throw Error('barcode-conflict');
+     const w=await warehouseState(tx,sku);
+     if(!Number.isSafeInteger(w.available)||!Number.isSafeInteger(w.stock)||w.stock<w.available||qty>w.available)throw Error('insufficient-stock');
+     const fifo=outgoing(w,qty);w.available-=qty;changes.push({sku,qty,w,fifo})
+    }
+    const now=new Date();
+    if(action==='posQuote')return {amount,valid:true};
+    for(const {sku,qty,w,fifo} of changes){
+     const stock=stockRef(sku);
+     persistWarehouse(tx,w,stock);
+     tx.create(stock.collection('movements').doc(id),{type:'現場銷售',sku,qty,orderId:id,actorUid:uid,at:now,...fifo})
+    }
+    tx.update(ticket,{signature,orderId:id});
+    tx.create(ref,{id,buyerUid:buyer,time:now.toISOString(),method:'現金',phase:'done',pickupLabel:'已完成 · 現場結帳',grossAmount:amount,amount,paidAmount:amount,paidAt:now,deliveredAt:now,updatedBy:uid,redeemedPoints:0,items});
+    tx.create(ref.collection('events').doc('done'),{actorUid:uid,at:now,phase:'done',method:'現金',amount});
+    creditCash(tx,ledger(buyer).doc(id),id,amount);
+    return {id,amount,earned:Math.floor(cents/10000)}
+   });
+   return res.json(result)
   }
   const sku=bindingRequest?req.body?.productId:(req.body?.sku??req.query.sku??'BX-10');
   const product=productsBySku.get(sku);
@@ -511,7 +577,7 @@ functions.http('member', async (req,res)=>{
   });
   return res.json({id})
  }catch(e){
-  const code={'stale-count':409,'reserved-count':409,'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
+  const code={'price-changed':409,'stale-count':409,'reserved-count':409,'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
   if(code===500)console.error('pickup service failure',e.code||'internal');
   return res.status(code).json({error:code===500?'service-unavailable':e.message})
  }
