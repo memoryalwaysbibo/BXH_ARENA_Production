@@ -329,7 +329,7 @@ functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -354,7 +354,7 @@ functions.http('member', async (req,res)=>{
   if(bindingRequest&&(!staff||req.method!=='POST'))return res.sendStatus(403);
   const action=bindingRequest?'bindBarcode':req.body?.action;
   const code=bindingRequest?req.body?.productCode:req.body?.barcode;
-  if(code!==undefined&&(typeof code!=='string'||!code.length||code.length>160||code!==code.trim()||/[\u0000-\u001f\u007f]/.test(code)||code.startsWith('BXH1:')))return res.status(400).json({error:'invalid-barcode'});
+  if(code!==undefined&&(typeof code!=='string'||!code.length||code.length>160||code!==code.trim()||Array.from(code).some(ch=>ch.charCodeAt(0)<32||ch.charCodeAt(0)===127)||code.startsWith('BXH1:')))return res.status(400).json({error:'invalid-barcode'});
   const mapping=code?db.collection('bxhTestProductBarcodes').doc(digest(code)):null;
   if(action==='lookupBarcode'&&staff){
    if(!mapping)return res.status(400).json({error:'missing-barcode'});
