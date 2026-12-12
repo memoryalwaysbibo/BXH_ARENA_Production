@@ -31,7 +31,13 @@ if(new URLSearchParams(location.search).has('pickup')){
    if(data.lookupHash===hash)return data;
   }
   if(body)headers['Content-Type']='application/json';
-  const endpoint=body?.action==='lookupBarcode'?url:url+'&sku='+encodeURIComponent(selectedSku);
+  let endpoint=body?.action==='lookupBarcode'?url:url+'&sku='+encodeURIComponent(selectedSku);
+  if(body?.action==='bindBarcode'){
+   const version=await fetch('/api/member?asset=barcode-version',{cache:'no-store'});
+   if(!version.ok||(await version.json()).version!=='barcode-2')throw Error('請先更新 staging 條碼函式至 barcode-2');
+   endpoint=url+'&operation=linkProduct';
+   body={action:'bindBarcode',productId:body.sku,productCode:body.barcode,confirmBinding:body.confirmBinding};
+  }
   const res=await fetch(endpoint,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
   if(res.status===400&&body?.action==='issue')throw Error('此測試函式未接受出碼要求，請確認已部署支援會員 QR 的版本。');
   if(!res.ok&&body?.action==='applyCount'&&res.status===409){
@@ -42,6 +48,7 @@ if(new URLSearchParams(location.search).has('pickup')){
    const step={bindBarcode:'綁定條碼',lookupBarcode:'查條碼',countBase:'讀取盤點帳面',applyCount:'儲存盤點'}[body.action];
    const detail=await res.json().catch(()=>({}));
    if(detail.error==='invalid-barcode'||detail.error==='missing-barcode')throw Error('請重新輸入商品包裝條碼，限 1 到 160 字，不能含控制字元。');
+   if(detail.error==='missing-confirmation')throw Error('請再次確認條碼與商品的對應。');
    if(detail.error==='unknown-sku')throw Error('請重新選擇商品編號。');
    throw Error(step+'失敗（HTTP '+res.status+'，'+(detail.error||'請查函式紀錄')+'）')
   }
@@ -176,6 +183,8 @@ if(new URLSearchParams(location.search).has('pickup')){
    const button=el('barBindOnly');button.disabled=true;
    try{const saved=await call(user,{action:'bindBarcode',sku,barcode,confirmBinding:true});
     if(saved.sku!==sku||saved.barcode!==barcode)throw Error('綁定結果未確認');
+    const verified=await call(user,{action:'lookupBarcode',barcode});
+    if(verified.sku!==sku)throw Error('已送出，條碼反查尚未確認，請勿重複入庫。');
     if(user!==auth.currentUser||ticket!==generation)return;
     picker.value=sku;picker.onchange();msg.textContent=sku+' 條碼已綁定。可重新掃描開始盤點。'
    }catch(e){if(user===auth.currentUser&&ticket===generation)msg.textContent=e.message}finally{button.disabled=false}
