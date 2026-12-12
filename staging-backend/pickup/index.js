@@ -329,7 +329,7 @@ functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -344,6 +344,16 @@ functions.http('member', async (req,res)=>{
  try{
   if(conversion && req.method==='POST')await exchange(uid,req.body?.amount,req.body?.key);
   if(!cloud)return res.json(await memberProfile(uid));
+  if(req.method==='GET'&&req.query.productCard!==undefined){
+   if(!staff)return res.sendStatus(403);
+   const sku=req.query.productCard;
+   if(!productsBySku.has(sku))return res.sendStatus(404);
+   const card=await db.collection('bxhTestProductCardsD1').doc(sku).get();
+   if(!card.exists||card.get('sku')!==sku)return res.sendStatus(404);
+   const {type,date,description,note,sha256,png}=card.data();
+   if(!Buffer.isBuffer(png)||digest(png)!==sha256)return res.sendStatus(503);
+   return res.json({sku,type,date,description,note,sha256,png:png.toString('base64')})
+  }
   if(req.method==='GET' && staff && req.query.lookupHash!==undefined){
    const hash=req.query.lookupHash;
    if(typeof hash!=='string'||!/^[0-9a-f]{64}$/.test(hash))return res.status(400).json({error:'invalid-hash'});
