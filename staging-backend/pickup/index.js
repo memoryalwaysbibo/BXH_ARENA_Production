@@ -230,6 +230,20 @@ function incoming(p,qty,date,lot,cost=null){let x=p.lots.find(l=>l.date===date&&
 function outgoing(p,qty){if(p.stock<qty)throw Error('庫存不足');let n=qty,total=0,known=true,used=[];p.lots.sort((a,b)=>a.date.localeCompare(b.date));for(let l of p.lots){let t=Math.min(n,l.qty);if(t){used.push({date:l.date,lot:l.lot,qty:t,cost:l.cost??null});if(l.cost==null)known=false;else total+=t*l.cost}l.qty-=t;n-=t;if(n===0)break}if(n!==0)throw Error('批次庫存不一致');p.lots=p.lots.filter(l=>l.qty>0);p.stock-=qty;return {cost:known?round(total):null,used}}
 function round(n){return Math.round((n+Number.EPSILON)*100)/100}
 
+async function lastReceiptCost(tx,stock){
+ const doc=await tx.get(stock);
+ if(doc.get('lastReceiptCost')!=null)return doc.get('lastReceiptCost');
+ // Older receipts, including lots already sold through. Use posting order, not backdated lot dates.
+ const rows=await tx.get(stock.collection('movements').where('type','==','入庫').select('at','cost'));
+ let last=null,time=-Infinity;
+ for(const row of rows.docs){
+  const cost=row.get('cost'),stamp=row.get('at')?.toMillis?.()??0;
+  if(Number.isFinite(cost)&&cost>=0&&stamp>=time){time=stamp;last=cost}
+ }
+ if(last!==null)return last;
+ const lots=doc.get('lots')||[];
+ return lots.filter(l=>Number.isFinite(l.cost)&&l.cost>=0).sort((a,b)=>a.date.localeCompare(b.date)).at(-1)?.cost??null
+}
 async function warehouseState(tx,sku){
  const stock=stockRef(sku),initialStock=openingStock(sku);
  const doc=await tx.get(stock);
@@ -336,7 +350,7 @@ functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -453,6 +467,7 @@ functions.http('member', async (req,res)=>{
    const [list,stockDoc]=await Promise.all([query.get(),stock.get()]);
    const rows=list.docs.map(doc=>doc.data()).sort((a,b)=>b.time.localeCompare(a.time));
    const warehouse=staff?await db.runTransaction(tx=>warehouseState(tx,sku)):null;
+   if(staff&&req.query.withCost==='1')warehouse.lastReceiptCost=await db.runTransaction(tx=>lastReceiptCost(tx,stock));
    if(staff&&req.query.withBinding==='1'){
     try{warehouse.binding=await db.runTransaction(async tx=>bindingState(tx,sku,await tx.get(stock)))}
     catch{warehouse.binding={state:'unavailable'}}
@@ -544,6 +559,9 @@ functions.http('member', async (req,res)=>{
     }
     if(used.exists)throw Error('conflict');
     if(req.body.autoLot!==true||req.body.lot!==undefined)throw Error('invalid-argument');
+    const base=await lastReceiptCost(tx,stock);
+    if(req.body.baseCost!==base)throw Error('stale-cost');
+    if((base!==null&&cost===null)||(cost!==null&&round(cost)!==cost))throw Error('invalid-argument');
     let binding;
     if(mapping){
      const pair=await tx.getAll(mapping,stock);binding=pair[0];
@@ -580,6 +598,7 @@ functions.http('member', async (req,res)=>{
      if(!binding.exists)tx.create(mapping,{sku,barcode:code,actorUid:uid,at});
      tx.set(stock,{barcode:code},{merge:true})
     }
+    if(cost!==null)tx.set(stock,{lastReceiptCost:cost},{merge:true});
     incoming(w,qty,date,lot,cost);w.available+=qty;persistWarehouse(tx,w,stock);
     tx.create(receipt,{barcode:code||null,type:'入庫',sku,qty,date,lot,cost,actorUid:uid,at});
     return lot
@@ -658,7 +677,7 @@ functions.http('member', async (req,res)=>{
   });
   return res.json({id})
  }catch(e){
-  const code={'barcode-stale':409,'price-changed':409,'stale-count':409,'reserved-count':409,'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
+  const code={'stale-cost':409,'barcode-stale':409,'price-changed':409,'stale-count':409,'reserved-count':409,'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
   if(code===500)console.error('pickup service failure',e.code||'internal');
   return res.status(code).json({error:code===500?'service-unavailable':e.message})
  }
