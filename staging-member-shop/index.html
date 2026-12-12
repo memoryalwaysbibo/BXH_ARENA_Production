@@ -1,17 +1,18 @@
 <!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BXH 商城</title><style>
 *{box-sizing:border-box}body{font:16px/1.6 system-ui,sans-serif;color:#203c36;background:#eef4f1;margin:auto;max-width:48rem;padding:12px}header,section{border-radius:12px;padding:18px;margin-bottom:12px;background:white}header{background:#154b40;color:white}h1,h2,p{margin:4px 0 12px}input,button,select{font:inherit;max-width:100%;border:1px solid #698278;border-radius:7px;padding:9px;margin:4px 0}label{display:block}button{background:#18634e;color:white}li{margin:8px 0}
-#filters,#series{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}#series{grid-template-columns:repeat(3,minmax(0,1fr))}#filters button,#series button{min-height:44px;padding:6px 0;background:white;color:#174b40;border:1px solid #66847a;border-radius:5px;font-weight:600}#filters button[aria-pressed=true],#series button[aria-pressed=true]{background:#174b40;color:white}.product-table{overflow-x:auto}.product-table table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.product-table td,.product-table th{padding:9px 6px;text-align:left;border-bottom:1px solid #b7c9c1}.product-table th,.product-table td:first-child{white-space:nowrap}button:disabled{opacity:.45}.product-table td:last-child button{white-space:nowrap;min-height:44px}dialog{border:0;border-radius:16px;padding:20px;width:min(94vw,480px);color:inherit;max-height:90dvh}dialog::backdrop{background:#102d26aa}dialog img{width:100%;height:200px;object-fit:contain}dialog details{margin:12px 0}#detailActions{display:flex;gap:8px}.product-table .item-link{background:transparent;color:#125445;text-align:left;text-decoration:underline;border:0;padding:6px 0;white-space:normal}.product-table td{white-space:normal}#mainNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:16px}#mainNav button{min-height:44px;padding:6px 0;background:white;color:#154b40;border:1px solid #578173}#mainNav button[aria-pressed=true]{background:#154b40;color:white}#lobby{text-align:right;padding:4px;background:transparent;margin:0}#ordersPanel label{display:block;margin:10px 0}#sortOrder{font:inherit;padding:8px}.orderScroll{overflow-x:auto}.orderScroll table{border-collapse:collapse;width:100%}.orderScroll th,.orderScroll td{text-align:left;white-space:nowrap;padding:8px 5px;border-bottom:1px solid #cad9d4}.orderScroll button{background:transparent;color:#154b40;text-decoration:underline;padding:6px 0}#orderFilters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}#orderFilters button{background:white;color:#154b40;border:1px solid #638077;min-height:44px;padding:3px 0;font-size:clamp(12px,3.4vw,16px)}#orderFilters button[aria-pressed=true]{background:#154b40;color:white}.buyTools{display:flex;flex-wrap:wrap;align-items:center;gap:4px}.buyTools button{min-height:40px;padding:5px 9px}.buyTools output{min-width:2ch;text-align:center}.product-table .actionRow td{padding-top:0;padding-bottom:12px}.buyTools small{flex-basis:100%}#detailActions{display:block}#basket{padding:0;list-style:none}#basket li{border-bottom:1px solid #c8d7d1;padding:12px 0;display:grid;gap:5px}#basket li div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#basket button{min-height:44px}#basket .removeItem{margin-left:auto;color:#853929;background:white;border:1px solid #c9a69d}#basketTotal{font-weight:700;text-align:right}#merchant article{padding:16px 0;border-bottom:1px solid #aec7be}#merchant article details{overflow-wrap:anywhere;margin:.5rem 0}#merchant article button{margin:3px;min-height:44px}</style><header>BXH · 測試環境<h1>BXH 商城</h1></header>
+#filters,#series{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}#series{grid-template-columns:repeat(3,minmax(0,1fr))}#filters button,#series button{min-height:44px;padding:6px 0;background:white;color:#174b40;border:1px solid #66847a;border-radius:5px;font-weight:600}#filters button[aria-pressed=true],#series button[aria-pressed=true]{background:#174b40;color:white}.product-table{overflow-x:auto}.product-table table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.product-table td,.product-table th{padding:9px 6px;text-align:left;border-bottom:1px solid #b7c9c1}.product-table th,.product-table td:first-child{white-space:nowrap}button:disabled{opacity:.45}.product-table td:last-child button{white-space:nowrap;min-height:44px}dialog{border:0;border-radius:16px;padding:20px;width:min(94vw,480px);color:inherit;max-height:90dvh}dialog::backdrop{background:#102d26aa}dialog img{width:100%;height:200px;object-fit:contain}dialog details{margin:12px 0}#detailActions{display:flex;gap:8px}.product-table .item-link{background:transparent;color:#125445;text-align:left;text-decoration:underline;border:0;padding:6px 0;white-space:normal}.product-table td{white-space:normal}#mainNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:16px}#mainNav button{min-height:44px;padding:6px 0;background:white;color:#154b40;border:1px solid #578173}#mainNav button[aria-pressed=true]{background:#154b40;color:white}#lobby{text-align:right;padding:4px;background:transparent;margin:0}#ordersPanel label{display:block;margin:10px 0}#sortOrder{font:inherit;padding:8px}.orderScroll{overflow-x:auto}.orderScroll table{border-collapse:collapse;width:100%}.orderScroll th,.orderScroll td{text-align:left;white-space:nowrap;padding:8px 5px;border-bottom:1px solid #cad9d4}.orderScroll button{background:transparent;color:#154b40;text-decoration:underline;padding:6px 0}#orderFilters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}#orderFilters button{background:white;color:#154b40;border:1px solid #638077;min-height:44px;padding:3px 0;font-size:clamp(12px,3.4vw,16px)}#orderFilters button[aria-pressed=true]{background:#154b40;color:white}.buyTools{display:flex;flex-wrap:wrap;align-items:center;gap:4px}.buyTools button{min-height:40px;padding:5px 9px}.buyTools output{min-width:2ch;text-align:center}.product-table .actionRow td{padding-top:0;padding-bottom:12px}.buyTools small{flex-basis:100%}#detailActions{display:block}#basket{padding:0;list-style:none}#basket li{border-bottom:1px solid #c8d7d1;padding:12px 0;display:grid;gap:5px}#basket li div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#basket button{min-height:44px}#basket .removeItem{margin-left:auto;color:#853929;background:white;border:1px solid #c9a69d}#basketTotal{font-weight:700;text-align:right}#merchant article{padding:16px 0;border-bottom:1px solid #aec7be}#merchant article details{overflow-wrap:anywhere;margin:.5rem 0}#merchant article button{margin:3px;min-height:44px}.desk [hidden]{display:none!important}.desk header{position:relative;font-size:13px;color:#cae8dc}.desk h1{color:white;font-size:24px;margin:4px 0 0}.desk #leave{position:absolute;right:16px;top:16px;background:transparent;border-color:#abd2c4}.desk nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.desk nav button,.desk .inspect{color:#155646;background:white;border-color:#aecac0;font-weight:600;padding:6px 2px;min-height:46px}.desk nav button[aria-pressed=true]{background:#154b40;color:white}.desk #whNav button[aria-pressed=true],.desk #phaseNav button[aria-pressed=true]{background:#d0eee2;color:#104937;border-color:#398268}.desk #phaseNav{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;font-size:clamp(12px,3.4vw,16px)}.desk #deskInfo{text-align:center;font-size:14px;margin:6px 0;color:#36584e}.desk section{margin-top:10px;padding:16px}.desk .picker{padding:0;margin:0}.desk #whBalance{background:#e6f5ee;border-radius:8px;padding:12px;font-weight:600;font-size:15px}.desk #rows article,.desk #readyOrders article{border-top:1px solid #d2e2db;padding:12px 0;overflow-wrap:anywhere}.desk article p{margin:4px 0}.desk article p:first-child{font-weight:bold;color:#15634a}.desk article p:nth-child(2){font:13px monospace;color:#536e67}.desk button{min-height:44px}.desk article button{margin-right:6px}.desk .inspect{padding:8px}.desk input,.desk select{display:block;width:100%}.desk summary{padding:10px 0;font-weight:bold}.desk #barBox>summary{display:none}.desk #access button{width:100%}.desk video{display:block}.desk #whReceive{border-top:1px solid #dae7e0;padding-top:12px}</style><header>BXH · 測試環境<h1>BXH 商城</h1></header>
 <section id="login" hidden><h2>登入 ARENA 測試玩家</h2><form id="form"><label>Email<input name="email" autocomplete="username" type="email" required></label><label>密碼<input name="password" autocomplete="current-password" type="password" required></label><button>登入</button></form><button id="google">使用 Google 登入</button></section>
 <section id="merchant" hidden><h2>門市訂單</h2><p>店家操作模擬 · 僅顯示此瀏覽器的測試訂單</p><label>查找訂單<input id="merchantSearch" type="search" placeholder="訂單號碼、付款方式或商品"></label><div id="merchantList"></div><p id="merchantMsg" role="status"></p><button id="createSample">建立一筆現金測試單</button></section><section id="lobby" hidden><button id="enterShop" type="button" disabled>BXH 商城</button> <button id="logout">登出</button></section>
 <p role="status" id="status">正在準備登入…</p><section id="shop" hidden><nav id="mainNav" aria-label="商城導覽"><button type="button" aria-controls="productsPanel">商城</button><button type="button" aria-controls="cartPanel">購物車</button><button type="button" aria-controls="ordersPanel">我的訂單</button><button type="button" aria-controls="memberPanel">會員中心</button></nav><div id="memberPanel" hidden><h2>會員中心</h2><p id="points"></p><ul id="rewardLedger"></ul><details id="exchangeBox"><summary>點數兌換</summary><p>50 ARENA 活躍積分 ＝ 1 紅利點數 ＝ NT$1 折抵額</p><p id="actBalance"></p><label>要兌換的活躍積分<input id="actAmount" type="number" min="50" step="50" value="500"></label><p id="actPreview"></p><button id="actSubmit" type="button">確認兌換</button><p role="status" id="actMsg"></p><ul id="actHistory"></ul></details></div><div id="ordersPanel" hidden><h2>我的訂單</h2><p id="orderReceipt" role="status"></p><div id="orderFilters" role="group" aria-label="訂單狀態"><button aria-pressed="true">全部</button><button aria-pressed="false">待付款</button><button aria-pressed="false">待出貨</button><button aria-pressed="false">待收貨</button><button aria-pressed="false">已完成</button></div><label>搜尋訂單<input id="findOrder" type="search" placeholder="訂單號碼、商品或狀態"></label><label>排序 <select id="sortOrder"><option value="new">最新優先</option><option value="old">最早優先</option><option value="high">金額由高到低</option><option value="low">金額由低到高</option></select></label><div class="orderScroll"><table><thead><tr><th>編號</th><th>訂單號碼</th><th>購買時間</th><th>金額</th><th>狀態</th></tr></thead><tbody id="orders"></tbody></table></div><p id="emptyOrders" hidden>找不到符合的訂單</p><dialog id="orderInfo" aria-labelledby="orderTitle"><button id="closeOrder">返回我的訂單</button><h2 id="orderTitle"></h2><p id="orderMeta"></p><ul id="orderLines"></ul><div id="orderFlow"></div></dialog></div><div id="cartPanel" hidden><h2>購物車</h2><small>測試訂單會保存在這個瀏覽器，使用同一個 ARENA 帳號登入可查回。</small><ul id="basket"></ul><p id="basketTotal" aria-live="polite"></p><button id="review">購物車結帳</button><div id="checkout" hidden><h3>確認測試訂單</h3><ul id="items"></ul><p id="total"></p><fieldset><legend>測試付款方式</legend><label><input style="width:auto" type="radio" name="method" value="現金" checked> 現金</label><label><input style="width:auto" type="radio" name="method" value="LINE Pay" > LINE Pay</label><label><input style="width:auto" type="radio" name="method" value="轉帳" > 轉帳</label></fieldset><small>店家備好貨後才可取件。LINE Pay 模擬付款暫留 5 分鐘。</small><button id="confirm">送出測試訂單</button> <button id="cancel">取消</button></div><p role="status" id="shopping-status"></p></div><div id="productsPanel"><h2>商品一覽</h2><div id="filters" role="group" aria-label="商品篩選"><button type="button" aria-pressed="true">全部</button><button type="button" aria-pressed="false">新品</button><button type="button" aria-pressed="false">現貨</button><button type="button" aria-pressed="false">缺貨</button></div><div id="series" role="group" aria-label="商品系列"><button type="button" aria-pressed="false">BX</button><button type="button" aria-pressed="false">UX</button><button type="button" aria-pressed="false">CX</button></div><small>庫存及售價為測試資料 · 點選品名查看商品</small><dialog id="detail" aria-labelledby="detailTitle"><button id="backList" type="button">‹ 返回商品一覽</button><h2 id="detailTitle"></h2><img id="photo" alt=""><p id="photoStatus"></p><h3>詳細說明</h3><p id="description"></p><p id="detailPrice"></p><details id="detailNotes"><summary>備註</summary><p id="release"></p></details><div id="detailActions"></div><p role="status" id="detailStatus"></p></dialog><p role="status" id="catalogNotice"></p><p id="count"></p><div class="product-table"><table><thead><tr><th scope="col">編號</th><th scope="col">品名</th><th scope="col">庫存</th><th scope="col">售價</th></tr></thead><tbody id="catalog"></tbody></table></div></div></section>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-if(new URLSearchParams(location.search).has('pickup')){
- const staff=new URLSearchParams(location.search).get('pickup')==='staff';
+const route=new URLSearchParams(location.search), oldStaff=route.get('view')==='merchant';
+if(oldStaff||route.has('pickup')){
+ const staff=oldStaff||route.get('pickup')==='staff';
  document.body.innerHTML='<header>BXH · 雲端取件測試<h1></h1></header><section id="access"><form><label>Email<input autocomplete="username" type="email" required></label><label>密碼<input autocomplete="current-password" type="password" required></label><button>登入</button></form><button id="googleLogin">使用 Google 登入</button></section><p role="status" id="notice"></p><main hidden><button id="leave">登出</button><section id="purchase"><h2>現金・到店付款</h2><p id="itemPrice"></p><label>數量<input id="qty" type="number" min="1" max="20" value="1"></label><label>紅利折抵點數<input id="redeem" type="number" min="0" step="1" value="0"></label><p id="discountPreview" aria-live="polite"></p><button id="buy" disabled>送出測試訂單</button></section><section><h2>取件訂單</h2><p id="stock"></p><div id="rows"></div></section></main>';
  const el=id=>document.getElementById(id),main=document.querySelector('main'),form=document.querySelector('form');
- document.querySelector('h1').textContent=staff?'BXH 倉儲與門市取件工作台':'BXH 商城';
+ document.querySelector('h1').textContent=staff?'BXH 倉儲工作台':'BXH 商城';
  document.title=document.querySelector('h1').textContent;el('purchase').hidden=staff;el('googleLogin').hidden=staff;
  if(!staff){const memberLink=document.createElement('a');memberLink.href='?view=member';memberLink.textContent='會員中心・查紅利';main.prepend(memberLink)}
  try{
@@ -478,7 +479,7 @@ nuclear facility.
  }
  function warehouseView(w){
   el('whReceive').querySelector('button').disabled=!w;
-  if(!w){el('whBalance').textContent='等待 staging 倉儲函式更新';return}
+  if(!w){el('whLots').replaceChildren();el('whBalance').textContent='正在讀取庫存…';return}
   el('whBalance').textContent=selectedSku+' · 在庫 '+w.stock+' 件 · 已預留 '+(w.stock-w.available)+' 件 · 可售 '+w.available+' 件';
   el('whLots').replaceChildren();for(const l of w.lots){const li=document.createElement('li');li.textContent=[l.lot,l.date==='0001-01-01'?'期初批次':l.date,l.qty+' 件',l.cost===null?'進價未提供':'單件進價 NT$'+l.cost].join(' · ');el('whLots').append(li)}
  }
@@ -493,6 +494,69 @@ nuclear facility.
   else{el('qty').value='1';el('redeem').value='0';el('itemPrice').textContent='載入中…';pricePreview()}
   refresh()
  };
+ let switchDesk=()=>{},updateDesk=()=>{},resetDesk=()=>{};
+ if(staff){
+  document.body.classList.add('desk');
+  document.querySelector('header').firstChild.textContent='BXH  /  店家模式 · 測試站 B6';
+  form.querySelector('button').textContent='員工登入';
+  el('access').insertAdjacentHTML('afterbegin','<h2>店員登入</h2><p>請使用獨立的測試員工帳號</p>');
+  const wh=el('whBalance').closest('section'),orders=el('rows').closest('section'),lots=el('whLots').closest('details');
+  const top=document.createElement('div');
+  top.innerHTML='<nav id="deskNav" aria-label="店家工作台"><button data-tab="warehouse">倉儲管理</button><button data-tab="orders">訂單管理</button><button data-tab="pickup">門市取件</button></nav><p id="deskInfo">正在讀取雲端訂單…</p><nav id="whNav" aria-label="倉儲作業"><button data-tab="stock">庫存查詢</button><button data-tab="receive">掃碼入庫</button><button data-tab="count">庫存盤點</button></nav>';
+  main.prepend(top);document.querySelector('header').append(el('leave'));
+  el('leave').hidden=true;
+  wh.querySelector('h2').remove();wh.prepend(chooser);chooser.className='picker';
+  el('barTask').parentElement.hidden=true;
+  el('barBox').querySelector('summary').hidden=true;
+  orders.querySelector('h2').textContent='訂單管理';
+  el('stock').hidden=true;
+  const tools=document.createElement('div');
+  tools.innerHTML='<input type="search" id="deskSearch" placeholder="搜尋訂單尾碼、品名或編號" aria-label="搜尋訂單"><nav id="phaseNav" aria-label="訂單篩選"><button data-tab="all">全部</button><button data-tab="cashWait">待確認</button><button data-tab="cashHeld">待備貨</button><button data-tab="cashReady">可取件</button><button data-tab="done">已完成</button></nav><p id="found"></p>';
+  orders.insertBefore(tools,el('rows'));
+  const nav=(id,active)=>el(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===active)));
+  let page='',task='stock',phase='all';
+  function filter(){
+   const key=el('deskSearch').value.trim().toLowerCase();let total=0;
+   for(const card of el('rows').querySelectorAll('article')){
+    card.hidden=(phase!=='all'&&card.dataset.phase!==phase)||!card.textContent.toLowerCase().includes(key);
+    if(!card.hidden)total++
+   }
+   el('found').textContent=total?'共 '+total+' 筆':'沒有符合的訂單';nav('phaseNav',phase)
+  }
+  el('deskSearch').oninput=filter;
+  el('phaseNav').querySelectorAll('button').forEach(b=>b.onclick=()=>{phase=b.dataset.tab;filter()});
+  switchDesk=(next,mode=task)=>{
+   if(page===next&&mode===task)return;
+   if(page==='warehouse'&&task==='receive'&&scanEntry){
+    if(!confirm('切換將取消目前掃碼，尚未入庫。確定離開？'))return false;
+    el('whReceive').elements.qty.value=''
+   }
+   resetPickup();page=next;task=mode;
+   wh.hidden=next!=='warehouse';orders.hidden=next!=='orders';pickupBox.hidden=next!=='pickup';
+   el('whNav').hidden=wh.hidden;nav('deskNav',next);nav('whNav',task);
+   const scan=task!=='stock';
+   el('barTask').value=task==='count'?'count':'receive';el('barTask').onchange();
+   el('barBox').hidden=!scan;el('barBox').open=scan;
+   el('batchBox').hidden=task!=='receive';el('batchBox').open=task==='receive';
+   lots.hidden=scan;lots.open=!scan;
+   if(next==='orders')filter();
+   return true
+  };
+  for(const b of el('deskNav').querySelectorAll('button'))b.onclick=()=>switchDesk(b.dataset.tab);
+  for(const b of el('whNav').querySelectorAll('button'))b.onclick=()=>switchDesk('warehouse',b.dataset.tab);
+  updateDesk=rows=>{
+   const num=p=>rows.filter(o=>o.phase===p).length;
+   el('deskInfo').textContent='待確認 '+num('cashWait')+'　待備貨 '+num('cashHeld')+'　可取件 '+num('cashReady');
+   filter()
+  };
+  resetDesk=user=>{
+   el('leave').hidden=!user;page='';phase='all';el('deskSearch').value='';
+   el('deskInfo').textContent='正在讀取雲端訂單…';el('whLots').replaceChildren();el('whMsg').textContent='';el('countMsg').textContent='';
+   warehouseView(null);productsLoaded=false;picker.disabled=true;
+   for(const n of ['qty','lot','cost'])el('whReceive').elements[n].value='';
+   switchDesk('warehouse','stock')
+  };
+ }
  async function refresh(){
   const user=auth.currentUser;if(!user)return;const seq=++sequence;
   try{const data=await call(user);if(seq!==sequence||user!==auth.currentUser)return;
@@ -515,13 +579,23 @@ nuclear facility.
      const next=document.createElement('button');
      next.textContent=staff?'掃會員 QR 辦理取件':'出示會員 QR 辦理取件';
      next.onclick=()=>{
+      if(staff)switchDesk('pickup');
       pickupBox.scrollIntoView({block:'start'});
       if(staff){el('startCam').click()}else{el('issueQr').click()}
      };
      card.append(next)
     }
+    if(staff){
+     card.dataset.phase=o.phase;
+     for(const sku of new Set(o.items.map(i=>i.sku).filter(Boolean))){
+      const view=document.createElement('button');view.className='inspect';view.textContent='查庫存 · '+sku;
+      view.onclick=()=>{if(!Array.from(picker.options).some(p=>p.value===sku))return;switchDesk('warehouse','stock');picker.value=sku;picker.onchange();main.scrollIntoView()};
+      card.append(view)
+     }
+    }
     el('rows').append(card)
    }
+   if(staff)updateDesk(data.orders);
    main.hidden=false
   }catch(e){if(seq===sequence&&user===auth.currentUser)el('notice').textContent=e.message}
  }
@@ -535,6 +609,7 @@ nuclear facility.
  form.onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,form.elements[0].value.trim(),form.elements[1].value)}catch{el('notice').textContent='登入失敗，請確認帳號與密碼'}finally{form.elements[1].value=''}};
  el('googleLogin').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(()=>el('notice').textContent='登入未完成');
  el('leave').onclick=()=>signOut(auth);onAuthStateChanged(auth,user=>{clearInterval(timer);resetPickup();sequence++;requestId='';main.hidden=true;el('rows').replaceChildren();el('notice').textContent='';el('access').hidden=!!user;
+ if(staff)resetDesk(user);
  if(user){main.hidden=false;el('purchase').hidden=staff;refresh();timer=setInterval(()=>{if(!document.hidden)refresh()},5000)}});
  window.addEventListener('focus',refresh);
  }catch(e){el('notice').textContent='無法載入登入設定：'+e.message}
