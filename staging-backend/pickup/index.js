@@ -230,6 +230,51 @@ function incoming(p,qty,date,lot,cost=null){let x=p.lots.find(l=>l.date===date&&
 function outgoing(p,qty){if(p.stock<qty)throw Error('庫存不足');let n=qty,total=0,known=true,used=[];p.lots.sort((a,b)=>a.date.localeCompare(b.date));for(let l of p.lots){let t=Math.min(n,l.qty);if(t){used.push({date:l.date,lot:l.lot,qty:t,cost:l.cost??null});if(l.cost==null)known=false;else total+=t*l.cost}l.qty-=t;n-=t;if(n===0)break}if(n!==0)throw Error('批次庫存不一致');p.lots=p.lots.filter(l=>l.qty>0);p.stock-=qty;return {cost:known?round(total):null,used}}
 function round(n){return Math.round((n+Number.EPSILON)*100)/100}
 
+function operatorInfo(id){
+ if(!id)return '未記錄';
+ return id===STAFF?'S001 · 測試店員':'舊帳號 · '+digest(id).slice(0,10)
+}
+function reportRange(day,period){
+ if(typeof day!=='string'||!/^20\d\d-\d\d-\d\d$/.test(day)||!['day','week','month'].includes(period))throw Error('invalid-argument');
+ const d=new Date(day);
+ if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==day)throw Error('invalid-argument');
+ if(period==='week')d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);
+ if(period==='month')d.setUTCDate(1);
+ const from=d.toISOString().slice(0,10),start=new Date(+d-28800000);
+ if(period==='month')d.setUTCMonth(d.getUTCMonth()+1);else d.setUTCDate(d.getUTCDate()+(period==='week'?7:1));
+ return {from,to:new Date(+d-86400000).toISOString().slice(0,10),start,end:new Date(+d-28800000)}
+}
+function rollup(entries){
+ const total={paid:0,bills:0,inQty:0,outQty:0,cost:0,unknown:0,delta:0};
+ for(const e of entries){
+  if(e.kind==='收款'){total.paid+=e.cents;total.bills++}
+  if(e.kind==='入庫'){total.inQty+=e.qty;if(e.cents===null)total.unknown+=e.qty;else total.cost+=e.cents}
+  if(e.kind==='出庫')total.outQty+=e.qty;
+  if(e.kind==='盤點')total.delta+=e.qty
+ }
+ return total
+}
+async function staffReport(day,period){
+ const {from,to,start,end}=reportRange(day,period);
+ const range=(ref,f)=>ref.where(f,'>=',start).where(f,'<',end);
+ return db.runTransaction(async tx=>{
+  const [paid,...stocks]=await Promise.all([tx.get(range(orders,'paidAt')), ...Array.from(productsBySku.keys(),sku=>tx.get(range(stockRef(sku).collection('movements'),'at')))]);
+  const entries=[];
+  for(const doc of paid.docs){
+   const o=doc.data();
+   if(o.buyerUid!==process.env.BXH_TEST_UID||o.phase!=='done')continue;
+   if(!Number.isFinite(o.paidAmount))throw Error('failed-precondition');
+   entries.push({kind:'收款',at:o.paidAt.toMillis(),staff:operatorInfo(o.receivedBy||o.updatedBy),ref:doc.id,detail:(doc.id.startsWith('POS-')?'現場':'取件')+' · '+o.method,cents:Math.round(o.paidAmount*100)})
+  }
+  for(const stock of stocks)for(const doc of stock.docs){
+   const m=doc.data(),incoming=m.type==='入庫',count=m.type==='盤點';
+   if(!incoming&&!count&&!['現場銷售','交件出庫'].includes(m.type))continue;
+   entries.push({kind:incoming?'入庫':count?'盤點':'出庫',at:m.at.toMillis(),staff:operatorInfo(m.actorUid),ref:m.orderId||m.lot||doc.id,detail:m.sku+' · '+m.type,qty:count?m.delta:m.qty,cents:incoming&&Number.isFinite(m.cost)?Math.round(m.cost*100)*m.qty:null})
+  }
+  entries.sort((a,b)=>b.at-a.at);
+  return {from,to,entries,total:rollup(entries),byStaff:Array.from(new Set(entries.map(e=>e.staff)),staff=>({staff,...rollup(entries.filter(e=>e.staff===staff))}))}
+ },{readOnly:true})
+}
 async function lastReceiptCost(tx,stock){
  const doc=await tx.get(stock);
  if(doc.get('lastReceiptCost')!=null)return doc.get('lastReceiptCost');
@@ -350,7 +395,7 @@ functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14',reports:'B15'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -365,6 +410,10 @@ functions.http('member', async (req,res)=>{
  try{
   if(conversion && req.method==='POST')await exchange(uid,req.body?.amount,req.body?.key);
   if(!cloud)return res.json(await memberProfile(uid));
+  if(req.query.report!==undefined){
+   if(!staff||req.method!=='GET')return res.sendStatus(403);
+   return res.json(await staffReport(req.query.day,req.query.report))
+  }
   if(req.method==='GET'&&req.query.productCard!==undefined){
    if(!staff)return res.sendStatus(403);
    const sku=req.query.productCard;
@@ -451,7 +500,7 @@ functions.http('member', async (req,res)=>{
      tx.create(stock.collection('movements').doc(id),{type:'現場銷售',sku,qty,orderId:id,actorUid:uid,at:now,...fifo})
     }
     tx.update(ticket,{signature,orderId:id});
-    tx.create(ref,{id,buyerUid:buyer,time:now.toISOString(),method:'現金',phase:'done',pickupLabel:'已完成 · 現場結帳',grossAmount:amount,amount,paidAmount:amount,paidAt:now,deliveredAt:now,updatedBy:uid,redeemedPoints:0,items});
+    tx.create(ref,{id,buyerUid:buyer,time:now.toISOString(),method:'現金',phase:'done',pickupLabel:'已完成 · 現場結帳',grossAmount:amount,amount,paidAmount:amount,paidAt:now,deliveredAt:now,receivedBy:uid,updatedBy:uid,redeemedPoints:0,items});
     tx.create(ref.collection('events').doc('done'),{actorUid:uid,at:now,phase:'done',method:'現金',amount});
     creditCash(tx,ledger(buyer).doc(id),id,amount);
     return {id,amount,earned:Math.floor(cents/10000)}
@@ -465,14 +514,14 @@ functions.http('member', async (req,res)=>{
   if(req.method==='GET'){
    const query=orders.where('buyerUid','==',process.env.BXH_TEST_UID);
    const [list,stockDoc]=await Promise.all([query.get(),stock.get()]);
-   const rows=list.docs.map(doc=>doc.data()).sort((a,b)=>b.time.localeCompare(a.time));
+   const rows=list.docs.map(doc=>{const {receivedBy,updatedBy,...order}=doc.data();return order}).sort((a,b)=>b.time.localeCompare(a.time));
    const warehouse=staff?await db.runTransaction(tx=>warehouseState(tx,sku)):null;
    if(staff&&req.query.withCost==='1')warehouse.lastReceiptCost=await db.runTransaction(tx=>lastReceiptCost(tx,stock));
    if(staff&&req.query.withBinding==='1'){
     try{warehouse.binding=await db.runTransaction(async tx=>bindingState(tx,sku,await tx.get(stock)))}
     catch{warehouse.binding={state:'unavailable'}}
    }
-   return res.json({catalog,sku,warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
+   return res.json({operator:staff?operatorInfo(token.uid):null,catalog,sku,warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
   }
   if(staff&&req.method==='POST'&&action==='replaceBarcode'){
    const {previous,key,confirmChange}=req.body;
@@ -645,7 +694,7 @@ functions.http('member', async (req,res)=>{
     const fifo=outgoing(w,qty);persistWarehouse(tx,w,stock);
     tx.create(stock.collection('movements').doc(id),{type:'交件出庫',sku,qty,orderId:id,actorUid:uid,at:new Date(),...fifo});
     if(!prior.exists)creditCash(tx,reward,id,o.get('amount'));
-    const now=new Date();tx.update(ref,{phase:'done',pickupLabel:'已完成',paidAmount:o.get('amount'),paidAt:now,deliveredAt:now,updatedBy:uid,updatedAt:now});
+    const now=new Date();tx.update(ref,{phase:'done',pickupLabel:'已完成',paidAmount:o.get('amount'),paidAt:now,deliveredAt:now,receivedBy:uid,updatedBy:uid,updatedAt:now});
     tx.create(ref.collection('events').doc('done'),{actorUid:uid,at:now,phase:'done',method:'現金',amount:o.get('amount')})
    });
    return res.json({id})
