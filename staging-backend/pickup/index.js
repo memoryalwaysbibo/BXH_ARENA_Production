@@ -329,6 +329,7 @@ functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -349,8 +350,10 @@ functions.http('member', async (req,res)=>{
    const binding=await db.collection('bxhTestProductBarcodes').doc(hash).get();
    return res.json({lookupHash:hash,sku:binding.exists?binding.get('sku'):null})
   }
-  const action=req.body?.action;
-  const code=req.body?.barcode;
+  const bindingRequest=req.query.operation==='linkProduct';
+  if(bindingRequest&&(!staff||req.method!=='POST'))return res.sendStatus(403);
+  const action=bindingRequest?'bindBarcode':req.body?.action;
+  const code=bindingRequest?req.body?.productCode:req.body?.barcode;
   if(code!==undefined&&(typeof code!=='string'||!code.length||code.length>160||code!==code.trim()||/[\u0000-\u001f\u007f]/.test(code)||code.startsWith('BXH1:')))return res.status(400).json({error:'invalid-barcode'});
   const mapping=code?db.collection('bxhTestProductBarcodes').doc(digest(code)):null;
   if(action==='lookupBarcode'&&staff){
@@ -358,7 +361,7 @@ functions.http('member', async (req,res)=>{
    const known=await mapping.get();
    return res.json({sku:known.exists?known.get('sku'):null})
   }
-  const sku=req.body?.sku??req.query.sku??'BX-10';
+  const sku=bindingRequest?req.body?.productId:(req.body?.sku??req.query.sku??'BX-10');
   const product=productsBySku.get(sku);
   if(!product)return res.status(400).json({error:'unknown-sku'});
   const stock=stockRef(sku),initialStock=openingStock(sku),price=product.price;
@@ -370,7 +373,8 @@ functions.http('member', async (req,res)=>{
    return res.json({catalog,sku,warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
   }
   if(staff&&action==='bindBarcode'){
-   if(!mapping||req.body.confirmBinding!==true)return res.sendStatus(400);
+   if(!mapping)return res.status(400).json({error:'missing-barcode'});
+   if(req.body.confirmBinding!==true)return res.status(400).json({error:'missing-confirmation'});
    await db.runTransaction(async tx=>{
     const [binding,item]=await tx.getAll(mapping,stock);
     if((binding.exists&&binding.get('sku')!==sku)||(item.get('barcode')&&item.get('barcode')!==code))throw Error('barcode-conflict');
