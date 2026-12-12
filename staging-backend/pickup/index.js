@@ -230,6 +230,46 @@ function incoming(p,qty,date,lot,cost=null){let x=p.lots.find(l=>l.date===date&&
 function outgoing(p,qty){if(p.stock<qty)throw Error('庫存不足');let n=qty,total=0,known=true,used=[];p.lots.sort((a,b)=>a.date.localeCompare(b.date));for(let l of p.lots){let t=Math.min(n,l.qty);if(t){used.push({date:l.date,lot:l.lot,qty:t,cost:l.cost??null});if(l.cost==null)known=false;else total+=t*l.cost}l.qty-=t;n-=t;if(n===0)break}if(n!==0)throw Error('批次庫存不一致');p.lots=p.lots.filter(l=>l.qty>0);p.stock-=qty;return {cost:known?round(total):null,used}}
 function round(n){return Math.round((n+Number.EPSILON)*100)/100}
 
+function profileInput(body){
+ const bad=()=>{throw Error('invalid-argument')};
+ if(!body||typeof body!=='object'||Array.isArray(body)||!Number.isSafeInteger(body.revision)||body.revision<0||Object.keys(body).some(k=>!['revision','name','birthday','phone','address'].includes(k)))bad();
+ function field(key,max){
+  const v=body[key];
+  if(typeof v!=='string'||v.length>max||/[\x00-\x1f\x7f]/.test(v))bad();
+  return v.trim()
+ }
+ const name=field('name',50),birthday=field('birthday',10),phone=field('phone',32),address=field('address',200);
+ if(!name)bad();
+ if(birthday){
+  const d=new Date(birthday),today=new Date(Date.now()+28800000).toISOString().slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(birthday)||!Number.isFinite(+d)||d.toISOString().slice(0,10)!==birthday||birthday>today||birthday<'1900-01-01')bad()
+ }
+ if(phone&&(!/^\+?[0-9() .-]+$/.test(phone)||!/^\d{6,15}$/.test(phone.replace(/\D/g,''))))bad();
+ return {name,birthday,phone,address}
+}
+async function ownStaffProfile(req,res,token){
+ const mode=req.query.staffProfile;
+ if(!['self','label'].includes(mode)||(mode==='label'&&req.method!=='GET'))return res.sendStatus(400);
+ const ref=db.collection('bxhTestStaffProfiles').doc(token.uid);
+ if(req.method==='GET'){
+  const snap=await ref.get();
+  const name=snap.get('name')||token.name||operatorInfo(token.uid).split(' · ').at(-1);
+  if(mode==='label')return res.json({staffProfile:'B17',name});
+  return res.json({staffProfile:'B17',name,birthday:snap.get('birthday')||'',phone:snap.get('phone')||'',address:snap.get('address')||'',revision:snap.get('revision')??0})
+ }
+ const fields=profileInput(req.body);
+ const result=await db.runTransaction(async tx=>{
+  const snap=await tx.get(ref),revision=snap.get('revision')??0;
+  if(revision!==req.body.revision){
+   if(revision===req.body.revision+1&&Object.keys(fields).every(k=>snap.get(k)===fields[k]))return revision;
+   return null
+  }
+  tx.set(ref,{...fields,revision:revision+1,updatedAt:new Date(),updatedBy:token.uid});
+  return revision+1
+ });
+ if(result===null)return res.status(409).json({error:'profile-stale'});
+ return res.json({staffProfile:'B17',...fields,revision:result})
+}
 function operatorInfo(id){
  if(!id)return '未記錄';
  return id===STAFF?'S001 · 測試店員':'舊帳號 · '+digest(id).slice(0,10)
@@ -395,7 +435,7 @@ functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14',reports:'B15'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14',reports:'B15',staffProfile:'B17'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -408,6 +448,10 @@ functions.http('member', async (req,res)=>{
  try{token=await (staff?staffAuth:buyerAuth).verifyIdToken(bearer[1])}catch{return res.sendStatus(401)}
  if(token.uid!==uid)return res.sendStatus(403);
  try{
+  if(req.query.staffProfile!==undefined){
+   if(!staff)return res.sendStatus(403);
+   return await ownStaffProfile(req,res,token)
+  }
   if(conversion && req.method==='POST')await exchange(uid,req.body?.amount,req.body?.key);
   if(!cloud)return res.json(await memberProfile(uid));
   if(req.query.report!==undefined){
