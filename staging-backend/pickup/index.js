@@ -329,6 +329,21 @@ async function lastReceiptCost(tx,stock){
  const lots=doc.get('lots')||[];
  return lots.filter(l=>Number.isFinite(l.cost)&&l.cost>=0).sort((a,b)=>a.date.localeCompare(b.date)).at(-1)?.cost??null
 }
+function stockBoardSummary(selected,selectedState,docs,ordersList){
+ const bySku=new Map(docs.map(d=>[d.id,d]));
+ const held=new Map();
+ for(const order of ordersList){
+  if(!['cashHeld','cashReady'].includes(order.get('phase')))continue;
+  for(const item of order.get('items'))held.set(item.sku,(held.get(item.sku)||0)+item.qty)
+ }
+ return catalog.map(({sku})=>{
+  const doc=bySku.get(sku);
+  const available=sku===selected?selectedState.available:doc?doc.get('available'):openingStock(sku);
+  const onHand=sku===selected?selectedState.stock:doc?.get('onHand')??(available+(held.get(sku)||0));
+  if(!Number.isSafeInteger(available)||!Number.isSafeInteger(onHand)||onHand<available||available<0)throw Error('failed-precondition');
+  return {sku,onHand,available}
+ })
+}
 async function warehouseState(tx,sku){
  const stock=stockRef(sku),initialStock=openingStock(sku);
  const doc=await tx.get(stock);
@@ -435,7 +450,7 @@ functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14',reports:'B15',staffProfile:'B17'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14',reports:'B15',staffProfile:'B17',stockBoard:'B18'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -557,15 +572,20 @@ functions.http('member', async (req,res)=>{
   const stock=stockRef(sku),initialStock=openingStock(sku),price=product.price;
   if(req.method==='GET'){
    const query=orders.where('buyerUid','==',process.env.BXH_TEST_UID);
-   const [list,stockDoc]=await Promise.all([query.get(),stock.get()]);
+   const board=staff&&req.query.withBoard==='1';
+   const [list,stockDoc,warehouse,counts]=staff?await db.runTransaction(tx=>Promise.all([
+    tx.get(query),null,warehouseState(tx,sku),
+    board?tx.get(db.collection('bxhTestStock').select('onHand','available')):null
+   ]),{readOnly:true}):await Promise.all([query.get(),stock.get(),null,null]);
+   const stockBoard=board?stockBoardSummary(sku,warehouse,counts.docs,list.docs):undefined;
    const rows=list.docs.map(doc=>{const {receivedBy,updatedBy,...order}=doc.data();return order}).sort((a,b)=>b.time.localeCompare(a.time));
-   const warehouse=staff?await db.runTransaction(tx=>warehouseState(tx,sku)):null;
+
    if(staff&&req.query.withCost==='1')warehouse.lastReceiptCost=await db.runTransaction(tx=>lastReceiptCost(tx,stock));
    if(staff&&req.query.withBinding==='1'){
     try{warehouse.binding=await db.runTransaction(async tx=>bindingState(tx,sku,await tx.get(stock)))}
     catch{warehouse.binding={state:'unavailable'}}
    }
-   return res.json({operator:staff?operatorInfo(token.uid):null,catalog,sku,warehouse,orders:rows,available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
+   return res.json({stockBoard,operator:staff?operatorInfo(token.uid):null,catalog,sku,warehouse,orders:rows,available:staff?warehouse.available:stockDoc.exists?stockDoc.get('available'):initialStock,unit:price,points:staff?null:await checkoutPoints(uid)});
   }
   if(staff&&req.method==='POST'&&action==='replaceBarcode'){
    const {previous,key,confirmChange}=req.body;
