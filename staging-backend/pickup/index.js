@@ -336,7 +336,7 @@ functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -528,25 +528,63 @@ functions.http('member', async (req,res)=>{
    return res.json({key})
   }
   if(action==='receive'&&staff){
-   const {key,qty,date,lot,cost}=req.body;
-   if(typeof key!=='string'||!/^[a-f0-9-]{36}$/i.test(key)||!Number.isSafeInteger(qty)||qty<1||qty>10000||
-     typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||
-     typeof lot!=='string'||!lot.trim()||lot.length>80||!(cost===null||(Number.isFinite(cost)&&cost>=0&&cost<=1e7)))return res.sendStatus(400);
+   const {key,qty,date,cost}=req.body;
+   if(!productsBySku.has(req.body.sku)||typeof key!=='string'||!/^[a-f0-9-]{36}$/i.test(key)||!Number.isSafeInteger(qty)||qty<1||qty>10000||
+     typeof date!=='string'||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||
+     !(cost===null||(Number.isFinite(cost)&&cost>=0&&cost<=1e7)))return res.sendStatus(400);
    const receipt=stock.collection('movements').doc(key);
-   await db.runTransaction(async tx=>{
-    const prev=await tx.get(receipt);if(prev.exists){if(prev.get('qty')!==qty||prev.get('lot')!==lot||prev.get('date')!==date||prev.get('cost')!==cost||(prev.get('barcode')||null)!==(code||null))throw Error('conflict');return}
-    if(mapping){
-     const [binding,productStock]=await tx.getAll(mapping,stock);
-     const previous=productStock.get('barcode');
-     if((previous&&previous!==code)||(binding.exists&&binding.get('sku')!==sku)||(!binding.exists&&req.body.confirmBinding!==true))throw Error('barcode-conflict');
-     const w=await warehouseState(tx,sku);
-     if(!binding.exists)tx.create(mapping,{sku,barcode:code,actorUid:uid,at:new Date()});
-     tx.set(stock,{barcode:code},{merge:true});incoming(w,qty,date,lot,cost);w.available+=qty;persistWarehouse(tx,w,stock);
-    }else{
-    const w=await warehouseState(tx,sku);incoming(w,qty,date,lot,cost);w.available+=qty;persistWarehouse(tx,w,stock);
+   const day=date.replaceAll('-',''),counters=db.collection('bxhTestReceiptCounters');
+   const counter=counters.doc(day),operation=db.collection('bxhTestReceiptIds').doc(key);
+   const lot=await db.runTransaction(async tx=>{
+    const [prev,used]=await tx.getAll(receipt,operation);
+    if(prev.exists){
+     if(prev.get('type')!=='入庫'||prev.get('actorUid')!==uid||prev.get('qty')!==qty||prev.get('date')!==date||prev.get('cost')!==cost||(prev.get('barcode')||null)!==(code||null)||
+       (used.exists?used.get('sku')!==sku||req.body.autoLot!==true||req.body.lot!==undefined:req.body.lot!==prev.get('lot')))throw Error('conflict');
+     return prev.get('lot')
     }
-    tx.create(receipt,{barcode:code||null,type:'入庫',sku,qty,date,lot,cost,actorUid:uid,at:new Date()})
-   });return res.json({sku,key})
+    if(used.exists)throw Error('conflict');
+    if(req.body.autoLot!==true||req.body.lot!==undefined)throw Error('invalid-argument');
+    let binding;
+    if(mapping){
+     const pair=await tx.getAll(mapping,stock);binding=pair[0];
+     const previous=pair[1].get('barcode');
+     if((previous&&previous!==code)||(binding.exists&&binding.get('sku')!==sku)||(!binding.exists&&req.body.confirmBinding!==true))throw Error('barcode-conflict')
+    }
+    const w=await warehouseState(tx,sku);
+    const current=await tx.get(counter);
+    let last=current.get('last')??0;
+    if(!current.exists){
+     const baseline=counters.doc('legacy'),initial=await tx.get(baseline);
+     let high=initial.get('high')||{};
+     if(!initial.exists){
+      // One-time high-water marks include sold-out manual receipts.
+      const track=value=>{
+       const match=/^([0-9]{8})-([0-9]{3,})$/.exec(String(value||''));
+       if(match&&Number.isSafeInteger(Number(match[2])))high[match[1]]=Math.max(high[match[1]]||0,Number(match[2]))
+      };
+      const stocks=await tx.get(db.collection('bxhTestStock').select('lots'));
+      await Promise.all(stocks.docs.map(async doc=>{
+       for(const batch of doc.get('lots')||[])track(batch.lot);
+       const history=await tx.get(doc.ref.collection('movements').where('type','==','入庫').select('lot'));
+       history.docs.forEach(d=>track(d.get('lot')))
+      }));
+      tx.create(baseline,{high,at:new Date()})
+     }
+     last=high[day]||0
+    }
+    if(!Number.isSafeInteger(last)||last<0||!Number.isSafeInteger(last+1))throw Error('failed-precondition');
+    const lot=day+'-'+String(last+1).padStart(3,'0'),at=new Date();
+    tx.set(counter,{last:last+1,at});
+    tx.create(operation,{sku,lot,at,actorUid:uid});
+    if(mapping){
+     if(!binding.exists)tx.create(mapping,{sku,barcode:code,actorUid:uid,at});
+     tx.set(stock,{barcode:code},{merge:true})
+    }
+    incoming(w,qty,date,lot,cost);w.available+=qty;persistWarehouse(tx,w,stock);
+    tx.create(receipt,{barcode:code||null,type:'入庫',sku,qty,date,lot,cost,actorUid:uid,at});
+    return lot
+   });
+   return res.json({sku,key,lot})
   }
   if(action==='issue'&&!staff){
    const secret=randomBytes(24).toString('hex'),expires=Date.now()+120000;
