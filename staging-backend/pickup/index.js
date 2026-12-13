@@ -478,11 +478,74 @@ async function createProduct(body,uid){
  });
  return {sku,key}
 }
+// B24: isolated test profile keyed by the verified ARENA player, never by an input UID.
+const profileFields={realName:50,gameId:32,phone:10,birthDate:10,gender:6,region:32,address:160};
+function testProfileRef(uid){
+ return db.collection('bxhTestMembers').doc(uid).collection('simulation').doc('arenaProfileV1')
+}
+function testProfile(snap){
+ const data=snap.data()||{};
+ const fields=Object.fromEntries(Object.keys(profileFields).map(k=>[k,data[k]||'']));
+ fields.phone=fields.phone||'0900000000';
+ return {fields,revision:data.revision||0}
+}
+function profileSummary(fields){
+ return {name:fields.gameId||fields.realName||'測試會員 01',masked:'09•• ••• '+fields.phone.slice(-3)}
+}
+function profilePatch(patch){
+ const bad=()=>{throw Error('invalid-argument')};
+ if(!patch||typeof patch!=='object'||Array.isArray(patch)||!Object.keys(patch).length)bad();
+ const out={};
+ for(const [k,v] of Object.entries(patch)){
+  if(!Object.hasOwn(profileFields,k)||typeof v!=='string'||!v.trim()||v.length>profileFields[k]||/[\x00-\x1f\x7f]/.test(v))bad();
+  const value=v.trim();
+  if(k==='phone'&&!/^090000\d{4}$/.test(value))bad();
+  if(k==='gender'&&!['female','male','other'].includes(value))bad();
+  if(k==='birthDate'&&(!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'1900-01-01'||value>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date())||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value))bad();
+  out[k]=value
+ }
+ return out
+}
+async function sharedMember(req,res,actor,staff){
+ const buyer=process.env.BXH_TEST_UID;
+ if(!buyer||req.method!=='POST')return res.sendStatus(403);
+ const b=req.body||{}, write=b.action==='saveProfile';
+ if(!['readProfile','saveProfile'].includes(b.action)||Object.keys(b).some(k=>!['action','grant','revision','patch','consent','view'].includes(k)))return res.sendStatus(400);
+ if(staff&&(!/^[a-f0-9]{48}$/.test(b.grant||'')||typeof b.grant!=='string'))return res.sendStatus(403);
+ if(!staff&&actor!==buyer)return res.sendStatus(403);
+ const changes=write?profilePatch(b.patch):{};
+ const ref=testProfileRef(buyer);
+ const result=await db.runTransaction(async tx=>{
+  if(staff){
+   const g=await tx.get(db.collection('bxhTestPosSessions').doc(digest(b.grant)));
+   if(!g.exists||g.get('staff')!==actor||g.get('buyer')!==buyer||g.get('orderId')||!(g.get('expires')>Date.now()))throw Error('invalid-code')
+  }
+  const {fields,revision}=testProfile(await tx.get(ref));
+  let version=revision;
+  if(write){
+   if(b.revision!==revision)throw Error('conflict');
+   if(staff&&(b.consent!==true||Object.keys(changes).some(k=>fields[k]||k==='phone')))throw Error('permission-denied');
+   const patch={...changes},at=new Date();
+   if(patch.realName)Object.assign(patch,{realNameVerified:false,realNameVerifiedAt:null,realNameVerifiedBy:null,profileCompleted:true});
+   if(patch.gameId)patch.nickname=patch.gameId;
+   if(patch.gameId||patch.realName)patch.displayName=patch.gameId||fields.gameId||patch.realName;
+   if(patch.phone)patch.phoneVerified=false;
+   version++;
+   tx.set(ref,{...patch,revision:version,updatedAt:at.getTime()},{merge:true});
+   tx.create(ref.collection('audit').doc(String(version)),{actor,at,fields:Object.keys(changes),role:staff?'staff':'player',source:staff?'pos':b.view==='arena'?'arena-preview':'shop',consent:staff});
+   Object.assign(fields,changes)
+  }
+  const missing=Object.keys(fields).filter(k=>!fields[k]);
+  return {profile:'B24',revision:version,missing,...profileSummary(fields),fields:staff?Object.fromEntries(missing.map(k=>[k,''])):fields}
+ });
+ return res.json(result)
+}
+
 functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14',reports:'B15',staffProfile:'B17',stockBoard:'B18',createProduct:'B19'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14',reports:'B15',staffProfile:'B17',stockBoard:'B18',memberProfile:'B24',createProduct:'B19'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -495,6 +558,7 @@ functions.http('member', async (req,res)=>{
  try{token=await (staff?staffAuth:buyerAuth).verifyIdToken(bearer[1])}catch{return res.sendStatus(401)}
  if(token.uid!==uid)return res.sendStatus(403);
  try{
+  if(cloud&&req.query.operation==='memberProfile')return await sharedMember(req,res,token.uid,staff);
   if(req.query.staffProfile!==undefined){
    if(!staff)return res.sendStatus(403);
    return await ownStaffProfile(req,res,token)
@@ -544,19 +608,22 @@ functions.http('member', async (req,res)=>{
    const desk=db.collection('bxhTestPosSessions');
    if(action==='posMember'){
     const {phone,qr}=req.body;
-    const mobile=phone==='0900000000'&&qr===undefined;
+    const mobile=typeof phone==='string'&&/^090000\d{4}$/.test(phone)&&qr===undefined;
     if(!mobile&&(phone!==undefined||typeof qr!=='string'||!/^BXH1:[0-9a-f]{48}$/.test(qr)))return res.status(404).json({error:'unknown-member'});
     const grant=randomBytes(24).toString('hex'),expires=Date.now()+900000;
     const points=await checkoutPoints(buyer);
-    await db.runTransaction(async tx=>{
+    const summary=await db.runTransaction(async tx=>{
+     const {fields}=testProfile(await tx.get(testProfileRef(buyer)));
+     if(mobile&&fields.phone!==phone)throw Error('not-found');
      if(!mobile){
       const ref=db.collection('bxhPickupCodes').doc(buyer),c=await tx.get(ref);
       if(!c.exists||c.get('hash')!==digest(qr.slice(5))||!(c.get('expires')>Date.now()))throw Error('invalid-code');
       tx.delete(ref)
      }
      tx.create(desk.doc(digest(grant)),{buyer,staff:uid,expires,via:mobile?'phone':'qr'})
+     return profileSummary(fields)
     });
-    return res.json({grant,expires,points,name:'測試會員 01',masked:'09•• ••• 000'})
+    return res.json({grant,expires,points,...summary})
    }
    const {grant,lines,totalCents}=req.body;
    if(typeof grant!=='string'||!/^[0-9a-f]{48}$/.test(grant)||!Array.isArray(lines)||!lines.length||lines.length>catalog.length||!Number.isSafeInteger(totalCents))throw Error('invalid-argument');
