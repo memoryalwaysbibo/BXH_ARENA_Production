@@ -36,13 +36,90 @@
 .prod .cartAdd:disabled{background:#e2e6e5;border-color:#ced5d3;color:#56605e;opacity:1;cursor:not-allowed}
 .prod .pickQty output{font-size:14px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
 .prod .pickQty button:last-child{font-weight:700}
-</style><header>BXH · 測試站 B23<h1>BXH 商城</h1></header>
+.sharedProfile{border:1px solid #cbdfd5;padding:12px;background:#f5faf7;border-radius:12px;margin:10px 0}
+.sharedProfile summary{font-weight:700;color:#154b40;cursor:pointer;line-height:2}
+.sharedFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
+.sharedFields label{min-width:0;font-size:14px}.sharedFields :is(input,select){display:block;width:100%;min-width:0;font-size:16px;background:white;color:#203c36}
+.sharedFields label:last-child{grid-column:1/-1}.sharedProfile .accept input{width:auto}
+.sharedProfile [hidden],.sharedProfile[hidden]{display:none!important}
+.sharedProfile button[type=button]{background:white;color:#154b40}.sharedProfile p{color:#165344;font-size:14px}
+</style><header>BXH · 測試站 B24<h1>BXH 商城</h1></header>
 <section id="login" hidden><h2>登入 ARENA 測試玩家</h2><form id="form"><label>Email<input name="email" autocomplete="username" type="email" required></label><label>密碼<input name="password" autocomplete="current-password" type="password" required></label><button>登入</button></form><button id="google">使用 Google 登入</button></section>
 <section id="merchant" hidden><h2>門市訂單</h2><p>店家操作模擬 · 僅顯示此瀏覽器的測試訂單</p><label>查找訂單<input id="merchantSearch" type="search" placeholder="訂單號碼、付款方式或商品"></label><div id="merchantList"></div><p id="merchantMsg" role="status"></p><button id="createSample">建立一筆現金測試單</button></section><section id="lobby" hidden><button id="enterShop" type="button" disabled>BXH 商城</button> <button id="logout">登出</button></section>
-<p role="status" id="status">正在準備登入…</p><section id="shop" hidden><nav id="mainNav" aria-label="商城導覽"><button type="button" aria-controls="productsPanel">商城</button><button type="button" aria-controls="cartPanel">購物車<span id="bagQty"></span></button><button type="button" aria-controls="ordersPanel">我的訂單</button><button type="button" aria-controls="memberPanel">會員中心</button></nav><div id="memberPanel" hidden><h2>會員中心</h2><div id="walletSummary"><div>可用紅利<strong id="points"></strong><button id="toExchange">點數兌換</button></div><div>累積新增<strong id="earnedSum" class="credit"></strong></div><div>累積抵扣<strong id="spentSum" class="debit"></strong></div></div><details id="exchangeBox"><summary>點數兌換</summary><p>50 ARENA 活躍積分 ＝ 1 紅利點數 ＝ NT$1 折抵額</p><p id="actBalance"></p><label>要兌換的活躍積分<input id="actAmount" type="number" min="50" step="50" value="500"></label><p id="actPreview"></p><button id="actSubmit" type="button">確認兌換</button><p role="status" id="actMsg"></p><ul id="actHistory"></ul></details><div id="ledgerHeading"><h3>紅利明細</h3><button id="ledgerRefresh" type="button">更新</button></div><p id="ledgerNotice" role="status"></p><table id="rewardTable"><thead><tr><th>項次</th><th>新增／抵扣</th><th>詳細</th></tr></thead><tbody id="rewardLedger"></tbody></table></div><div id="ordersPanel" hidden><div class="orderHead"><h2>我的訂單</h2><a id="pickupOrders" href="?pickup=buyer&amp;v=B23">出示取件 QR</a></div><p id="orderReceipt" role="status"></p><div id="orderFilters" role="group" aria-label="訂單狀態"><button aria-pressed="true">全部</button><button aria-pressed="false">待付款</button><button aria-pressed="false">待出貨</button><button aria-pressed="false">待收貨</button><button aria-pressed="false">已完成</button></div><div class="orderControls"><input aria-label="搜尋訂單" id="findOrder" type="search" placeholder="單號、商品或狀態"><select aria-label="訂單排序" id="sortOrder"><option value="new">最新優先</option><option value="old">最早優先</option><option value="high">金額由高到低</option><option value="low">金額由低到高</option></select></div><div class="orderHead"><span id="resultCount"></span><span id="orderSync" role="status"></span></div><div id="orders"></div><p id="emptyOrders" hidden>找不到符合的訂單</p><dialog id="orderInfo" aria-labelledby="orderTitle"><div class="orderHead"><button id="closeOrder">返回我的訂單</button><button id="toLedger" hidden>返回紅利明細</button></div><h2 id="orderTitle"></h2><p id="orderMeta"></p><ul id="orderLines"></ul><dl id="orderTotals"></dl><div id="orderFlow"></div></dialog></div><div id="cartPanel" hidden><h2 id="bagTitle">購物車</h2><small>測試訂單會保存在這個瀏覽器，使用同一個 ARENA 帳號登入可查回。</small><div id="cartContents"><ul id="basket"></ul><p id="basketTotal" aria-live="polite"></p><button id="review">購物車結帳</button></div><div id="checkout" hidden><h3>確認測試訂單</h3><ul id="items"></ul><p id="total"></p><fieldset><legend>測試付款方式</legend><label><input style="width:auto" type="radio" name="method" value="現金" checked> 現金</label><label><input style="width:auto" type="radio" name="method" value="LINE Pay" > LINE Pay</label><label><input style="width:auto" type="radio" name="method" value="轉帳" > 轉帳</label></fieldset><small>店家備好貨後才可取件。LINE Pay 模擬付款暫留 5 分鐘。</small><button id="confirm">送出測試訂單</button> <button id="cancel">取消</button></div><p role="status" id="shopping-status"></p></div><div id="productsPanel"><div class="searchTools"><input type="search" id="skuSearch" placeholder="搜尋商品名稱或編號" aria-label="搜尋商品"><select id="skuSort" aria-label="商品排序"><option value="code">編號排序</option><option value="new">最新發售</option><option value="low">價格低到高</option></select></div><div id="filters" role="group" aria-label="商品篩選"><button type="button" aria-pressed="true">全部</button><button type="button" aria-pressed="false">新品</button><button type="button" aria-pressed="false">現貨</button><button type="button" aria-pressed="false">缺貨</button></div><div id="series" role="group" aria-label="商品系列"><button type="button" aria-pressed="false">BX</button><button type="button" aria-pressed="false">UX</button><button type="button" aria-pressed="false">CX</button></div><small>庫存及售價為測試資料 · 點選品名查看商品</small><dialog id="detail" aria-labelledby="detailTitle"><button id="backList" type="button">‹ 返回商品一覽</button><h2 id="detailTitle"></h2><img id="photo" alt=""><p id="photoStatus"></p><h3>詳細說明</h3><p id="description"></p><p id="detailPrice"></p><details id="detailNotes"><summary>備註</summary><p id="release"></p></details><div id="detailActions"></div><p role="status" id="detailStatus"></p></dialog><p role="status" id="catalogNotice"></p><p id="count"></p><div id="catalog"></div></div></section>
+<p role="status" id="status">正在準備登入…</p><section id="shop" hidden><nav id="mainNav" aria-label="商城導覽"><button type="button" aria-controls="productsPanel">商城</button><button type="button" aria-controls="cartPanel">購物車<span id="bagQty"></span></button><button type="button" aria-controls="ordersPanel">我的訂單</button><button type="button" aria-controls="memberPanel">會員中心</button></nav><div id="memberPanel" hidden><h2>會員中心</h2><div id="profileMount"></div><div id="walletSummary"><div>可用紅利<strong id="points"></strong><button id="toExchange">點數兌換</button></div><div>累積新增<strong id="earnedSum" class="credit"></strong></div><div>累積抵扣<strong id="spentSum" class="debit"></strong></div></div><details id="exchangeBox"><summary>點數兌換</summary><p>50 ARENA 活躍積分 ＝ 1 紅利點數 ＝ NT$1 折抵額</p><p id="actBalance"></p><label>要兌換的活躍積分<input id="actAmount" type="number" min="50" step="50" value="500"></label><p id="actPreview"></p><button id="actSubmit" type="button">確認兌換</button><p role="status" id="actMsg"></p><ul id="actHistory"></ul></details><div id="ledgerHeading"><h3>紅利明細</h3><button id="ledgerRefresh" type="button">更新</button></div><p id="ledgerNotice" role="status"></p><table id="rewardTable"><thead><tr><th>項次</th><th>新增／抵扣</th><th>詳細</th></tr></thead><tbody id="rewardLedger"></tbody></table></div><div id="ordersPanel" hidden><div class="orderHead"><h2>我的訂單</h2><a id="pickupOrders" href="?pickup=buyer&amp;v=B23">出示取件 QR</a></div><p id="orderReceipt" role="status"></p><div id="orderFilters" role="group" aria-label="訂單狀態"><button aria-pressed="true">全部</button><button aria-pressed="false">待付款</button><button aria-pressed="false">待出貨</button><button aria-pressed="false">待收貨</button><button aria-pressed="false">已完成</button></div><div class="orderControls"><input aria-label="搜尋訂單" id="findOrder" type="search" placeholder="單號、商品或狀態"><select aria-label="訂單排序" id="sortOrder"><option value="new">最新優先</option><option value="old">最早優先</option><option value="high">金額由高到低</option><option value="low">金額由低到高</option></select></div><div class="orderHead"><span id="resultCount"></span><span id="orderSync" role="status"></span></div><div id="orders"></div><p id="emptyOrders" hidden>找不到符合的訂單</p><dialog id="orderInfo" aria-labelledby="orderTitle"><div class="orderHead"><button id="closeOrder">返回我的訂單</button><button id="toLedger" hidden>返回紅利明細</button></div><h2 id="orderTitle"></h2><p id="orderMeta"></p><ul id="orderLines"></ul><dl id="orderTotals"></dl><div id="orderFlow"></div></dialog></div><div id="cartPanel" hidden><h2 id="bagTitle">購物車</h2><small>測試訂單會保存在這個瀏覽器，使用同一個 ARENA 帳號登入可查回。</small><div id="cartContents"><ul id="basket"></ul><p id="basketTotal" aria-live="polite"></p><button id="review">購物車結帳</button></div><div id="checkout" hidden><h3>確認測試訂單</h3><ul id="items"></ul><p id="total"></p><fieldset><legend>測試付款方式</legend><label><input style="width:auto" type="radio" name="method" value="現金" checked> 現金</label><label><input style="width:auto" type="radio" name="method" value="LINE Pay" > LINE Pay</label><label><input style="width:auto" type="radio" name="method" value="轉帳" > 轉帳</label></fieldset><small>店家備好貨後才可取件。LINE Pay 模擬付款暫留 5 分鐘。</small><button id="confirm">送出測試訂單</button> <button id="cancel">取消</button></div><p role="status" id="shopping-status"></p></div><div id="productsPanel"><div class="searchTools"><input type="search" id="skuSearch" placeholder="搜尋商品名稱或編號" aria-label="搜尋商品"><select id="skuSort" aria-label="商品排序"><option value="code">編號排序</option><option value="new">最新發售</option><option value="low">價格低到高</option></select></div><div id="filters" role="group" aria-label="商品篩選"><button type="button" aria-pressed="true">全部</button><button type="button" aria-pressed="false">新品</button><button type="button" aria-pressed="false">現貨</button><button type="button" aria-pressed="false">缺貨</button></div><div id="series" role="group" aria-label="商品系列"><button type="button" aria-pressed="false">BX</button><button type="button" aria-pressed="false">UX</button><button type="button" aria-pressed="false">CX</button></div><small>庫存及售價為測試資料 · 點選品名查看商品</small><dialog id="detail" aria-labelledby="detailTitle"><button id="backList" type="button">‹ 返回商品一覽</button><h2 id="detailTitle"></h2><img id="photo" alt=""><p id="photoStatus"></p><h3>詳細說明</h3><p id="description"></p><p id="detailPrice"></p><details id="detailNotes"><summary>備註</summary><p id="release"></p></details><div id="detailActions"></div><p role="status" id="detailStatus"></p></dialog><p role="status" id="catalogNotice"></p><p id="count"></p><div id="catalog"></div></div></section>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+function profileEditor(host,auth,staff,after){
+ const labels={realName:'姓名',gameId:'暱稱',phone:'測試手機',birthDate:'生日',gender:'性別',region:'地區',address:'通訊地址'};
+ const arena=route.get('view')==='arena-profile';
+ const box=document.createElement('details');
+ box.className='sharedProfile';
+ box.innerHTML='<summary></summary><small>僅限虛構測試資料，未連接正式會員主檔。</small><p role="status"></p><form autocomplete="off"><div class="sharedFields"></div><label class="accept"><input type="checkbox">會員本人已同意補填</label><button type="submit">儲存變更</button> <button type="button">重新讀取</button></form>';
+ host.append(box);
+ const form=box.querySelector('form'),title=box.querySelector('summary'),note=box.querySelector('p'),grid=form.firstElementChild,accept=form.querySelector('label'),consent=accept.firstElementChild,save=form.querySelector('button'),reload=form.lastElementChild;
+ if(!staff&&!arena){
+  const link=document.createElement('a');link.href='?view=arena-profile';link.target='_blank';link.rel='noopener';link.textContent='開啟 ARENA 會員資料模擬頁 ↗';box.append(link)
+ }
+ const heading=staff?'協助補填會員資料':arena?'ARENA 會員資料模擬':'會員資料';
+ let grant='',record=null,busy=false,sequence=0,dirty=false,expiry;
+ function reset(){
+  sequence++;grid.inert=false;save.disabled=false;grant='';dirty=busy=false;record=null;grid.replaceChildren();title.textContent=heading;note.textContent='';box.open=false;box.hidden=staff;consent.checked=false;accept.hidden=true;save.hidden=true;reload.disabled=false;clearTimeout(expiry)
+ }
+ reset();
+ function draw(data){
+  record=data;dirty=false;consent.checked=false;grid.replaceChildren();
+  title.textContent=heading+' · '+(7-data.missing.length)+'/7';
+  for(const [key,label] of Object.entries(labels)){
+   if(!Object.hasOwn(data.fields,key))continue;
+   const wrap=document.createElement('label'),input=document.createElement(key==='gender'?'select':'input');
+   wrap.textContent=label;input.name=key;
+   if(key==='gender'){for(const [v,t] of [['','未填寫'],['female','女'],['male','男'],['other','其他']])input.add(new Option(t,v))}
+   else{input.type=key==='birthDate'?'date':key==='phone'?'tel':'text';input.maxLength={phone:10,realName:50,address:160}[key]||32;input.placeholder=key==='phone'?'090000 加四位數字':'尚未填寫'}
+   input.value=data.fields[key];wrap.append(input);grid.append(wrap)
+  }
+  accept.hidden=!staff||!grid.childElementCount;save.hidden=!grid.childElementCount;
+  note.textContent=(staff&&!grid.childElementCount?'資料已齊全':'已讀取')+' · 版本 '+data.revision;
+  after?.(data)
+ }
+ async function sync(write=false){
+  const user=auth.currentUser;
+  if(!user||busy||staff&&!grant)return;
+  const payload={action:write?'saveProfile':'readProfile',view:arena?'arena':'shop'};
+  if(staff)payload.grant=grant;
+  if(write){
+   if(!record)return;
+   const patch={};
+   for(const input of grid.querySelectorAll('input,select')){
+    const v=input.value.trim();if(v&&v!==record.fields[input.name])patch[input.name]=v
+   }
+   if(!Object.keys(patch).length){note.textContent='沒有可儲存的變更，空白不會清除原值。';return}
+   if(staff&&!consent.checked){note.textContent='請先取得會員本人同意。';return}
+   Object.assign(payload,{patch,revision:record.revision,consent:staff&&consent.checked})
+  }
+  const stamp=++sequence,active=()=>stamp===sequence&&user===auth.currentUser;
+  busy=true;save.disabled=reload.disabled=true;grid.inert=true;note.textContent=write?'儲存中…':'讀取中…';
+  try{
+   const token=await user.getIdToken();if(!active())return;
+   const resp=await fetch('/api/member?flow=pickup&role='+(staff?'staff':'buyer')+'&operation=memberProfile&sku=B24-PROFILE',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store',signal:AbortSignal.timeout(15000)});
+   if(!active())return;
+   const data=await resp.json().catch(()=>({}));if(!active())return;
+   if(data.error==='unknown-sku'){note.textContent='尚待啟用 B24 測試服務。';return}
+   if(!resp.ok||data.profile!=='B24'){
+    note.textContent=({409:'其他入口已更新，請先記下修改內容，再重新讀取。',410:'門市查詢已失效，請重新查詢會員。',403:'此帳號沒有這項權限。',401:'請重新登入。',400:'請檢查日期和測試手機（090000 加四位數字）。'})[resp.status]||'目前無法核對資料，請重新讀取。';return
+   }
+   draw(data);if(write)note.textContent='已儲存 · 版本 '+data.revision
+  }catch{if(active())note.textContent='連線中斷，請重新讀取確認結果。'}
+  finally{if(active()){busy=false;save.disabled=reload.disabled=grid.inert=false}}
+ }
+ form.oninput=()=>{dirty=true};
+ form.onsubmit=e=>{e.preventDefault();sync(true)};
+ reload.onclick=()=>{if(!dirty||confirm('重新讀取將捨棄尚未儲存的內容，繼續？'))sync()};
+ function refresh(){if(box.open&&!box.closest('[hidden]')&&!dirty&&!document.hidden)sync()}
+ box.ontoggle=refresh;window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
+ return {reset,refresh,open(){box.open=true},bind(m){reset();if(!m)return;grant=m.grant;box.hidden=false;expiry=setTimeout(reset,Math.max(0,m.expires-Date.now()))}}
+}
+
 const route=new URLSearchParams(location.search), oldStaff=route.get('view')==='merchant';
 const staffURL='?pickup=staff&v=B23',buyerURL='?view=shop&v=B23',homeURL='?view=entry&v=B23';
 const modeURL=(staff)=>staff?staffURL:buyerURL;
@@ -62,7 +139,7 @@ function roleLinks(current){
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 if(!route.has('pickup')&&(!route.get('view')||route.get('view')==='entry')){
  document.title='BXH｜統一入口';
- document.body.innerHTML=`<main id="roleHome"><header><small>BXH　/　測試站 B23</small><h1>選擇身分</h1>請選擇要使用的介面</header><nav aria-label="登入入口">
+ document.body.innerHTML=`<main id="roleHome"><header><small>BXH　/　測試站 B24</small><h1>選擇身分</h1>請選擇要使用的介面</header><nav aria-label="登入入口">
  <a href="${buyerURL}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l2 13H3L5 8Z"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg><b>買家</b><span>BXH 商城</span><span>下單・取件・紅利</span></a>
  <a href="${staffURL}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 21V8l10-5 10 5v13H2Z"/><path d="M6 21V11h12v10M6 14h12M6 17h12"/></svg><b>賣家</b><span>倉儲工作台</span><span>庫存・結帳・訂單</span></a>
  </nav><p>買家使用 ARENA 帳號，賣家使用獨立員工帳號。切換介面會保留登入，共用裝置請分別登出。</p></main>`;
@@ -78,7 +155,7 @@ if(!route.has('pickup')&&(!route.get('view')||route.get('view')==='entry')){
  if(staff){modeBar.querySelector('[aria-current]')?.remove()}
  else{
   el('access').insertAdjacentHTML('afterbegin','<h2>買家登入</h2><p>使用 ARENA 測試玩家帳號</p>');
-  document.querySelector('header').firstChild.textContent='BXH  /  雲端取件 · 測試站 B23';
+  document.querySelector('header').firstChild.textContent='BXH  /  雲端取件 · 測試站 B24';
   const note=document.createElement('p');note.id='roleNote';modeBar.after(note);
   modeBar.addEventListener('click',e=>{if(e.target.closest('a')&&pending){e.preventDefault();alert('訂單送出中，請稍候。')}})
  }
@@ -125,7 +202,7 @@ if(!route.has('pickup')&&(!route.get('view')||route.get('view')==='entry')){
   }
   if(!res.ok&&['posMember','posQuote','posSale'].includes(body?.action)){
    const d=await res.json().catch(()=>({}));
-   const msgs={'unknown-member':'查無測試會員，請核對手機號碼。','invalid-code':'會員驗證已過期或已使用，請重新查詢。','insufficient-stock':'可售庫存不足，請調整數量。未扣庫。','barcode-conflict':'條碼對應已改變，請移除後重掃。','price-changed':'售價已更新，請重新載入後核對。','invalid-argument':'商品資料不正確，請重新掃描。'};
+   const msgs={'not-found':'查無測試會員，請核對手機號碼。','unknown-member':'查無測試會員，請核對手機號碼。','invalid-code':'會員驗證已過期或已使用，請重新查詢。','insufficient-stock':'可售庫存不足，請調整數量。未扣庫。','barcode-conflict':'條碼對應已改變，請移除後重掃。','price-changed':'售價已更新，請重新載入後核對。','invalid-argument':'商品資料不正確，請重新掃描。'};
    const e=Error(msgs[d.error]||'現場服務暫時無法使用。');e.rejected=!!msgs[d.error];e.expired=d.error==='invalid-code';throw e
   }
   if(res.status===400&&body?.action==='issue')throw Error('此測試函式未接受出碼要求，請確認已部署支援會員 QR 的版本。');
@@ -472,7 +549,7 @@ if(!route.has('pickup')&&(!route.get('view')||route.get('view')==='entry')){
  let openStock, switchDesk=()=>{},updateDesk=()=>{},resetDesk=()=>{};
  if(staff){
   document.body.classList.add('desk');
-  document.querySelector('header').firstChild.textContent='BXH  /  店家模式 · 測試站 B23';
+  document.querySelector('header').firstChild.textContent='BXH  /  店家模式 · 測試站 B24';
   form.querySelector('button').textContent='員工登入';
   el('access').insertAdjacentHTML('afterbegin','<h2>店員登入</h2><p>請使用獨立的測試員工帳號</p>');
   const wh=el('whBalance').closest('section'),orders=el('rows').closest('section'),lots=el('whLots').closest('details');
@@ -608,8 +685,9 @@ if(!route.has('pickup')&&(!route.get('view')||route.get('view')==='entry')){
   tools.innerHTML='<input type="search" id="deskSearch" placeholder="搜尋訂單尾碼、品名或編號" aria-label="搜尋訂單"><nav id="phaseNav" aria-label="訂單篩選"><button data-tab="all">全部</button><button data-tab="cashWait">訂單確認</button><button data-tab="cashHeld">待備貨</button><button data-tab="cashReady">可取件</button><button data-tab="done">已完成</button></nav><p id="found"></p>';
   orders.insertBefore(tools,el('rows'));
   const pos=document.createElement('section');pos.id='pos';pos.hidden=true;main.append(pos);
-  pos.innerHTML='<div class="posTitle"><h2>現場結帳</h2><button id="posClear">清空本單</button></div><p id="posGate">正在確認收銀服務…</p><h3>01　會員資料</h3><form id="posMember"><button type="button" id="posQR">掃會員 QR</button><input id="posPhone" type="text" autocomplete="off" placeholder="手機或掃描器輸入" aria-label="會員手機或會員 QR"><button>查詢</button></form><small>測試手機 0900000000 · 僅供店員查詢</small><p id="posWho">尚未選取會員</p><h3>02　商品登載</h3><form id="posProduct"><button type="button" id="posCam">掃商品條碼</button><input id="posCode" autocomplete="off" placeholder="輸入或掃描條碼" aria-label="商品包裝條碼"><button>加入</button></form><video id="posVideo" hidden playsinline muted></video><button id="posStop" hidden>停止掃描</button><p id="posMsg" role="status"></p><div class="posTable"><table><thead><tr><th>項次</th><th>品名</th><th>價格</th><th>數量</th><th>總計</th></tr></thead><tbody id="posLines"></tbody></table></div><div id="posSum"></div><button id="posPay" disabled>結帳</button><p id="posReceipt" role="status"></p>';
+  pos.innerHTML='<div class="posTitle"><h2>現場結帳</h2><button id="posClear">清空本單</button></div><p id="posGate">正在確認收銀服務…</p><h3>01　會員資料</h3><form id="posMember"><button type="button" id="posQR">掃會員 QR</button><input id="posPhone" type="text" autocomplete="off" placeholder="手機或掃描器輸入" aria-label="會員手機或會員 QR"><button>查詢</button></form><small>初始測試手機 0900000000 · 修改後請用新號碼</small><p id="posWho">尚未選取會員</p><div id="memberAssist"></div><h3>02　商品登載</h3><form id="posProduct"><button type="button" id="posCam">掃商品條碼</button><input id="posCode" autocomplete="off" placeholder="輸入或掃描條碼" aria-label="商品包裝條碼"><button>加入</button></form><video id="posVideo" hidden playsinline muted></video><button id="posStop" hidden>停止掃描</button><p id="posMsg" role="status"></p><div class="posTable"><table><thead><tr><th>項次</th><th>品名</th><th>價格</th><th>數量</th><th>總計</th></tr></thead><tbody id="posLines"></tbody></table></div><div id="posSum"></div><button id="posPay" disabled>結帳</button><p id="posReceipt" role="status"></p>';
   let member=null,busy=false,uncertain=null,catalogue=[],epoch=0,enabled=false;
+  const assistantEditor=profileEditor(el('memberAssist'),auth,true,d=>{if(member){member.name=d.name;member.masked=d.masked;el('posWho').textContent=d.name+' · '+d.masked+' · 紅利 '+member.points+' 點'}});
   const bag=new Map(),say=s=>el('posMsg').textContent=s,field=el('posCode');
   const money=c=>'NT$'+(c/100).toLocaleString('zh-TW',{maximumFractionDigits:2});
   const total=()=>[...bag.values()].reduce((v,x)=>v+x.cents*x.qty,0);
@@ -639,7 +717,7 @@ if(!route.has('pickup')&&(!route.get('view')||route.get('view')==='entry')){
    el('posPay').textContent=uncertain?'核對原單 · 同筆重試':'結帳 · 現金 '+money(total())
   }
   function clearPos(){
-   epoch++;member=null;bag.clear();uncertain=null;busy=false;field.value='';el('posPhone').value='';el('posReceipt').textContent='';say('');paint()
+   assistantEditor.reset();epoch++;member=null;bag.clear();uncertain=null;busy=false;field.value='';el('posPhone').value='';el('posReceipt').textContent='';say('');paint()
   }
   function initPos(user){
    enabled=false;clearPos();if(!user)return;
@@ -658,11 +736,11 @@ if(!route.has('pickup')&&(!route.get('view')||route.get('view')==='entry')){
    busy=true;paint();say('查詢中…');
    try{
     if(kind==='member'){
-     member=null;el('posPhone').value='';
+     assistantEditor.reset();member=null;el('posPhone').value='';
      const m=await call(user,{action:'posMember',...(value.startsWith('BXH1:')?{qr:value}:{phone:value.replace(/[ -]/g,'')})});
      if(stamp!==epoch)return;
      if(!m.grant)throw Error('會員查詢未完成');
-     member=m;say('已帶入會員，請核對後掃商品。')
+     member=m;assistantEditor.bind(m);say('已帶入會員，請核對後掃商品。')
     }else{
      const code=value.normalize('NFKC');
      if(code.startsWith('BXH1:')||code.length>160)throw Error('請掃商品條碼');
@@ -1098,7 +1176,7 @@ const shopModes=roleLinks('buyer');
 shopModes.querySelector('[aria-current]')?.remove();
 document.body.classList.add('mobileShop');
 const mast=document.querySelector('header');
-mast.innerHTML='<h1><b>BXH</b> 商城</h1><small>測試站 B23.4</small><details><summary>選單</summary><div></div></details>';
+mast.innerHTML='<h1><b>BXH</b> 商城</h1><small>測試站 B24</small><details><summary>選單</summary><div></div></details>';
 mast.querySelector('div').append(shopModes,q('logout'));
 q('enterShop').hidden=true;
 function guardShopExit(e){
@@ -1109,10 +1187,14 @@ function guardShopExit(e){
 shopModes.addEventListener('click',guardShopExit);
 q('pickupOrders').addEventListener('click',guardShopExit);
 const auth=getAuth(initializeApp(await (await fetch('./arena-config.json')).json()));
+const customerEditor=profileEditor(q('profileMount'),auth,false);
+if(route.get('view')==='arena-profile'){
+ q('memberPanel').querySelector('h2').textContent='ARENA 會員資料模擬';
+}
 const products=[["BX-09","戰鬥陀螺X通行證","2023-07-15"],["BX-10","極限衝擊戰鬥盤（BX 版）","2023-07-15"],["BX-18","X旋風發射器","2023-10-07"],["BX-20","蒼龍利刃改造組","2023-11-02"],["BX-23","鳳凰飛翼 豪華組","2023-12-27"],["BX-25","戰鬥陀螺X專業收納包","2023-12-27"],["BX-28","旋風發射器 白","2024-03-30"],["BX-33","咆戰猛虎","2024-06-15"],["BX-34","蒼穹龍騎士","2024-07-13"],["BX-35","隨機強化組 Vol.04","2024-07-13"],["BX-51","旋風發射器 黑綠","2026-06-13"],["BX-52","輝耀龍騎士","2026-10-10"],["BX-56","左迴發射器","2026-10-10"],["BX-57","3V3對戰收納盒（新色）","2026-08-08"],["CX-00","新世紀福音戰士改造組","2026-08-29"],["CX-05","隨機強化組 Vol.6","2025-04-26"],["CX-07","天馬爆擊","2025-07-19"],["CX-08","隨機強化組 Vol.7","2025-07-19"],["CX-11","帝王威能","2025-11-01"],["CX-13","龍王閃擊","2026-03-28"],["CX-15","邪神狂怒","2026-03-28"],["CX-16","極限衝擊對戰組C","2026-03-28"],["CX-17","隨機強化組 Vol.10","2026-04-25"],["CX-18","腕龍鞭打 隨機強化組","2026-06-13"],["CX-19","鯊魚裂甲","2026-09-12"],["UX-01","蒼龍爆刃","2024-03-30"],["UX-03","魔導神杖","2024-03-30"],["UX-04","極限衝擊戰鬥盤（UX 版）","2024-04-27"],["UX-06","雄獅巔峰","2024-08-10"],["UX-08","霜輝銀狼","2024-10-12"],["UX-09","武士皇劍 豪華組","2024-11-02"],["UX-10","騎士圓甲改造組","2024-11-02"],["UX-11","衝擊龍神 豪華組","2024-12-28"],["UX-13","魔像奇岩","2025-01-25"],["UX-15","鮫鯊狂鱗改造組","2025-08-09"],["UX-16","時鐘幻象 隨機強化組","2025-10-11"],["UX-17","隕星龍騎士 3-70J","2025-12-27"],["UX-18","古屍詛咒","2025-12-27"],["UX-19","子彈獅鷲H","2026-04-25"],["UX-20","榮耀武神LF","2026-07-11"],["UX-21","惡魔冥界改造組","2026-08-08"]];
 const cart=new Map(),sold=new Map(),localOrders=[];
 let draft=null,records=null;
-function clear(){cloudOrders=[];fromReward=null;q('orderTotals').replaceChildren();q('orderSync').textContent='';ledgerRequest++;q('ledgerRefresh').disabled=false;for(const id of ['earnedSum','spentSum','ledgerNotice','actMsg','actBalance','actHistory'])q(id).replaceChildren();q('rewardLedger').replaceChildren();q('merchant').hidden=true;q('merchantList').replaceChildren();q('merchantMsg').textContent='';q('orderMeta').textContent='';q('orderLines').replaceChildren();q('orderTitle').textContent='';q('orderReceipt').textContent='';q('catalogNotice').textContent='';if(q('orderInfo').open)q('orderInfo').close();q('findOrder').value='';q('sortOrder').value='new';q('enterShop').disabled=true;if(q('detail').open)q('detail').close();cart.clear();sold.clear();localOrders.length=0;cancelDraft();q('skuSearch').value='';q('shopping-status').textContent='';records=null;q('shop').hidden=true;q('orders').replaceChildren();q('points').textContent='';q('catalog').replaceChildren()}
+function clear(){customerEditor.reset();cloudOrders=[];fromReward=null;q('orderTotals').replaceChildren();q('orderSync').textContent='';ledgerRequest++;q('ledgerRefresh').disabled=false;for(const id of ['earnedSum','spentSum','ledgerNotice','actMsg','actBalance','actHistory'])q(id).replaceChildren();q('rewardLedger').replaceChildren();q('merchant').hidden=true;q('merchantList').replaceChildren();q('merchantMsg').textContent='';q('orderMeta').textContent='';q('orderLines').replaceChildren();q('orderTitle').textContent='';q('orderReceipt').textContent='';q('catalogNotice').textContent='';if(q('orderInfo').open)q('orderInfo').close();q('findOrder').value='';q('sortOrder').value='new';q('enterShop').disabled=true;if(q('detail').open)q('detail').close();cart.clear();sold.clear();localOrders.length=0;cancelDraft();q('skuSearch').value='';q('shopping-status').textContent='';records=null;q('shop').hidden=true;q('orders').replaceChildren();q('points').textContent='';q('catalog').replaceChildren()}
 function message(e){q('status').textContent='登入未完成：'+(e.code||'請重試')}
 q('form').onsubmit=async e=>{e.preventDefault();const fields=e.currentTarget.elements;try{await signInWithEmailAndPassword(auth,fields.email.value.trim(),fields.password.value)}catch(err){message(err)}finally{fields.password.value=''}};
 q('google').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(message);
@@ -1334,7 +1416,7 @@ function showPanel(id,first=false){
  if(draft)cancelDraft();
  if(id!=='productsPanel'&&records&&q('catalog').querySelector('.pickQty'))catalog();
  if(!first)window.scrollTo(0,0);
- if(id==='memberPanel'&&records&&!first)loadLedger(true);
+ if(id==='memberPanel'&&records&&!first){loadLedger(true);queueMicrotask(customerEditor.refresh)}
  if(id==='ordersPanel'&&records&&!first)loadLedger(true);
  for(const button of q('mainNav').querySelectorAll('button')){
   const target=button.getAttribute('aria-controls');
@@ -1563,6 +1645,6 @@ q('actSubmit').onclick=async()=>{
  }catch(e){if(user===auth.currentUser)q('actMsg').textContent=e.message}
  finally{exchangeBusy=false;q('actAmount').disabled=false;exchangePreview();q('ledgerRefresh').disabled=false;if(user===auth.currentUser)loadLedger()}
 };
-function openShop(){if(merchantMode){if(records){q('merchant').hidden=false;renderMerchant()}return}const view=new URLSearchParams(location.search).get('view');showPanel(view==='member'?'memberPanel':view==='orders'?'ordersPanel':'productsPanel',true);if(view==='member'||view==='orders')loadLedger();if(!records)return;q('shop').hidden=false;displayExchange();paintLedger(records,null,'正在核對紅利明細…');renderOrders();refreshCart();catalog()};
+function openShop(){if(merchantMode){if(records){q('merchant').hidden=false;renderMerchant()}return}const view=new URLSearchParams(location.search).get('view');showPanel(['member','arena-profile'].includes(view)?'memberPanel':view==='orders'?'ordersPanel':'productsPanel',true);if(view==='member'||view==='orders')loadLedger();if(!records)return;q('shop').hidden=false;if(['member','arena-profile'].includes(view))customerEditor.open();displayExchange();paintLedger(records,null,'正在核對紅利明細…');renderOrders();refreshCart();catalog()};
 }
 </script></html>
