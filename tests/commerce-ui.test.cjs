@@ -1289,3 +1289,32 @@ test('switching accounts isolates carts, removing a product restores the empty s
  await t.ui.handle('commerce-cart-open',{});await t.ui.handle('commerce-cart-remove',{dataset:{id:'skin'}});
  assert.match(t.ui.shop(),/購物車是空的/);
 });
+
+test('referee waits for settlement and shows the completed room only, including unpaid points and ties',async()=>{
+ const {ui,sandbox}=setup({partner:true}),c=ui.context(),code='PTN-ABC123';
+ sandbox.activeTab='referee';
+ let publish;
+ sandbox.window.cloudSync={subscribePublic(_,callback){publish=callback;return ()=>{};}};
+ const room={ok:true,code,roomId:'current-room',phase:'live',championName:'<甲>',participants:[],updatedAt:10};
+ Object.assign(c,{view:'ticket-manage',roomManageOpen:true,ticketRoomOpen:true,ownedPtn:{code},ticketRoom:room,success:'賽果已確認，選手已晉級。'});
+ sandbox.window.engagementService.ticketRoomOperation=async()=>({...room,phase:'done'});
+ const panel=()=>ui.ticketManagedTab('referee');
+ assert.match(panel(),/結算中/);
+ assert.doesNotMatch(panel(),/結算成功|選手已晉級|目前沒有可記分/);
+ const players=['<甲>','乙','丙','丁'].map((name,i)=>({id:'p'+i,name}));
+ const match=(a,b,round)=>({a:{playerId:a},b:{playerId:b},winnerId:b,scoreA:2,scoreB:4,bracket:'SE',round,completed:true});
+ const final={cloudCode:code,id:room.roomId,archiveStatus:'completed',settlementPhase:'completed',players,championId:'p0',
+  ladderSettlementStatus:'not-awarded',ladderNoAwardReason:'insufficient-eligible-players',
+  matches:[match('p2','p0',0),match('p3','p1',0),match('p1','p0',1)]};
+ publish({...final,id:'different-room'},10);
+ publish({...final,settlementPhase:'pending'},10);
+ assert.doesNotMatch(panel(),/結算成功/);
+ publish(final,11);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(panel(),/結算成功[\s\S]*4 : 2[\s\S]*最終排名[\s\S]*冠軍.*&lt;甲&gt;.*亞軍.*乙.*四強.*丙、丁[\s\S]*未發放天梯積分/);
+ assert.doesNotMatch(panel(),/<甲>|季軍|殿軍|已晉級/);
+ assert.equal(ui.ticketManagementContext().phase,'done');
+ publish({...final,matches:[...final.matches,{...match('p2','p3',0),bracket:'BZ'}]},12);
+ assert.match(panel(),/季軍.*丁.*殿軍.*丙/);
+ assert.doesNotMatch(panel(),/四強/);
+});
