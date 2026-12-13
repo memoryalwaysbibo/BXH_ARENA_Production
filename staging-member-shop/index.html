@@ -1169,6 +1169,75 @@ if(!route.has('pickup')&&(!route.get('view')||route.get('view')==='entry')){
  if(user){main.hidden=false;el('purchase').hidden=staff;refresh();timer=setInterval(()=>{if(!document.hidden&&(!staff||(navigator.onLine&&!reading&&Date.now()>=dueAt)))refresh()},staff?1000:5000)}});
  window.addEventListener('focus',()=>{if(!staff||(!document.hidden&&!reading&&Date.now()-lastStart>1500))refresh()});
  }catch(e){el('notice').textContent='無法載入登入設定：'+e.message}
+}else if(route.get('view')==='arena-read'){
+ const q=id=>document.getElementById(id);
+ document.querySelector('header').innerHTML='BXH 商城 · 測試站 B24.1<h1>ARENA 會員資料</h1>';
+ const panel=document.createElement('section');
+ panel.hidden=true;
+ panel.innerHTML='<h2>正式會員主檔 · 唯讀</h2><p>限指定玩家核對本人資料。離開畫面或一分鐘後會清除顯示。</p><button id="readSelf">讀取我的 ARENA 資料</button> <button id="exitSelf">登出</button><dl id="selfFields" style="display:grid;grid-template-columns:6em 1fr;gap:12px;overflow-wrap:anywhere"></dl><button id="hideSelf" hidden>清除顯示</button>';
+ q('status').after(panel);
+ panel.insertAdjacentHTML('afterend','<p><a href="?view=member">回測試會員中心</a></p>');
+ const say=s=>q('status').textContent=s;
+ let active,timer;
+ function reset(){
+  active?.abort(); active=null;clearTimeout(timer);
+  q('selfFields').replaceChildren();q('hideSelf').hidden=true;q('readSelf').disabled=false;
+  say(panel.hidden?'請登入指定的 ARENA 玩家帳號。':'按下讀取即可核對本人資料。');
+ }
+ q('hideSelf').onclick=reset;
+ addEventListener('pagehide',reset);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
+ try{
+  const config=await (await fetch('./arena-config.json',{cache:'no-store'})).json();
+  if(config.projectId!=='bxh-arena')throw Error();
+  const auth=getAuth(initializeApp(config));
+  const failed=()=>say('登入未完成，請確認帳號或登入方式。');
+  q('form').onsubmit=async e=>{
+   e.preventDefault();const fields=e.currentTarget.elements;
+   try{await signInWithEmailAndPassword(auth,fields.email.value.trim(),fields.password.value)}catch{failed()}finally{fields.password.value=''}
+  };
+  q('google').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(failed);
+  q('exitSelf').onclick=async()=>{reset();try{await signOut(auth)}catch{say('登出未完成，請重試。')}};
+  onAuthStateChanged(auth,user=>{panel.hidden=!user;q('login').hidden=!!user;reset()});
+  q('readSelf').onclick=async()=>{
+   reset();
+   const user=auth.currentUser;
+   if(!user||!/^[A-Za-z0-9_-]{1,128}$/.test(user.uid))return say('請重新登入。');
+   const task=active=new AbortController();
+   const current=()=>active===task&&user===auth.currentUser&&!document.hidden;
+   q('readSelf').disabled=true;say('正在核對測試資格…');
+   timer=setTimeout(()=>{if(current()){reset();say('讀取逾時，請再試一次。')}},20000);
+   try{
+    const headers={Authorization:'Bearer '+await user.getIdToken()};
+    const opts={headers,signal:task.signal,cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'};
+    if(!current())return;
+    const gate=await fetch('/api/member?flow=pickup&role=buyer&operation=memberProfile&sku=B24-PROFILE',
+     {...opts,method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({action:'readProfile',view:'shop'})});
+    const allowed=gate.ok&&(await gate.json()).profile==='B24';
+    if(!current())return;
+    if(!allowed)return say(gate.status===403?'此帳號未開放測試。':gate.status===401?'請重新登入。':'無法核對測試資格，請稍後再試。');
+    say('正在讀取 ARENA 主檔…');
+    const path='projects/bxh-arena/databases/(default)/documents/users/'+user.uid;
+    const url=new URL('https://firestore.googleapis.com/v1/'+path);
+    for(const key of ['realName','gameId','nickname','phone','birthDate','gender','region'])url.searchParams.append('mask.fieldPaths',key);
+    const res=await fetch(url,opts);
+    if(!current())return;
+    if(!res.ok)return say(({401:'請重新登入。',403:'ARENA 未授權讀取。',404:'找不到 ARENA 會員主檔。'})[res.status]||'主檔暫時無法讀取。');
+    const doc=await res.json();
+    if(!current())return;
+    if(doc.name!==path)return say('主檔身分不符，已停止顯示。');
+    const field=k=>doc.fields?.[k]?.stringValue?.trim()||'';
+    const gender=field('gender');
+    const list=[['姓名',field('realName')],['暱稱',field('gameId')||field('nickname')],['手機',field('phone')],['生日',field('birthDate')],['性別',new Map([['male','男'],['female','女'],['other','其他']]).get(gender)||gender],['地區',field('region')],['通訊地址','未串接']];
+    for(const [label,value] of list){
+     const dt=document.createElement('dt'),dd=document.createElement('dd');
+     dt.textContent=label;dd.textContent=value||'未提供';dd.style.margin='0';q('selfFields').append(dt,dd);
+    }
+    q('hideSelf').hidden=false;say('已讀取 ARENA 本人主檔 · 唯讀');
+   }catch{if(current())say('讀取未完成，請確認連線後再試。')}
+   finally{if(active===task){clearTimeout(timer);q('readSelf').disabled=false;timer=setTimeout(reset,60000)}}
+  };
+ }catch{say('無法確認 ARENA 登入設定，已停止讀取。')}
 }else{
 const merchantMode=new URLSearchParams(location.search).get('view')==='merchant';
 const q=id=>document.getElementById(id);
@@ -1187,6 +1256,7 @@ function guardShopExit(e){
 shopModes.addEventListener('click',guardShopExit);
 q('pickupOrders').addEventListener('click',guardShopExit);
 const auth=getAuth(initializeApp(await (await fetch('./arena-config.json')).json()));
+if(route.get('view')!=='arena-profile')q('profileMount').insertAdjacentHTML('beforebegin','<p><a href="?view=arena-read" target="_blank" rel="noopener">查看我的 ARENA 正式資料（唯讀） ↗</a></p>');
 const customerEditor=profileEditor(q('profileMount'),auth,false);
 if(route.get('view')==='arena-profile'){
  q('memberPanel').querySelector('h2').textContent='ARENA 會員資料模擬';
