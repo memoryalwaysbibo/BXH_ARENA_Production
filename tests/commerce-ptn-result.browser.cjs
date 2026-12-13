@@ -24,7 +24,7 @@ async function installRoom(role) {
   syncEngagementIdentity();
 
   const match = {
-    id: 'm1', station: 1, round: 0, seq: 0, updatedAt: 12, scoreA: 3, scoreB: 1,
+    id: 'm1', bracket:'SE', station: 1, round: 0, seq: 0, updatedAt: 12, scoreA: 3, scoreB: 1,
     a: {id: 'a', name: '測試甲'}, b: {id: 'b', name: '測試乙'},
     canScore: true, standardControls: true, status: 'in_progress'
   };
@@ -37,12 +37,25 @@ async function installRoom(role) {
   if (!invited) room.courtControl = {
     version: 1, courts: [{station: 1, currentMatchId: 'm1'}, {station: 2, currentMatchId: null}], detached: []
   };
+  // No seat projection or live notification. The first post-confirmation read
+  // still lacks the champion. Only a later room read sees the settled result.
+  if(!invited){
+    delete room.refereeSeatControl;
+    window.cloudSync={...window.cloudSync,subscribePublic:()=>()=>{},getPublicTournamentFull:async()=>null};
+  }
+  let completedReads=0;
   window.scoreRequests = [];
   window.engagementService = {...window.engagementService, async ticketRoomOperation(p) {
-    if (p.action !== 'ticket-room-score') return structuredClone(room);
+    if (p.action !== 'ticket-room-score') {
+      if(!invited&&match.completed&&++completedReads>=2){
+        room.phase='done';room.championName=match.a.name;
+      }
+      return structuredClone(room);
+    }
     window.scoreRequests.push(p);
     if (p.command === 'confirm') {
       match.completed = true;
+      match.winnerId = match.a.id;
       match.canScore = false;
     } else {
       await new Promise(resolve => {window.ackScore = resolve;});
@@ -172,6 +185,10 @@ async function verify(browser, role, width) {
     await page.waitForFunction(() => scoreRequests.filter(p => p.command === 'confirm').length === 1);
     if(role!=='referee'){
       await page.waitForFunction(()=>!BXHCommerce.context().loading&&!BXHCommerce.context().busy);
+      await page.locator('.ptn-finish.is-settling strong').filter({hasText:'結算中'}).waitFor({timeout:3000});
+      await page.locator('.ptn-finish strong').filter({hasText:'結算成功'}).waitFor({timeout:8000});
+      assert.deepEqual(await page.locator('.ptn-finish dd').allTextContents(),['測試甲','測試乙']);
+      assert.equal(await page.evaluate(()=>scoreRequests.filter(p=>p.command==='confirm').length),1);
       await verifyCompletedRoom(page,width);
       await verifyLiveBracketRowSizes(page);
     }

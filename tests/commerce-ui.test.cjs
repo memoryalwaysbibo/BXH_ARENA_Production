@@ -1318,3 +1318,24 @@ test('referee waits for settlement and shows the completed room only, including 
  assert.match(panel(),/季軍.*丁.*殿軍.*丙/);
  assert.doesNotMatch(panel(),/四強/);
 });
+
+test('referee without seat controls receives final result while management is busy and ignores other rooms',()=>{
+ const {ui,sandbox}=setup({partner:true}),c=ui.context(),code='PTN-ABC123';
+ sandbox.activeTab='referee';
+ let publish;
+ sandbox.window.cloudSync={subscribePublic(_,callback){publish=callback;return ()=>{};}};
+ const room={ok:true,code,roomId:'current-room',phase:'live',participants:[],updatedAt:10,bracket:[]};
+ Object.assign(c,{view:'ticket-manage',roomManageOpen:true,ticketRoomOpen:true,ownedPtn:{code},ticketRoom:room});
+ const panel=()=>ui.ticketManagedTab('referee');
+ assert.doesNotMatch(panel(),/結算成功/);
+ c.busy=true;
+ const final={cloudCode:code,id:room.roomId,archiveStatus:'completed',settlementPhase:'completed',
+  players:[{id:'a',name:'甲'},{id:'b',name:'乙'}],championId:'a',
+  matches:[{a:{playerId:'a'},b:{playerId:'b'},winnerId:'a',scoreA:4,scoreB:1,bracket:'SE',round:0,completed:true}]};
+ publish({...final,id:'old'},12);
+ assert.doesNotMatch(panel(),/結算成功/);
+ publish(final,13);
+ assert.match(panel(),/結算成功[\s\S]*冠軍.*甲.*亞軍.*乙/);
+ c.ticketRoom={...room,roomId:'new'};
+ assert.doesNotMatch(panel(),/結算成功/);
+});
