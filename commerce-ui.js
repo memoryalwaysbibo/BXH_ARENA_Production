@@ -384,7 +384,10 @@ async function openTicketRefereeSession(code,station){
  c.refereeSession?.unsubscribe?.();c.refereeHostListener?.unsubscribe?.();c.refereeHostListener=null;
  const session=c.refereeSession={code,actor,roomId:room.roomId,room:{...room,scoped:true},busy:false,error:'',pending:null,lastVersion:Number(room.updatedAt||0)};
  session.unsubscribe=window.cloudSync?.subscribePublic?.(code,(_public,version)=>{
-  if(c!==context()||c.refereeSession!==session||!Number.isFinite(Number(version))||Number(version)<=session.lastVersion)return;
+  if(c!==context()||c.refereeSession!==session||!Number.isFinite(Number(version))||Number(version)<session.lastVersion)return;
+  const result=publicTicketResult(session,_public);
+  if(result){session.result=result;session.lastVersion=Number(version);session.error='';render();return;}
+  if(Number(version)===session.lastVersion)return;
   session.pendingVersion=Math.max(session.pendingVersion||0,Number(version));
   drainTicketRefereeRefresh(session);
  });render();
@@ -399,7 +402,7 @@ async function refreshTicketRefereeSession(session){
  try{
   const room=await ticketInviteCommand({action:'view',code:session.code,operationId:crypto.randomUUID()});
   if(c===context()&&c.refereeSession===session){if(room.code!==session.code||room.roomId!==session.roomId||room.refereeSeatControl?.version!==1)throw Error('ticket-binding-invalid');session.room={...room,scoped:true};session.lastVersion=Math.max(session.lastVersion,Number(room.updatedAt||0));session.error='';}
- }catch(e){if(c===context()&&c.refereeSession===session){session.room=null;session.error='裁判台讀取失敗，請重新整理或返回。';if(/permission-denied|not-event-staff|room-read-only|ticket-binding-invalid/.test(String(e?.message||e)))session.unsubscribe?.();}}
+ }catch(e){if(c===context()&&c.refereeSession===session){if(session.result)return;session.room=null;session.error='裁判台讀取失敗，請重新整理或返回。';if(/permission-denied|not-event-staff|room-read-only|ticket-binding-invalid/.test(String(e?.message||e)))session.unsubscribe?.();}}
 }
 async function scopedTicketMutation(data){
  const c=context(),session=c.refereeSession;if(!session||session.actor!==currentAuthUid()||session.busy)return;
@@ -451,7 +454,7 @@ async function ticketSeatClick(target){
 }
 function ticketRefereeSessionView(){
  const session=context().refereeSession;if(!session||session.actor!==currentAuthUid())return '';
- const room=session.room;
+ const room=session.result||session.room;
  return `<section class="commerce commerce-ptn-management"><div class="panel-title"><button class="btn btn-ghost" data-action="commerce-ticket-referee-back">← 返回</button><strong>${esc(room?.name||session.code)}｜${esc(session.code)}</strong><button class="btn btn-ghost" data-action="commerce-ticket-referee-refresh" ${session.busy?'disabled':''}>重新整理</button></div>${session.error?`<p role="alert" class="commerce-error">${esc(session.error)}</p>`:''}${session.pending?`<button class="btn btn-primary" data-action="commerce-ticket-referee-retry" ${session.busy?'disabled':''}>確認原操作結果</button>`:''}${room?ticketRefereePanel(room,session.busy||!!session.pending):''}</section>`;
 }
 function ticketRefereeSupportPanel(allowed){const c=context();return !allowed?'':`<details class="panel"><summary>PTN 合作賽事裁判協助</summary><form data-commerce-form="ticket-referee-open">${input('code','合作賽事房號','','text','placeholder="PTN-XXXXXX" maxlength="10" required')}<button class="btn btn-primary">進入裁判台</button></form>${c.refereeSupportError?`<p role="alert">${esc(c.refereeSupportError)}</p>`:''}</details>`;}
@@ -506,7 +509,62 @@ function validTicketScoreCommand(match,command,side,finish){
  if(command==='skip')return match.canSkip===true;
  return true;
 }
+// Only accept a completed public result for this exact room generation.
+// Invited referees normally receive only their assigned, active matches.
+function publicTicketResult(room,state){
+ if(!room.roomId||state?.id!==room.roomId||state.cloudCode!==room.code||state.settlementPhase!=='completed'||
+    state.archiveStatus!=='completed'||!state.championId||!Array.isArray(state.players)||!Array.isArray(state.matches))return null;
+ const names=new Map(state.players.map(p=>[p.id,p.name]));
+ const side=s=>s?.playerId?{id:s.playerId,name:names.get(s.playerId)}:null;
+ if(!names.get(state.championId))return null;
+ return {phase:'done',championName:names.get(state.championId),ladderSettlementStatus:state.ladderSettlementStatus,
+  ladderNoAwardReason:state.ladderNoAwardReason,bracket:state.matches.map(m=>({
+   bracket:m.bracket,round:m.round,completed:m.completed,isBye:m.isBye,a:side(m.a),b:side(m.b),
+   winnerId:m.winnerId,scoreA:m.scoreA,scoreB:m.scoreB,forfeit:m.forfeit
+  }))};
+}
+function ticketResultPanel(room){
+ const done=room.phase==='done';
+ const matches=Array.isArray(room.bracket)?room.bracket:[];
+ const rounds=matches.filter(m=>m.bracket==='SE'&&Number.isInteger(m.round));
+ const last=Math.max(...rounds.map(m=>m.round));
+ const final=rounds.find(m=>m.round===last);
+ function outcome(m){
+  if(!m?.completed||m.isBye||!m.a?.id||!m.b?.id||m.a.id===m.b.id||!m.a.name||!m.b.name)return null;
+  if(m.winnerId===m.a.id)return [m.a,m.b,m.scoreA,m.scoreB];
+  if(m.winnerId===m.b.id)return [m.b,m.a,m.scoreB,m.scoreA];
+  return null;
+ }
+ const result=outcome(final);
+ const ranks=[];
+ const add=(label,players)=>{if(players.length)ranks.push(`<div><dt>${label}</dt><dd>${players.map(p=>esc(p.name)).join('、')}</dd></div>`);};
+ let score='';
+ if(result&&(!room.championName||room.championName===result[0].name)){
+  const [winner,runner,a,b]=result;
+  add('冠軍',[winner]);add('亞軍',[runner]);
+  if(!final.forfeit&&Number.isInteger(a)&&Number.isInteger(b)&&a!==b)score=`<span>決賽 <b>${a} : ${b}</b></span>`;
+  const bronze=matches.find(m=>m.bracket==='BZ'),podium=outcome(bronze);
+  if(podium){add('季軍',[podium[0]]);add('殿軍',[podium[1]]);}
+  for(let round=last-1;round>=0;round--){
+   if(bronze&&round===last-1)continue;
+   const eliminated=rounds.filter(m=>m.round===round).map(m=>outcome(m)?.[1]).filter(Boolean);
+   add(round===last-1?'四強':(2**(last-round+1))+' 強',eliminated);
+  }
+ }else if(room.championName)add('冠軍',[{name:room.championName}]);
+ const points=room.ladderSettlementStatus==='not-awarded'?
+  (room.ladderNoAwardReason==='insufficient-eligible-players'?'符合積分資格的人數不足，本場未發放天梯積分。':'本場未發放天梯積分。'):'';
+ return `<section class="ptn-finish${done?'':' is-settling'}" aria-label="賽事結果">
+  <header role="status"><strong><i aria-hidden="true">${done?'✓':'…'}</i>${done?'結算成功':'結算中'}</strong>${score}</header>
+  <h3>${done?'最終排名':'目前賽果'}</h3>
+  ${ranks.length?`<dl>${ranks.join('')}</dl>`:''}
+  ${!done?'<p>正在等待系統確認結算，完成後會自動更新。</p>':ranks.length<2?'<p>完整名次尚未取得，請重新整理。</p>':points?`<p>${points}</p>`:''}
+ </section>`;
+}
+function ticketFinalStage(room){
+ return room.phase==='done'||room.phase==='settling'||(room.phase==='live'&&!!room.championName);
+}
 function ticketRefereePanel(room,pending){
+ if(ticketFinalStage(room))return ticketResultPanel(room);
  if(room.phase==='waiting')return window.BXHSharedTicketWaitingCourts?.render(room)||'<p>賽事尚未開賽；尚未取得裁判台配置，請重新整理房間。</p>';
  if(room.phase!=='live')return '<p>賽事已停止計分。</p>';
  const control=ticketCourtControl(room);
@@ -534,7 +592,7 @@ function ticketRefereePanel(room,pending){
  };
  const configured=room.scoped?Object.keys(room.refereeSeatControl?.courts||{}).map(Number):control?control.courts.map(c=>c.station):Object.keys(room.refereeSeatControl?.courts||{}).map(Number);
  const emptyCourts=configured.filter(n=>!matches.some(m=>Number(m.station)===n)).map(n=>`<article class="panel court-card referee-workstation" data-ptn-station="${n}">${header(null,n)}${nextPreview(n)}</article>`).join('');
- return `<h3>合作賽事裁判台</h3>${ticketCourtMaintenance(room,pending)}<p>${room.scoped?'主裁可計分；備裁經交接後接手。':'房主、房間代理人或最高管理員可記分；每場確認賽果後自動晉級。'}</p>${room.championName?`<p role="status">賽事已決出冠軍：${esc(room.championName)}</p>`:''}${matches.length||emptyCourts?`<div class="court-grid court-grid-1 commerce-ptn-courts">${matches.map(card).join('')}${emptyCourts}</div>`:'<p>目前沒有可記分的對戰；可至對戰表查看進度。</p>'}`;
+ return `<h3>合作賽事裁判台</h3>${ticketCourtMaintenance(room,pending)}<p>${room.scoped?'主裁可計分；備裁經交接後接手。':'房主、房間代理人或最高管理員可記分；每場確認賽果後自動晉級。'}</p>${matches.length||emptyCourts?`<div class="court-grid court-grid-1 commerce-ptn-courts">${matches.map(card).join('')}${emptyCourts}</div>`:'<p>目前沒有可記分的對戰；可至對戰表查看進度。</p>'}`;
 }
 function roomExpansionPanel(c,room,pending){
  if(!expansionAvailable(room))return '';
@@ -704,17 +762,24 @@ function ticketHostManagementPanel(c,room,pending,tab){
  const delegate=room.canAssignDelegate?`<div class="panel"><div class="panel-title">房間代理人（最多一名）</div><p>目前代理人：${room.delegateUid?`${esc(room.delegateName||'未設定姓名')}（${esc(room.delegateGameId||'未設定遊戲 ID')}）`:'尚未指定'}</p><form data-commerce-form="ticket-delegate-search">${input('query','搜尋本名或遊戲 ID','','text','minlength="2" maxlength="80" required')}<button class="btn btn-primary" ${pending?'disabled':''}>搜尋帳號</button></form>${c.delegateSearch?.code===room.code?`<p>搜尋「${esc(c.delegateSearch.query)}」：${c.delegateSearch.players.length} 筆結果</p><ul>${c.delegateSearch.players.map((player,i)=>`<li>${esc(player.name)}（${esc(player.gameId||'未設定遊戲 ID')}） <button type="button" class="btn btn-ghost" data-action="commerce-ticket-select-delegate" data-id="${i}" ${pending?'disabled':''}>選為代理人</button></li>`).join('')}</ul>`:''}${room.delegateUid?`<button class="btn btn-ghost" data-action="commerce-ticket-revoke-delegate" ${pending?'disabled':''}>撤銷代理權</button>`:''}</div>`:room.delegateUid?`<div class="panel"><div class="panel-title">房間代理人</div><p>${esc(room.delegateName||'未設定姓名')}（${esc(room.delegateGameId||'未設定遊戲 ID')}）</p></div>`:'';
  const operations=`<div class="panel"><div class="panel-title">賽事操作</div><p class="hint">合作積分賽由系統在所有對戰與名次確認後自動結算。請於「對戰表」確認賽果，並在房間結束後核對積分入帳。</p>${room.phase==='live'&&room.championName?'<div class="banner warn">冠軍已產生，正在等待自動結算；請重新整理房間確認狀態。</div>':''}</div>`;
  const content=tab==='settings'?ticketSettingsPage(c,room,pending,delegate,status):tab==='people'?ticketPeoplePanel(c,room,pending,drawPanel,delegate):tab==='registrations'?`${waiting?registrationPanel:'<div class="banner warn"><span>報名管理已鎖定，名單僅供查看。</span></div>'}${rosterPanel}${waiting?drawPanel:ticketForfeitPanel(room,pending)}`:tab==='bracket'?ticketBracketPanel(room):tab==='live'?ticketLivePanel(room):tab==='referee'?ticketRefereePanel(room,pending):operations;
- const roomNavigation=`<div class="panel-title"><button type="button" class="btn btn-ghost" data-action="commerce-ticket-back">← 返回賽事管理／切換房間</button><button class="btn btn-ghost btn-sm" data-action="commerce-ticket-refresh" ${c.loading?'disabled':''}>重新整理房間</button></div>`;
- return `<section class="commerce commerce-ptn-management">${tab==='settings'?'':roomNavigation}${notices(c)}${c.loading?'<p role="status">正在讀取房間資料……</p>':''}${content}${tab==='settings'?roomNavigation:''}</section>`;
+ const roomNavigation=`<div class="panel-title${tab==='referee'&&ticketFinalStage(room)?' ptn-finish-nav':''}"><button type="button" class="btn btn-ghost" data-action="commerce-ticket-back">← 返回賽事管理／切換房間</button><button class="btn btn-ghost btn-sm" data-action="commerce-ticket-refresh" ${c.loading?'disabled':''}>重新整理房間</button></div>`;
+ return `<section class="commerce commerce-ptn-management">${tab==='settings'?'':roomNavigation}${notices(tab==='referee'&&ticketFinalStage(room)?{...c,success:''}:c)}${c.loading?'<p role="status">正在讀取房間資料……</p>':''}${content}${tab==='settings'?roomNavigation:''}</section>`;
 }
 function syncTicketHostSeatListener(c,room,tab){
- const key=tab==='referee'&&room?.refereeSeatControl?.version===1&&!c.refereeSession?room.code+':'+room.roomId:null;
+ const key=tab==='referee'&&(room?.refereeSeatControl?.version===1||ticketFinalStage(room))&&!c.refereeSession?room.code+':'+room.roomId:null;
  if(c.refereeHostListener?.key===key)return;
  c.refereeHostListener?.unsubscribe?.();c.refereeHostListener=null;
  if(!key||!window.cloudSync?.subscribePublic)return;
  const listener={key};c.refereeHostListener=listener;
  listener.unsubscribe=window.cloudSync.subscribePublic(room.code,(_public,version)=>{
-  if(c!==context()||c.refereeHostListener!==listener||c.busy||c.loading||c.ticketRoom?.code!==room.code||c.ticketRoom?.roomId!==room.roomId||Number(version)<=Number(c.ticketRoom?.updatedAt||0))return;
+  if(c!==context()||c.refereeHostListener!==listener||c.ticketRoom?.code!==room.code||c.ticketRoom?.roomId!==room.roomId)return;
+  if(Number(version)<Number(c.ticketRoom.updatedAt||0))return;
+  const result=publicTicketResult(room,_public);
+  if(result){
+   listener.result=result;
+   if(c.ticketRoom.phase==='done'||c.busy||c.loading){render();return;}
+  }
+  if(c.busy||c.loading||(!result&&Number(version)<=Number(c.ticketRoom.updatedAt||0)))return;
   void load('ticket-room-state',false,true);
  });
 }
@@ -727,7 +792,8 @@ function ticketManagedTab(tab){
  syncTicketHostSeatListener(c,room,tab);
  if(tab==='people'&&expansionAvailable(room)&&(c.peopleSection||'confirmed')==='confirmed')schedule('my-expansion-balance',c.expansionBalance==null);
  const pending=c.loading||c.busy||!!c.pending;
- return ticketHostManagementPanel(c,room,pending,tab);
+ const result=tab==='referee'&&c.refereeHostListener?.result;
+ return ticketHostManagementPanel(c,result?{...room,...result}:room,pending,tab);
 }
 async function openPtnManagement(code,manual=false,archive=false){
  const c=context();
@@ -756,7 +822,7 @@ function ticketManagementContext(){
  if(!ticketManagementView(c))return null;
  const room=c.ticketRoom;
  return room?.ok===true&&room.code===ticketRoomCode(c)
-  ?{code:room.code,phase:room.phase,verified:true}
+  ?{code:room.code,phase:c.refereeHostListener?.key===room.code+':'+room.roomId&&c.refereeHostListener.result?'done':room.phase,verified:true}
   :{code:c.ownedPtn.code,verified:false};
 }
 

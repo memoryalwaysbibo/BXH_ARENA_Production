@@ -103,7 +103,10 @@ async function verifyCompletedRoom(page,width) {
   await page.locator('.se-player-path-dialog[open]').getByText('選手31 的晉級路徑').waitFor();
   await page.getByRole('button',{name:'返回樹狀圖'}).click();
   await page.getByRole('button',{name:'裁判台 →'}).click();
-  await page.getByText('賽事已停止計分。').waitFor();
+  await page.getByText('結算成功').waitFor();
+  assert.match(await page.locator('.ptn-finish').innerText(),/最終排名/);
+  assert.equal(await page.locator('.ptn-finish dd').first().innerText(),'選手1');
+  assert.equal(await page.locator('.ptn-finish dd').nth(1).innerText(),'選手2');
   console.log('PASS completed PTN room with 31 entrants and one bye',width+'px');
 }
 

@@ -149,3 +149,32 @@
   background-size: 4px 4px;
   background-repeat: no-repeat;
 }
+
+/* Compact final standings for the ticket referee desk. */
+.commerce-ptn-management .ptn-finish {
+  width:100%; max-width:680px; min-width:0; margin:0 auto; box-sizing:border-box;
+  border:1px solid #544629; border-radius:16px; overflow:hidden;
+  background:linear-gradient(125deg,#1b1a17,#101218 60%); color:#f8f6ef;
+}
+.ptn-finish header,.ptn-finish header strong,.ptn-finish dl>div{display:flex;align-items:center;gap:10px}
+.ptn-finish header{position:static;justify-content:space-between;flex-wrap:wrap;padding:15px 18px;background:#112420;color:#86ebbd;border-bottom:1px solid #26473b}
+.ptn-finish header strong{font-size:18px}
+.ptn-finish i{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;
+  background:#86ebbd;color:#10241c;font:900 16px/1 sans-serif}
+.ptn-finish.is-settling header{background:#292316;color:#ffda82;border-color:#594826}
+.ptn-finish.is-settling i{background:#ffda82}
+.ptn-finish header span{font-size:13px;color:#ddd}
+.ptn-finish header b{font-size:18px;color:white;margin-left:5px;font-variant-numeric:tabular-nums}
+.ptn-finish h3{margin:16px 18px 4px;font-size:16px}
+.ptn-finish dl{margin:0 18px 10px}
+.ptn-finish dl>div{padding:12px 0;border-bottom:1px solid #ffffff16}
+.ptn-finish dl>div:last-child{border:0}
+.ptn-finish dt{font-size:14px;color:#c1c6d0;flex:0 0 54px}
+.ptn-finish dd{margin:0;min-width:0;overflow-wrap:anywhere;font-weight:700;font-size:17px;line-height:1.5}
+.ptn-finish dl>div:first-child dd{font-size:24px;color:#ffda82}
+.ptn-finish dl>div:first-child dt{font-weight:800;color:#ffda82}
+.ptn-finish p{margin:0;padding:13px 18px;background:#ffffff06;color:#c1c6d0;font-size:14px;line-height:1.6}
+@media(max-width:520px){
+  .commerce-ptn-management>.ptn-finish-nav{gap:6px}
+  .commerce-ptn-management>.ptn-finish-nav .btn{padding:8px;font-size:13px;min-height:44px}
+}
