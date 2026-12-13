@@ -561,7 +561,9 @@ function ticketResultPanel(room){
  </section>`;
 }
 function ticketFinalStage(room){
- return room.phase==='done'||room.phase==='settling'||(room.phase==='live'&&!!room.championName);
+ return room.phase==='done'||room.phase==='settling'||(room.phase==='live'&&(
+  !!room.championName||(!room.scoped&&room.bracket?.length>0&&room.bracket.every(m=>m.completed||m.isBye)&&
+   room.bracket.some(m=>m.bracket==='SE'&&!m.isBye&&m.completed))));
 }
 function ticketRefereePanel(room,pending){
  if(ticketFinalStage(room))return ticketResultPanel(room);
@@ -766,22 +768,47 @@ function ticketHostManagementPanel(c,room,pending,tab){
  return `<section class="commerce commerce-ptn-management">${tab==='settings'?'':roomNavigation}${notices(tab==='referee'&&ticketFinalStage(room)?{...c,success:''}:c)}${c.loading?'<p role="status">正在讀取房間資料……</p>':''}${content}${tab==='settings'?roomNavigation:''}</section>`;
 }
 function syncTicketHostSeatListener(c,room,tab){
- const key=tab==='referee'&&(room?.refereeSeatControl?.version===1||ticketFinalStage(room))&&!c.refereeSession?room.code+':'+room.roomId:null;
- if(c.refereeHostListener?.key===key)return;
- c.refereeHostListener?.unsubscribe?.();c.refereeHostListener=null;
- if(!key||!window.cloudSync?.subscribePublic)return;
- const listener={key};c.refereeHostListener=listener;
- listener.unsubscribe=window.cloudSync.subscribePublic(room.code,(_public,version)=>{
-  if(c!==context()||c.refereeHostListener!==listener||c.ticketRoom?.code!==room.code||c.ticketRoom?.roomId!==room.roomId)return;
-  if(Number(version)<Number(c.ticketRoom.updatedAt||0))return;
-  const result=publicTicketResult(room,_public);
-  if(result){
-   listener.result=result;
-   if(c.ticketRoom.phase==='done'||c.busy||c.loading){render();return;}
+ const watch=room.refereeSeatControl?.version===1||room.phase==='live'||ticketFinalStage(room);
+ const key=tab==='referee'&&watch&&!c.refereeSession?room.code+':'+room.roomId:null;
+ if(c.refereeHostListener?.key!==key){
+  c.refereeHostListener?.unsubscribe?.();c.refereeHostListener=null;
+  if(!key)return;
+  const listener={key};c.refereeHostListener=listener;
+  const current=()=>c===context()&&c.refereeHostListener===listener&&c.ticketRoom?.code===room.code&&c.ticketRoom?.roomId===room.roomId;
+  function receive(snapshot,version){
+   if(!current()||Number(version)<Number(c.ticketRoom.updatedAt||0))return;
+   const result=publicTicketResult(room,snapshot);
+   if(result){
+    if(listener.result&&Number(version)<=listener.version)return;
+    listener.version=Number(version);listener.result=result;
+    render();
+    if(c.ticketRoom.phase==='done'||c.busy||c.loading)return;
+   }else if(!c.ticketRoom.refereeSeatControl||c.busy||c.loading||Number(version)<=Number(c.ticketRoom.updatedAt||0))return;
+   void load('ticket-room-state',false,true);
   }
-  if(c.busy||c.loading||(!result&&Number(version)<=Number(c.ticketRoom.updatedAt||0)))return;
-  void load('ticket-room-state',false,true);
- });
+  listener.unsubscribe=window.cloudSync?.subscribePublic?.(room.code,receive);
+  // A final score can be acknowledged before either room projection catches up.
+  // Retry only reads and stop on navigation, settlement or a new room generation.
+  listener.follow=attempt=>{
+   if(!current()||listener.result||c.ticketRoom.phase==='done'||attempt>=5)return;
+   const delay=[1200,2500,5000,10000,15000][attempt];
+   setTimeout(async()=>{
+    if(!current()||listener.result||c.ticketRoom.phase==='done')return;
+    if(!c.busy&&!c.loading){
+     try{
+      const doc=await window.cloudSync?.getPublicTournamentFull?.(room.code);
+      if(doc&&publicTicketResult(room,doc.parsedData))receive(doc.parsedData,doc.updatedAt);
+     }catch{/* A later snapshot or the next read can still confirm settlement. */}
+     if(current()&&!listener.result&&!c.busy&&!c.loading)await load('ticket-room-state',false,true);
+    }
+    listener.follow(attempt+1);
+   },delay);
+  };
+ }
+ const listener=c.refereeHostListener;
+ if(listener&&!listener.following&&room.phase!=='done'&&ticketFinalStage(room)){
+  listener.following=true;listener.follow(0);
+ }
 }
 function ticketManagedTab(tab){
  const c=context();
