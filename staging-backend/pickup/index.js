@@ -14,7 +14,7 @@ const buyerAuth = getAuth(initializeApp({projectId:'bxh-arena'}));
 const staging = initializeApp({projectId:PROJECT}, 'staging');
 const staffAuth = getAuth(staging);
 const db = getFirestore(staging);
-const catalog = [
+const baseCatalog = [
  {
   "sku": "BX-09",
   "name": "戰鬥陀螺X通行證",
@@ -221,7 +221,7 @@ const catalog = [
   "price": 350
  }
 ];
-const productsBySku = new Map(catalog.map(p=>[p.sku,p]));
+
 const openingStock = sku => sku==='BX-10'?20:0;
 const stockRef = sku => db.collection('bxhTestStock').doc(sku);
 const orders = db.collection('bxhTestOrders');
@@ -294,7 +294,7 @@ function rollup(entries){
  }
  return total
 }
-async function staffReport(day,period){
+async function staffReport(day,period,productsBySku){
  const {from,to,start,end}=reportRange(day,period);
  const range=(ref,f)=>ref.where(f,'>=',start).where(f,'<',end);
  return db.runTransaction(async tx=>{
@@ -329,7 +329,7 @@ async function lastReceiptCost(tx,stock){
  const lots=doc.get('lots')||[];
  return lots.filter(l=>Number.isFinite(l.cost)&&l.cost>=0).sort((a,b)=>a.date.localeCompare(b.date)).at(-1)?.cost??null
 }
-function stockBoardSummary(selected,selectedState,docs,ordersList){
+function stockBoardSummary(selected,selectedState,docs,ordersList,catalog){
  const bySku=new Map(docs.map(d=>[d.id,d]));
  const held=new Map();
  for(const order of ordersList){
@@ -446,11 +446,43 @@ async function bindingState(tx,sku,stockDoc){
  if(typeof value!=='string'||!value||links.size!==1||links.docs[0].id!==digest(value)||links.docs[0].get('barcode')!==value)return {state:'mismatch'};
  return {state:'bound',barcode:value}
 }
+const extraCatalog=db.collection('bxhTestCatalog').doc('staffProducts');
+function staffCatalog(snap){
+ const extra=snap.get('items')||[];
+ return baseCatalog.concat(extra).sort((a,b)=>a.sku.localeCompare(b.sku,'en',{numeric:true}))
+}
+async function createProduct(body,uid){
+ const {sku,name,price,barcode='',description='',key}=body||{};
+ const valid=(v,n)=>typeof v==='string'&&v===v.trim()&&v.length<=n&&!/[\x00-\x1f\x7f]/.test(v);
+ if(!valid(sku,24)||!/^(BX|UX|CX)-[0-9]{2,4}(?:-[A-Z0-9]+)*$/.test(sku)||!valid(name,80)||!name||
+    !Number.isFinite(price)||price<=0||price>10000000||round(price)!==price||
+    !valid(description,300)||!valid(barcode,160)||barcode.startsWith('BXH1:')||(barcode&&body.confirmBinding!==true)||
+    !valid(key,36)||!(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)))throw Error('invalid-argument');
+ const item={sku,name,price,description},stock=stockRef(sku),log=db.collection('bxhTestProductCreates').doc(key);
+ const links=db.collection('bxhTestProductBarcodes'),mapping=barcode?links.doc(digest(barcode)):null;
+ const signature=digest(JSON.stringify([sku,name,price,description,barcode]));
+ await db.runTransaction(async tx=>{
+  const [event,inventory,index]=await tx.getAll(log,stock,extraCatalog);
+  if(event.exists){
+   if(event.get('signature')!==signature||event.get('actorUid')!==uid)throw Error('conflict');
+   return
+  }
+  if(inventory.exists||staffCatalog(index).some(p=>p.sku===sku))throw Error('sku-exists');
+  const prior=await tx.get(links.where('sku','==',sku).limit(1));
+  if(!prior.empty||(mapping&&(await tx.get(mapping)).exists))throw Error('barcode-conflict');
+  const at=new Date();
+  tx.set(extraCatalog,{items:[...(index.get('items')||[]),item]},{merge:true});
+  tx.create(stock,{onHand:0,available:0,lots:[],...(mapping?{barcode}:{})});
+  if(mapping)tx.create(mapping,{sku,barcode,actorUid:uid,at});
+  tx.create(log,{...item,barcode,signature,actorUid:uid,at})
+ });
+ return {sku,key}
+}
 functions.http('member', async (req,res)=>{
  res.set('Cache-Control','private, no-store');
  if(req.method==='GET'&&req.query.asset==='scanner')return res.type('application/javascript').sendFile(require.resolve('jsqr'));
  if(req.method==='GET'&&req.query.asset==='product-scanner')return res.type('application/javascript').sendFile(require('node:path').join(__dirname,'product-scanner.js'));
- if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14',reports:'B15',staffProfile:'B17',stockBoard:'B18'});
+ if(req.method==='GET'&&req.query.asset==='barcode-version')return res.json({version:'barcode-2',validation:'B4',pos:'P1',cards:'D1',binding:'B12',autoLot:'B13',receiptCost:'B14',reports:'B15',staffProfile:'B17',stockBoard:'B18',createProduct:'B19'});
  const cloud=req.query.flow==='pickup';
  const conversion=req.query.flow==='exchange';
  const staff=cloud && req.query.role==='staff';
@@ -469,9 +501,15 @@ functions.http('member', async (req,res)=>{
   }
   if(conversion && req.method==='POST')await exchange(uid,req.body?.amount,req.body?.key);
   if(!cloud)return res.json(await memberProfile(uid));
+  if(req.query.operation==='createProduct'){
+   if(!staff||req.method!=='POST')return res.sendStatus(403);
+   return res.json(await createProduct(req.body,token.uid))
+  }
+  const catalog=staff?staffCatalog(await extraCatalog.get()):baseCatalog;
+  const productsBySku=new Map(catalog.map(p=>[p.sku,p]));
   if(req.query.report!==undefined){
    if(!staff||req.method!=='GET')return res.sendStatus(403);
-   return res.json(await staffReport(req.query.day,req.query.report))
+   return res.json(await staffReport(req.query.day,req.query.report,productsBySku))
   }
   if(req.method==='GET'&&req.query.productCard!==undefined){
    if(!staff)return res.sendStatus(403);
@@ -577,7 +615,7 @@ functions.http('member', async (req,res)=>{
     tx.get(query),null,warehouseState(tx,sku),
     board?tx.get(db.collection('bxhTestStock').select('onHand','available')):null
    ]),{readOnly:true}):await Promise.all([query.get(),stock.get(),null,null]);
-   const stockBoard=board?stockBoardSummary(sku,warehouse,counts.docs,list.docs):undefined;
+   const stockBoard=board?stockBoardSummary(sku,warehouse,counts.docs,list.docs,catalog):undefined;
    const rows=list.docs.map(doc=>{const {receivedBy,updatedBy,...order}=doc.data();return order}).sort((a,b)=>b.time.localeCompare(a.time));
 
    if(staff&&req.query.withCost==='1')warehouse.lastReceiptCost=await db.runTransaction(tx=>lastReceiptCost(tx,stock));
@@ -790,7 +828,7 @@ functions.http('member', async (req,res)=>{
   });
   return res.json({id})
  }catch(e){
-  const code={'stale-cost':409,'barcode-stale':409,'price-changed':409,'stale-count':409,'reserved-count':409,'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
+  const code={'sku-exists':409,'stale-cost':409,'barcode-stale':409,'price-changed':409,'stale-count':409,'reserved-count':409,'barcode-conflict':409,'insufficient-points':409,'insufficient-activity':409,'invalid-code':410,'conflict':409,'insufficient-stock':409,'failed-precondition':409,'permission-denied':403,'invalid-argument':400,'not-found':404}[e.message]||500;
   if(code===500)console.error('pickup service failure',e.code||'internal');
   return res.status(code).json({error:code===500?'service-unavailable':e.message})
  }
