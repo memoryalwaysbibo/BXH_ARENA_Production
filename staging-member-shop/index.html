@@ -24,6 +24,12 @@
 .prod{display:grid;grid-template-columns:minmax(0,1fr) auto;border-top:1px solid #dae6df;gap:7px;align-items:center;padding:13px 0}.prod .productLink{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:9px;padding:0;border:0;background:none;color:#163e34;text-align:left;line-height:1.35;margin:0}.prod span{display:block}.prod .name{font-size:15px;font-weight:650;overflow-wrap:anywhere}.code,.stock{font-size:12px;color:#506760;margin-top:2px}.prod .tile{font:bold 12px monospace;background:#e0f3e8;color:#175f4b;border-radius:7px;padding:7px 6px;position:relative;overflow:hidden}.UX .tile{background:#e3ecff;color:#354e8b}.CX .tile{background:#ffe9d2;color:#954120}.tile:after{content:'';position:absolute;bottom:-19px;right:-20px;width:55px;height:55px;background:repeating-radial-gradient(circle,transparent 0 3px,currentColor 3px 4px,transparent 4px 7px);opacity:.23}.num{font:italic 800 23px Arial}.arrow{font-size:24px;color:#537a70}.prod>div{text-align:right;min-width:94px}.cost{font-weight:750}.prod>div button{padding:6px;font-size:14px;min-height:40px}.prod>div button:not(:only-of-type){width:36px;margin:3px}
 #detail .buyTools{display:grid;grid-template-columns:44px 36px 44px 1fr;align-items:center}#detail .buyTools strong{text-align:right;font-size:14px}#detail .buyTools :is(button:nth-of-type(n+3),small){grid-column:1/-1}#detail .outline,#cancel{background:white;color:#174c3f}#detail .buyTools button,#review{min-height:44px}#review{width:100%}#items{padding-left:20px}#total{text-align:right;font-size:20px;font-weight:700}.orderName{grid-column:1/-1;font-size:16px}#toExchange{background:#dbf99c;color:#163f36;font-size:14px;font-weight:600}#walletSummary div:first-child{flex-wrap:wrap}
 @media(max-width:360px){.prod .productLink{gap:5px;grid-template-columns:36px 1fr auto}.prod .tile{padding:6px 3px}#mainNav button{font-size:12px}.mobileShop #shop{padding-inline:6px}}
+.prod .inBag{color:#17624d;font-size:12px;font-weight:700}
+.prod>div.pickQty{grid-column:1/-1;display:grid;grid-template-columns:minmax(48px,1fr) 44px 32px 44px minmax(60px,1.3fr);align-items:center;gap:4px;padding:8px;border-radius:10px;background:#eef6f2;scroll-margin-bottom:12px}
+.prod>div.pickQty button:not(:only-of-type){margin:0;width:100%;padding:0;min-height:44px;font-size:15px}
+.prod .pickQty button:not(:last-child){background:white;color:#154b40;border-color:#9ebbb0}
+.prod .pickQty output{text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.prod .pickQty button:last-child{font-weight:700}
 </style><header>BXH · 測試站 B23<h1>BXH 商城</h1></header>
 <section id="login" hidden><h2>登入 ARENA 測試玩家</h2><form id="form"><label>Email<input name="email" autocomplete="username" type="email" required></label><label>密碼<input name="password" autocomplete="current-password" type="password" required></label><button>登入</button></form><button id="google">使用 Google 登入</button></section>
 <section id="merchant" hidden><h2>門市訂單</h2><p>店家操作模擬 · 僅顯示此瀏覽器的測試訂單</p><label>查找訂單<input id="merchantSearch" type="search" placeholder="訂單號碼、付款方式或商品"></label><div id="merchantList"></div><p id="merchantMsg" role="status"></p><button id="createSample">建立一筆現金測試單</button></section><section id="lobby" hidden><button id="enterShop" type="button" disabled>BXH 商城</button> <button id="logout">登出</button></section>
@@ -1086,7 +1092,7 @@ const shopModes=roleLinks('buyer');
 shopModes.querySelector('[aria-current]')?.remove();
 document.body.classList.add('mobileShop');
 const mast=document.querySelector('header');
-mast.innerHTML='<h1><b>BXH</b> 商城</h1><small>測試站 B23.1</small><details><summary>選單</summary><div></div></details>';
+mast.innerHTML='<h1><b>BXH</b> 商城</h1><small>測試站 B23.2</small><details><summary>選單</summary><div></div></details>';
 mast.querySelector('div').append(shopModes,q('logout'));
 q('enterShop').hidden=true;
 function guardShopExit(e){
@@ -1263,10 +1269,30 @@ products.slice().filter(([sku,name])=>(sku+' '+name).toLowerCase().includes(term
  const tile=part(link,'tile',sku.split('-')[0]);part(tile,'num',sku.split('-')[1]);
  const info=part(link,'info','');part(info,'name',name);part(info,'code',sku);part(info,'stock',(fresh?'新品 · ':'')+(qty?'現貨 '+qty+' 件':'缺貨'));part(link,'arrow','›');
  part(side,'cost','NT$'+inventory.get(sku).price);
- const n=cart.get(sku)||0;
- if(n){const down=control('−',()=>adjust(sku,-1)),up=control('＋',()=>adjust(sku,1),n>=qty);
- down.setAttribute('aria-label','減少 '+name);up.setAttribute('aria-label','增加 '+name);side.append(down,String(n),up)}
- else if(qty)side.append(control('加入購物車',()=>adjust(sku,1)));
+ const n=cart.get(sku)||0,room=qty-n;
+ if(n)part(info,'inBag','車內 '+n+' 件');
+ if(qty>0){
+  const add=control(room>0?'加入購物車':'已達上限',()=>{
+   if(room<=0||row.querySelector('.pickQty'))return;
+   const panel=document.createElement('div'),count=document.createElement('output');
+   panel.className='pickQty';panel.setAttribute('role','group');panel.setAttribute('aria-label',name+' 加購數量');
+   let pending=1;
+   const cancel=control('取消',()=>{panel.remove();add.hidden=false;add.focus({preventScroll:true})});
+   const minus=control('−',()=>{pending--;paint()}),plus=control('＋',()=>{pending++;paint()});
+   minus.setAttribute('aria-label','減少加購數量');plus.setAttribute('aria-label','增加加購數量');
+   const commit=control('確認',()=>{
+    if(!panel.isConnected||commit.disabled)return;
+    commit.disabled=true;
+    if(pending<1||pending+(cart.get(sku)||0)>available(sku)){catalog();q('catalogNotice').textContent='可加購數量已變動，請重新選擇';return}
+    adjust(sku,pending);
+    q('catalogNotice').textContent=name+' · 已加入 '+pending+' 件';
+   });
+   function paint(){count.textContent=pending;minus.disabled=pending<=1;plus.disabled=pending>=room}
+   paint();panel.append(cancel,minus,count,plus,commit);add.hidden=true;row.append(panel);
+   panel.scrollIntoView({block:'nearest'});
+  },room<=0);
+  side.append(add)
+ }
  row.append(link,side);q('catalog').append(row)
  });q('count').textContent=q('catalog').childElementCount+' 項商品'+(q('catalog').childElementCount?'':' · 請調整搜尋或篩選')}
 q('skuSearch').oninput=catalog;q('skuSort').onchange=catalog;
@@ -1287,6 +1313,7 @@ for(const button of filters)button.onclick=()=>{
 };
 function showPanel(id,first=false){
  if(draft)cancelDraft();
+ if(id!=='productsPanel'&&records&&q('catalog').querySelector('.pickQty'))catalog();
  if(!first)window.scrollTo(0,0);
  if(id==='memberPanel'&&records&&!first)loadLedger(true);
  if(id==='ordersPanel'&&records&&!first)loadLedger(true);
