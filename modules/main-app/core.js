@@ -5549,7 +5549,7 @@ function lobbyNodeKey(node){
   if(node.hasAttribute("data-lobby-section"))return "section:"+node.getAttribute("data-lobby-section");
   if(node.id)return "id:"+node.id;
   if(node.hasAttribute("data-lobby-root"))return "lobby";
-  if(node.hasAttribute("data-action"))return "action:"+[node.getAttribute("data-action"),node.getAttribute("data-code"),node.getAttribute("data-id"),node.getAttribute("data-player-id"),node.getAttribute("data-section"),node.getAttribute("data-tab"),node.getAttribute("data-value")].join(":");
+  if(node.hasAttribute("data-action"))return "action:"+[node.getAttribute("data-action"),node.getAttribute("data-code"),node.getAttribute("data-id"),node.getAttribute("data-player-id"),node.getAttribute("data-section"),node.getAttribute("data-tab")||node.getAttribute("data-card-route"),node.getAttribute("data-value")].join(":");
   return "";
 }
 function rememberLobbyTemplate(node,template=node){
@@ -17122,15 +17122,17 @@ function renderPlayerCenterLoggedIn(){
   else if(playerActiveTab==="profile") content = renderPlayerProfileTab(p);
   else content = renderPlayerHomeTab(p);
 
-  return `<div class="stickytop player-shell mode-shell"><header class="topbar">
+  return `<div class="stickytop player-shell mode-shell hc-shell"><header class="topbar">
       <button type="button" class="logo-wrap logo-refresh-button" data-action="header-refresh" aria-label="重新整理並讀取最新資訊" title="重新整理並讀取最新資訊"><div class="logo-glow"></div><img class="logo" src="${LOGO_SRC}" alt="BXH"></button>
       <div class="brandtext"><span class="t1"><span class="w-bxh">BXH</span><span class="w-arena">ARENA</span></span><span class="t2">戰鬥陀螺賽事系統</span>${topbarConnectionRailHtml()}</div>
       <div class="spacer"></div><span class="three-gods-puzzle-layer" aria-hidden="true"></span><span class="hunter-license-layer" aria-hidden="true"></span><span class="akatsuki-red-cloud-layer" aria-hidden="true"></span><span class="clow-seal-layer" aria-hidden="true"></span><span class="zeon-emblem-layer" aria-hidden="true"></span><span class="gundam-haro-layer" aria-hidden="true"></span><img class="directive-warning-layer" src="./assets/ui/bxh-directive-warning.webp?v=20260927-2325" alt="" aria-hidden="true">
-      <div class="header-account-controls"><button type="button" id="activity-points-summary" class="activity-points-account-row" data-activity="open" aria-label="查看我的活躍積分" style="border:1px solid rgba(var(--accent-rgb),.34)!important;border-radius:8px!important;background:rgba(15,17,23,.40)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.045)!important;backdrop-filter:blur(12px) saturate(1.08)!important;-webkit-backdrop-filter:blur(12px) saturate(1.08)!important;"><span>活躍積分</span><strong>… 分</strong></button>${accountEquippedTitleHtml()}${mailboxButtonHtml()}${accountMenuHtml()}</div>
+      <div class="header-account-controls"><button type="button" id="activity-points-summary" class="activity-points-account-row" data-activity="open" aria-label="查看我的活躍積分" style="border:1px solid rgba(var(--accent-rgb),.34)!important;border-radius:8px!important;background:rgba(15,17,23,.40)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.045)!important;backdrop-filter:blur(12px) saturate(1.08)!important;-webkit-backdrop-filter:blur(12px) saturate(1.08)!important;"><span>活躍積分</span><strong>… 分</strong></button>${mailboxButtonHtml()}</div>
     </header>
+    ${window.BXHPlayerCard?.html(p,accountMenuHtml())||accountMenuHtml()}
     ${renderPlayerNavHtml()}
     </div>
     ${accountMenuOverlayHtml()}
+    <input id="player-avatar-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
     <main class="player-main player-main-with-checkin">
       ${content}
     </main>
@@ -20051,6 +20053,7 @@ function renderPlayerStatsTab(p){
   const licenseOverview=hunterLicenseOverview(allRecords,hunterBuildAnalysis,completeHistory);
   const {analysis:careerAnalysis}=licenseOverview;
   const licenseGrade=window.BXHHunterLicenseV21?.displayGrade?.(licenseOverview,hunterProfileCache?.permanentLicense)||licenseOverview.grade;
+  if(completeHistory && licenseGrade?.tier)window.BXHPlayerCard?.local('grade',{tier:licenseGrade.tier,label:licenseGrade.label});
   const growth=window.BXHArenaPK?.practiceGrowth?.(licenseOverview.growth)||licenseOverview.growth;
   if(!completeHistory){careerAnalysis.eligible=false;careerAnalysis.overall=null;}
   const statValue=(value,suffix="")=>dataReady?String(value)+suffix:"—";
@@ -20552,7 +20555,7 @@ function renderPlayerProfileTab(p){
         <div class="profile-hero-name">${esc(effectiveGameId(p)||p.realName||"玩家")}</div>
         <div class="profile-hero-meta"><span>${esc(playerDerivedId(p))}</span><span class="profile-hero-verified">${p.realNameVerified===true?"✓ 本名已確認":"⚠ 本名待確認"}</span></div>
         <div class="profile-hero-actions"><button class="btn btn-ghost btn-sm" data-action="player-select-avatar">${p.avatarUrl ? "更換頭像" : "新增頭像"}</button><button class="btn btn-ghost btn-sm" data-action="player-edit-profile">編輯資料</button></div>
-        <input id="player-avatar-input" type="file" accept="image/jpeg,image/png,image/webp" style="display:none;">
+
       </div>
     </div>
     <div class="panel">
@@ -21516,6 +21519,7 @@ function render(){
       __lastRenderedViewportKey=__viewportSnapshot.key;
       ++__viewportRestoreToken; // Cancel old delayed restores; stable nodes keep their own viewport.
     }else finishRenderViewport(__viewportSnapshot);
+    window.BXHPlayerCard?.hydrate();
     setTimeout(positionAccountMenuOverlay,0);
   }
 }
@@ -21724,18 +21728,23 @@ function accountMenuItemsHtml(){
   if(currentRole!=="admin" && currentRole!=="player") return "";
   const isPlayerMode=currentRole==="player";
   return isPlayerMode ? `
-    <div class="arena-role">${esc(roleDisplayLabel(userProfile?.role||"player"))}</div>
+    <div class="hc-who"><div><strong>${esc(userProfile?.displayName||userProfile?.nickname||userProfile?.realName||"玩家")}</strong>
+    <div class="arena-role">${esc(roleDisplayLabel(userProfile?.role||"player"))}</div></div><button data-action="toggle-account-menu" aria-label="關閉選單">×</button></div>
+    <div class="hc-modes">
+    ${(userProfile && roleAllowsMode(userProfile.role,"partner_organizer",userProfile)) ? `<button data-action="switch-to-partner-organizer">切換至合作主辦</button>` : ""}
+    ${(userProfile && roleAllowsMode(userProfile.role,"event_staff",userProfile)) ? `<button data-action="switch-to-event-staff">切換至工作人員（活動）</button>` : ""}
+    ${(userProfile && roleAllowsMode(userProfile.role,"admin",userProfile)) ? `<button data-action="switch-to-admin-mode">切換至管理模式</button>` : ""}
+    </div><div class="hc-group">個人中心</div>
+    <button data-action="player-switch-tab" data-tab="profile">我的資料</button>
+    <button data-action="account-open-checkin">每日簽到</button>
     <button data-action="player-switch-tab" data-tab="orders">我的訂單</button>
     <button data-action="player-switch-tab" data-tab="raffles">我的抽獎</button>
     <button data-action="player-switch-tab" data-tab="items">我的道具</button>
     <button data-action="player-switch-tab" data-tab="cards">我的卡冊</button>
-    <button data-action="player-switch-tab" data-tab="profile">我的資料</button>
-    ${(userProfile && roleAllowsMode(userProfile.role,"partner_organizer",userProfile)) ? `<button data-action="switch-to-partner-organizer">切換至合作主辦</button>` : ""}
-    ${(userProfile && roleAllowsMode(userProfile.role,"event_staff",userProfile)) ? `<button data-action="switch-to-event-staff">切換至工作人員（活動）</button>` : ""}
-    ${(userProfile && roleAllowsMode(userProfile.role,"admin",userProfile)) ? `<button data-action="switch-to-admin-mode">切換至管理模式</button>` : ""}
-    <button data-action="account-open-checkin">每日簽到</button>
+    <div class="hc-group">外觀設定</div>
     ${themePickerHtml()}
     ${interfacePickerHtml()}
+    <div class="hc-group">帳號</div>
     <button data-action="account-back-to-role">返回身分選擇</button>
     <button data-action="account-logout" class="danger">登出系統</button>
   ` : `
@@ -21784,14 +21793,14 @@ function accountMenuHtml(){
 
 function accountMenuOverlayHtml(){
   if(!accountMenuOpen || (currentRole!=="admin" && currentRole!=="player")) return "";
-  return `<div class="account-menu-overlay"><div class="account-menu">${accountMenuItemsHtml()}</div></div>`;
+  return `<div class="account-menu-overlay${currentRole==="player"?" hc-drawer":""}"><div class="account-menu">${accountMenuItemsHtml()}</div></div>`;
 }
 
 function positionAccountMenuOverlay(){
   if(!accountMenuOpen) return;
   const badge=document.querySelector(".account-badge");
   const menu=document.querySelector(".account-menu-overlay .account-menu");
-  if(!badge || !menu || typeof window==="undefined") return;
+  if(!badge || !menu || typeof window==="undefined" || menu.closest(".hc-drawer")) return;
   const rect=badge.getBoundingClientRect();
   const vw=Math.max(document.documentElement.clientWidth||0,window.innerWidth||0);
   const margin=12;
@@ -24926,13 +24935,16 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="player-switch-tab"){
     accountMenuOpen=false;
     mailboxContext().open=false;
-    let newTab = target.getAttribute("data-tab");
+    let newTab = target.getAttribute("data-tab") || target.getAttribute("data-card-route");
     if(newTab==="clash"&&!hunterClashEntry?.visible())return;
     if(newTab==="team-preview"&&!window.BXHTeamAdminPreview?.visible?.())return;
     if(newTab==="find") newTab="home"; // legacy v13.23.x cached/action compatibility
     if(newTab==="stats" && playerActiveTab!=="stats") playerStatsSubTab="overview";
     if(playerActiveTab==="home" && newTab!=="home") findEventsFiltersOpen=false;
     const leavingCheckIn=playerActiveTab==="checkin";
+    if(target.hasAttribute("data-card-title")){playerProfileSectionUid=currentAuthUid();playerProfileSection="titles";}
+    if(target.hasAttribute("data-card-grade")){playerStatsSubTab="overview";hunterBattleFilter="standard";}
+    if(target.hasAttribute("data-card-team"))setTimeout(()=>document.querySelector('#bxh-team-full-slot [data-team-action="tab"][data-value="mine"]')?.click(),0);
     playerActiveTab = newTab;
     if(newTab==="profile")refreshVisibleTitleProgress(true);
     render();
@@ -25555,6 +25567,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     })();
     return;
   }
+  if(action==="hc-avatar"){window.BXHPlayerCard?.avatar();return;}
   if(action==="player-select-avatar"){
     const input=document.getElementById("player-avatar-input");
     if(input) input.click();

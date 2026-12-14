@@ -131,3 +131,57 @@ dialog.raffle-claim-dialog:has([data-family=allocation]) button[type=submit]{min
  :root[data-bxh-theme=clow] .player-shell header.topbar .clow-seal-layer{background-position:40% center!important;background-size:auto 74px!important}
 }
 .player-main .my-schedule-card,.player-main .my-schedule-card .queue-self-card,.player-main .my-schedule-card [data-action=switch-to-player-watch]{animation:none!important;transform:none!important}
+
+/* V17 player identity. Leave the organizer and guest headers untouched. */
+html body .hc-shell.player-shell.mode-shell>header.topbar{
+ display:grid!important;grid-template-columns:clamp(35px,11vw,64px) minmax(0,1fr) auto!important;
+ grid-template-rows:auto!important;grid-template-areas:"logo brand tools"!important;
+ column-gap:6px!important;align-items:center!important;min-height:82px!important;height:auto!important;padding:8px 10px!important}
+.hc-shell header>.spacer{display:none!important}
+html body .hc-shell.player-shell.mode-shell>header.topbar>.logo-wrap{grid-area:logo!important;width:100%!important;height:auto!important;margin:0!important}
+.hc-shell header .logo-wrap .logo{width:100%!important;height:auto!important}
+html body .hc-shell.player-shell.mode-shell>header.topbar>.brandtext{grid-area:brand!important;min-height:0!important;width:100%!important;padding:0!important;margin:0!important;min-width:0!important}
+.hc-shell.player-shell header.topbar .brandtext .t1{font-size:clamp(15px,4.4vw,24px)!important;letter-spacing:1px!important;white-space:nowrap}
+.hc-shell.player-shell header.topbar .brandtext .t2{font-size:clamp(10px,2.6vw,13px)!important;letter-spacing:.4px!important}
+.hc-shell header .t-conn-status,.hc-shell header .t-conn-kicker{display:none!important}
+html body .hc-shell header.topbar .brandtext .top-connection-state{display:flex!important;flex-direction:column;align-items:flex-start;width:100%!important;gap:2px!important;padding:0!important;margin:1px 0 0!important}
+.hc-shell header .top-connection-state:before{display:none!important}
+html body .hc-shell header.topbar .brandtext .t-rule{display:block!important;width:min(100%,150px)!important;height:14px!important}
+html body .hc-shell .online-presence{padding:0 4px!important;font-size:10px!important;gap:3px!important;white-space:nowrap}
+html body .hc-shell .online-presence strong{font-size:11px!important}
+html body .hc-shell.player-shell.mode-shell>header.topbar>.header-account-controls{grid-area:tools!important;display:flex!important;gap:5px!important;align-items:center!important;width:auto!important;margin:0!important;position:relative!important;inset:auto!important}
+html body .hc-shell.player-shell header.topbar #activity-points-summary{position:static!important;display:flex!important;align-items:center!important;gap:4px!important;min-width:0!important;padding:0 5px!important;font-size:clamp(10px,2.7vw,13px)!important;height:38px!important;min-height:38px!important}
+html body .hc-shell.player-shell header.topbar #activity-points-summary strong{font-size:clamp(11px,3.1vw,16px)!important}
+.hc-shell .mailbox-label{display:none!important}
+.hunter-card{margin:0 10px 9px;display:grid;grid-template-columns:28% 44% 28%;grid-template-rows:clamp(68px,19vw,105px) clamp(44px,11vw,60px);border:1px solid #94763c;border-radius:10px;background:linear-gradient(120deg,#231d12e8,#101115e8 38%,#111013da);position:relative;isolation:isolate}
+.hunter-card>*{display:grid;place-items:center;min-width:0;min-height:0;overflow:hidden}
+.hunter-card button,.hunter-card .account-menu-wrap>.account-badge{background:none!important;border:none!important;box-shadow:none!important;font-size:clamp(14px,4vw,20px)!important;color:#f6f1e4!important;font-weight:700;cursor:pointer;padding:3px!important;max-width:100%!important;width:100%;height:100%;margin:0!important;line-height:1.3}
+.hunter-card button:hover{background:#ffffff09!important}
+.hunter-card:after{position:absolute;bottom:clamp(44px,11vw,60px);left:0;right:0;content:"";border-bottom:1px solid #796433;pointer-events:none}
+.hunter-card .account-menu-wrap>.account-badge{display:flex!important;align-items:center!important;justify-content:center!important;gap:4px!important}
+.hunter-card .account-name,.hunter-card .hc-side>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
+.hunter-card .arena-avatar,.hunter-card .account-role-label{display:none!important}
+.hunter-card button,.hc-face,.hc-art{grid-template-rows:100%;grid-template-columns:100%}
+.hunter-card .hc-side{grid-template-columns:45% 55%;font-size:clamp(11px,3.4vw,17px)!important;color:var(--gold)!important}
+.hc-side>span:first-child{width:100%;height:100%;max-width:52px;max-height:50px;display:grid;place-items:center;grid-template-rows:100%;grid-template-columns:100%}
+.hc-art{display:grid;place-items:center;height:100%;width:100%;max-width:280px}
+.hunter-card img,.hunter-card svg{height:100%;width:100%;object-fit:contain}
+.hc-face{height:90%;aspect-ratio:1;display:grid;place-items:center;border:2px solid #edca78;box-shadow:0 0 9px #ffc85133;border-radius:50%;overflow:hidden}
+.hc-face img{object-fit:cover}
+.hc-face.ice{border-color:#7ce0ff;box-shadow:0 0 10px #42baff80}
+.hc-face.plain{border:none;box-shadow:none}
+.hc-dialog{color:#fff;background:#18191e;border:1px solid #806938;border-radius:12px;width:min(350px,92%)}
+.hc-dialog::backdrop{background:#000a}
+.hc-dialog button{display:block;width:100%;min-height:44px;background:#222329;color:#fff;border:1px solid #836f40;margin:6px 0;border-radius:6px}
+.hc-drawer.account-menu-overlay{pointer-events:auto;background:#03040799;backdrop-filter:blur(3px)}
+html body .hc-drawer.account-menu-overlay .account-menu{display:block!important;position:fixed!important;inset:0 0 0 auto!important;width:min(76vw,360px)!important;max-width:none!important;max-height:100%!important;height:100%!important;overflow-y:auto!important;overscroll-behavior:contain;border-radius:0!important;background:linear-gradient(145deg,#27231b,#141518 31%,#101114)!important;padding:14px 16px max(18px,env(safe-area-inset-bottom))!important}
+.hc-drawer .hc-who{display:flex;justify-content:space-between;align-items:center;overflow-wrap:anywhere;font-size:19px}
+.hc-drawer .hc-who button{width:44px!important;font-size:22px}
+.hc-drawer .arena-role{display:block;color:var(--gold);font-size:13px;padding:4px 0}
+.hc-drawer .hc-group,.hc-drawer .hc-modes:has(button):before{display:block;color:var(--gold);font-size:13px;border-top:1px solid #ffffff26;padding:10px 6px 5px;margin-top:6px}
+.hc-drawer .hc-modes:has(button):before{content:"切換身分"}
+.hc-drawer .hc-modes button{background:#382e1a!important;border:1px solid #997432!important;color:var(--gold)!important;border-radius:7px;width:100%}
+@media(max-width:360px){html body .hc-shell.player-shell header.topbar #activity-points-summary{flex-direction:column!important;justify-content:center!important;gap:0!important}}
+html body .player-shell.hc-shell.mode-shell header.topbar .header-account-controls #activity-points-summary.activity-points-account-row{width:auto!important;min-width:0!important;flex:0 0 auto!important;padding:0 6px!important;justify-content:center!important;gap:4px!important}
+html body .hc-shell.player-shell.mode-shell>header.topbar>.header-account-controls,html body .hc-shell.player-shell.mode-shell>header.topbar>.logo-wrap{align-self:center!important}
+@media(max-width:380px){html body .player-shell.hc-shell.mode-shell header.topbar .header-account-controls #activity-points-summary.activity-points-account-row{flex-direction:column!important}}
