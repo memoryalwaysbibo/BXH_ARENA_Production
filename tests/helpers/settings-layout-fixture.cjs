@@ -16,7 +16,7 @@ function setup(overrides={}){
     registrationGameIdDisabled:()=>false,registrationParticipantNameMode:x=>x,getEffectiveRegistrationStatus:()=> 'open',REGISTRATION_STATUS_LABELS:{open:'開放'},isV3ManagementRoom:()=>false,epochToDatetimeLocal:x=>x||'',aiCreateRegistrationClockHint:()=>null,renderInlineRegistrationShare:()=>'<div id="registration-inline-qr"></div>',canCreateOfficialTournament:()=>true,lobbyListingV3Enabled:()=>false,lobbyListingOfficialDraftEnabled:()=>false,lobbyListingOfficialExistingEnabled:()=>false,canEditLobbyListingV3:()=>false,lobbyListingSaving:false,window:{},...overrides
   };
   vm.createContext(context);
-  vm.runInContext(['captureSettingsLayoutOpen','settingsLayoutSectionStart','bindSettingsLayoutNavigation','renderBxhEventTemplateSettingsSection','renderSettings','renderRegistrationSettingsPanel','renderHalfHourDatetimeDraft','renderTournamentPublishAction','renderNewTournamentRegistrationVersion'].map(fn).join('\n'),context);
+  vm.runInContext(['captureSettingsLayoutOpen','settingsCategoryNav','settingsShareTools','settingsLayoutSectionStart','bindSettingsLayoutNavigation','renderBxhEventTemplateSettingsSection','renderSettings','renderRegistrationSettingsPanel','renderHalfHourDatetimeDraft','renderTournamentPublishAction','renderNewTournamentRegistrationVersion'].map(fn).join('\n'),context);
   return context;
 }
 module.exports={setup,fn};

@@ -74,6 +74,7 @@ assert.ok(timeGuard,'Actual application time-change handler is required');
   await page.addScriptTag({content:fs.readFileSync(path.join(root,'commerce-ui.js'),'utf8')});
   await page.addScriptTag({content:fs.readFileSync(path.join(root,'modules/main-app/domain-utils.js'),'utf8')});
   await page.evaluate(()=>{window.snapToHalfHourValue=window.BXHDomainUtils.snapToHalfHourValue;});
+  await page.addScriptTag({content:appSource.slice(appSource.indexOf('function peopleCategoryNav('),appSource.indexOf('function bindSettingsLayoutNavigation('))+appSource.slice(appSource.indexOf('function registrationMobileCard('),appSource.indexOf('function renderAdminRegistrationsTab('))});
   await page.addScriptTag({content:ticketNavigation});await page.addScriptTag({content:timeGuard});await page.evaluate(()=>render());
   assert.equal(await page.locator('[data-action="commerce-category"][data-id="ticket"]').count(),0);
   await page.locator('[data-action="commerce-category"][data-id="all"]').click();

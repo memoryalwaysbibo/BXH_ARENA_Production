@@ -47,12 +47,23 @@ function renderTournamentRaffleRecord(r,modes,statuses,locked){
  return `<div class="panel"><div class="panel-title">${prizes.length>1?'多品項抽獎':esc(prizes[0].name)}${r.testMode?'（測試）':''}</div><p class="hint">${esc(modes[r.mode]||r.mode)}｜${esc(operationsDate(r.createdAt))}｜${prizes.length} 品項｜共抽出 ${r.count} 人</p>
  ${prizes.map((p,i)=>{const rows=winners.filter(w=>Number.isInteger(w.prizeIndex)?w.prizeIndex===i:i===0);return `<div class="panel" style="margin:10px 0;background:rgba(255,255,255,.018)"><div class="panel-title">品項 ${i+1}｜${esc(p.name)} × ${p.quantity}</div>${p.description?`<p>${esc(p.description)}</p>`:''}${rows.map(w=>renderOperationsWinner(w,r,statuses,locked)).join('')||'<p class="hint">尚無得獎者</p>'}</div>`;}).join('')}</div>`;
 }
-function renderTournamentOperationsPage(){
+function renderTournamentOperationsPage(ticket=null,busy=false){
  if(!hasAdminAccess())return '<div class="empty-state">目前身分沒有操作權限。</div>';
+ const heading='<div class="panel"><div class="panel-title">抽獎與賽事維護</div>';
+ if(ticket){
+  if(!ticket.ok||ticket.code!==window.BXHCommerce?.verifiedBracketRoom?.()?.code)return '';
+  return heading+`<p class="hint">${esc(ticket.name)}｜${esc(ticket.code)}</p>
+   <button type="button" class="btn btn-ghost" data-action="commerce-ticket-refresh" ${busy?'disabled':''}>載入／重新整理</button></div>
+   <div class="panel"><div class="panel-title">賽事維護</div>
+    <p>合作賽由系統自動結算。可在對戰表確認賽果，或前往裁判台查看場次與可用的修正操作。</p>
+    <div class="btn-row"><button class="btn btn-ghost" data-action="switch-tab" data-tab="bracket">對戰表</button>
+    <button class="btn btn-ghost" data-action="switch-tab" data-tab="referee">裁判台</button></div></div>
+   <div class="panel"><div class="panel-title">獎品抽獎</div><p class="hint">合作房未開放獎品抽獎。</p></div>`;
+ }
  if(!state.cloudCode)return '<div class="panel">請先建立或開啟雲端賽事，再設定抽獎。</div>';
  const o=operationsContext(),d=o.draft,prizes=operationsDraftPrizes(d),pending=readOperationsPending(state.cloudCode),locked=o.busy||o.data?.systemClosed===true;
  const modes={general:'一般抽獎',first_round:'一輪遊抽獎'},statuses={pending:'待領獎',claimed:'已領獎',forfeited:'已棄領',replaced:'已補抽'};
- return `<div class="panel"><div class="panel-title">抽獎與賽事維護</div><p class="hint">${esc(state.meta.name)}｜一般抽獎限本場已報到者；一輪遊限單淘汰第一輪實際淘汰者。僅抽獎品，不變更參賽名單。</p><button class="btn btn-ghost" data-action="ops-load" ${o.busy?'disabled':''}>${o.busy?'處理中…':'載入／重新整理'}</button>${o.error?`<p class="auth-error">${esc(o.error)}</p>`:''}
+ return heading+`<p class="hint">${esc(state.meta.name)}｜一般抽獎限本場已報到者；一輪遊限單淘汰第一輪實際淘汰者。僅抽獎品，不變更參賽名單。</p><button class="btn btn-ghost" data-action="ops-load" ${o.busy?'disabled':''}>${o.busy?'處理中…':'載入／重新整理'}</button>${o.error?`<p class="auth-error">${esc(o.error)}</p>`:''}
  ${o.data?`<p class="hint">呆滯賽事自動關閉：${o.data.enabled?'已啟用':'未啟用'}。連續 24 小時無操作才符合條件，實際於後端巡查時關閉；首次觀察與重新啟用均保留 24 小時。</p>${isSuperAdmin()?`<button class="btn btn-ghost" data-action="ops-toggle" ${o.busy?'disabled':''}>${o.data.enabled?'停用':'啟用'}呆滯偵測（全站）</button>`:''}`:'<p class="hint">請先載入設定。若服務尚未更新，會顯示錯誤並保留其他賽事功能。</p>'}</div>
  <div class="panel"><div class="panel-title">系統診斷</div><p class="hint">低頻維護工具集中於此。正常操作時只需看頁首 BXH LIVE LINK；若遇到同步異常，再使用下方測試。</p><div class="btn-row"><button class="btn btn-ghost" data-action="cloud-test-connection" ${cloudTestBusy?'disabled':''}>${cloudTestBusy?'測試中……':'測試雲端連線'}</button>${cloudStatus==="error"?'<button class="btn btn-ghost" data-action="cloud-retry-connect">重試連線</button>':''}</div></div>
  <div class="panel"><div class="panel-title">獎品抽獎</div><p class="hint">可一次新增多個獎品品項；每個品項可設定自己的中獎人數。同一次抽獎不重複得獎。</p>${renderOperationsPrizeDrafts(d,locked||!!pending)}<div class="grid grid-2"><div class="field"><label for="ops-mode">抽獎資格</label><select id="ops-mode" ${locked||pending?'disabled':''}><option value="general" ${d.mode==='general'?'selected':''}>一般抽獎：本場已報到</option><option value="first_round" ${d.mode==='first_round'?'selected':''}>一輪遊：單淘汰第一輪淘汰</option></select></div><label><input id="ops-exclude" type="checkbox" ${d.excludePrevious?'checked':''} ${locked||pending?'disabled':''}>排除本場已中獎者</label></div><div class="btn-row"><button class="btn btn-ghost" data-action="ops-preview" ${locked||pending?'disabled':''}>預覽候選名單</button><button class="btn btn-primary" data-action="ops-draw" ${locked||pending||!o.preview?'disabled':''}>確認抽獎</button>${pending?`<button class="btn btn-primary" data-action="ops-retry" ${o.busy?'disabled':''}>確認／重試上次抽獎</button>`:''}</div>${pending?'<p class="hint">上次抽獎尚未確認結果，請使用同一次請求確認，避免重複抽出。</p>':''}${o.preview?`<p>符合資格：${o.preview.count} 人｜本次設定共抽 ${operationsPrizeTotal(d)} 人</p><details><summary>查看候選名單</summary><p>${o.preview.candidates.map(x=>esc(x.name)).join('、')||'無'}</p></details>`:''}</div>
@@ -61,6 +72,7 @@ function renderTournamentOperationsPage(){
 }
 function operationsError(e){const msg=String(e?.message||'');const messages={'first-round-not-complete':'第一輪尚未全部完成，暫時不能抽一輪遊獎項。','first-round-single-only':'一輪遊目前僅支援單淘汰賽。','not-enough-candidates':'符合資格人數不足，請調整人數或資格。','invalid-winner-count':'中獎人數請填 1～100 的整數。','invalid-prizes':'請確認每個獎品品項都有名稱，且中獎人數為 1～100。','too-many-winners':'同一次抽獎合計最多 100 位得獎者。','system-closed':'此賽事已由系統關閉，需由最高管理員恢復。','tournament-access-denied':'目前帳號沒有管理此場賽事的權限。','super-admin-required':'只有最高管理員可以操作。','winner-already-handled':'此人已完成領獎或棄領處理，請重新整理。','candidate-list-changed':'候選名單已改變，請重新預覽後抽獎。','pending-storage-unavailable':'此瀏覽器無法保存抽獎請求，請更換瀏覽器後再試。'};for(const [k,v]of Object.entries(messages))if(msg.includes(k))return v;return '操作未確認完成，請重新整理或重試；若服務尚未部署，請先完成 13.29.8 後端更新。';}
 async function handleTournamentOperationsAction(action,target){
+ if(typeof isPtnWorkspace==="function"&&isPtnWorkspace())return;
  if(!hasAdminAccess())return;
  const o=operationsContext();if(o.busy)return;
  const code=target.getAttribute('data-code')||state.cloudCode;if(!code){showToast('請先開啟雲端賽事',true);return;}
@@ -97,6 +109,7 @@ async function handleTournamentOperationsAction(action,target){
  finally{if(key===operationsKey(code)){o.busy=false;render();}}
 }
 document.addEventListener('input',event=>{
+ if(typeof isPtnWorkspace==='function'&&isPtnWorkspace())return;
  const prizeIndex=event.target.getAttribute?.('data-ops-prize'),prizeKey=event.target.getAttribute?.('data-ops-prize-key'),o=operationsContext();
  if(prizeIndex!==null&&prizeIndex!==undefined&&prizeKey){
   const prizes=operationsDraftPrizes(o.draft),i=Number(prizeIndex);if(!Number.isInteger(i)||!prizes[i]||!['name','description','quantity'].includes(prizeKey))return;

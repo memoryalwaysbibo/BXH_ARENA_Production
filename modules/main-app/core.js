@@ -10861,12 +10861,14 @@ function liveCourtCardHtml(stationNum,selectedCourt,view){
   const court=current.court,m=current.m;
   const assigned=view.referee(stationNum);
   const future=current.future;
-  const status=m?refereeStationStatus(m):(future?{label:"等待中",cls:"waiting"}:{label:"已完成",cls:"done"});
+  const status=view.waiting?{label:"等待中",cls:"waiting"}:m?refereeStationStatus(m):(future?{label:"等待中",cls:"waiting"}:{label:"已完成",cls:"done"});
   const stage=m?(esc(view.stageLabel(m))+" · 第 "+(Number(m.indexInRound||0)+1)+" 場"):(future?"等待安排場次":"本台賽程完成");
   const safeCourt=court||{currentMatchId:m&&m.id||null,nextMatchId:null};
   const nextPreview=view.next(safeCourt,stationNum);
   let body="";
-  if(m&&m.a&&m.b){
+  if(view.waiting){
+    body='<div class="live-court-empty"><b>等待開賽</b><span>正式開賽後顯示即時戰況。</span></div>';
+  }else if(m&&m.a&&m.b){
     const score=m.scoringMode==="quick"
       ? '<span class="live-score-current">VS</span>'
       : liveScoreCellHtml(m,"A",view.roomId)+'<span class="live-score-separator">:</span>'+liveScoreCellHtml(m,"B",view.roomId);
@@ -10884,7 +10886,7 @@ function renderLiveDashboard(view,stationCount,officialCount,liveStage,pct,liveR
   const liveCourtSwitchHtml=stationCount>1?`<div class="live-court-switch" role="group" aria-label="切換現場戰鬥台"><div class="live-court-switch-track"><button type="button" class="live-court-switch-btn live-court-switch-all ${selectedCourt===-1?"is-selected":""}" data-action="live-select-court" data-court="0" aria-pressed="${selectedCourt===-1}"><strong>全部</strong><span>${stationCount}台</span></button>${Array.from({length:stationCount},(_,i)=>{
     const n=i+1,current=view.current(n),m=current.m;
     const hasFuture=current.future;
-    const status=m?refereeStationStatus(m).label:(hasFuture?"等待中":"已完成");
+    const status=view.waiting?"等待中":m?refereeStationStatus(m).label:(hasFuture?"等待中":"已完成");
     return `<button type="button" class="live-court-switch-btn ${n===selectedCourt?"is-selected":""}" data-action="live-select-court" data-court="${n}" aria-pressed="${n===selectedCourt}" style="${courtAtmosphereStyle(n,view.roomId)}"><strong>${n}號台</strong><span>${esc(status)}</span></button>`;
   }).join("")}</div></div>`:"";
   return `
@@ -10959,13 +10961,15 @@ function renderLive(){
   const spectatorNotice=spectatorSettling
     ? '<div class="banner warn"><span>所有對戰已完成，主辦正在處理最終結算；目前排名為暫定資訊，正式名次確認後會出現在「查看最終結果」。</span></div>'
     : "";
+  const waiting=!state.startedAt&&state.archiveStatus!=="completed"&&!state.meta.eventCancelled;
   const liveDashboardHtml=renderLiveDashboard({
+    waiting,
     eventName:state.meta.name||"未命名賽事",roomId:state.id||"BXH",key:String(state.cloudCode||state.id||""),
     current:n=>({...liveCurrentMatchForStation(n),future:realMatches.some(m=>Number(m.station)===n&&!m.completed)}),
     referee:n=>state.meta?.refereeSeatsV1?.version===1?"主裁判與備用裁判":refereeDisplayForStation(n),
     stageLabel:refereeStageLabel,next:liveNextMatchCompactHtml,name:side=>playerName(side.playerId),
     refreshAction:state.cloudCode?"live-refresh":"",footer:publicWatchReturnContext?"":renderArchiveControls()
-  },Math.max(1,Number(state.meta.stations)||1),officialCount,liveTournamentStageInfo(realMatches,fmt),pct,liveRefreshBusy);
+  },Math.max(1,Number(state.meta.stations)||1),officialCount,waiting?{label:"等待開賽"}:liveTournamentStageInfo(realMatches,fmt),pct,liveRefreshBusy);
   const liveRankingHtml=`
   <details class="panel live-ranking-panel" ${(rankingOpen||spectatorSettling)?"open":""}>
     <summary>${spectatorSettling?"暫定選手排名":"即時選手排名"}</summary>
@@ -11365,9 +11369,7 @@ function renderBracket(){
   const refreshBtn=bracketRefreshButtonHtml();
   if(!state.bracketSize){
     const refreshOnly=refreshBtn ? bracketRefreshOnly(refreshBtn) : "";
-    return refreshOnly + (firebaseUser?.uid&&!state.groupStage?.parentCode ? window.BXHGroupHistoryView?.slot(state.cloudCode,"preview",false)||"" : "") + `<div class="panel"><div class="empty-state"><div class="big">尚未產生對戰表</div><div>請至「賽事設定」輸入選手名單後產生對戰表</div>
-    <div style="margin-top:16px;"><button class="btn btn-primary" data-action="goto-settings">前往賽事設定</button></div>
-    </div></div>`;
+    return refreshOnly + (firebaseUser?.uid&&!state.groupStage?.parentCode ? window.BXHGroupHistoryView?.slot(state.cloudCode,"preview",false)||"" : "") + emptyBracketPanel(false);
   }
   const swapBanner = renderCourtSwapSelectionBanner();
   const topControls=bracketToolbar(refreshBtn);
@@ -11391,6 +11393,14 @@ function bracketReloadControl(action,busy){
 }
 function bracketToolbar(refreshBtn){
   return refereeBracketRoundtripNav("referee")+renderBracketModeControls(refreshBtn);
+}
+function emptyBracketPanel(ticket){
+  return `<div class="panel"><div class="empty-state"><div class="big">尚未產生對戰表</div>
+    <div>${ticket?"尚未抽籤；請至人員管理的「賽事編排」完成抽籤。":"請至「賽事設定」輸入選手名單後產生對戰表"}</div>
+    <div class="btn-row" style="margin-top:16px;justify-content:center">
+      <button class="btn btn-primary" ${ticket?'data-action="switch-tab" data-tab="settings"':'data-action="goto-settings"'}>前往賽事設定</button>
+      ${ticket?'<button class="btn btn-ghost" data-action="commerce-ticket-arrange">賽事編排</button>':""}
+    </div></div></div>`;
 }
 function bracketRefreshOnly(refreshBtn){
   return refreshBtn ? `<div class="bracket-top-controls bracket-top-controls-refresh-only">${refreshBtn}</div>` : "";
@@ -12342,7 +12352,8 @@ function ticketBracketView(room){
     bronze:matches.find(m=>m.bracket==='BZ'),champion:room.championName,name:room.name||'合作賽事'};
 }
 window.BXHSharedTicketLive={render(room,playerCount,busy){
-  const bracket=ticketBracketView(room);
+  const waiting=room.phase==="waiting";
+  const bracket=waiting?{matches:[],total:0}:ticketBracketView(room);
   if(!bracket)return '<div class="empty-state">尚未取得對戰資料。</div>';
   const matches=bracket.matches.filter(m=>!m.isBye);
   const done=matches.filter(m=>m.completed).length;
@@ -12357,7 +12368,7 @@ window.BXHSharedTicketLive={render(room,playerCount,busy){
     return {court,m,next,future:!court?.closed&&queue.some(n=>n!==m)};
   });
   const view={
-    eventName:room.name||"合作賽事",roomId:room.roomId||room.code,key:room.code+"|"+(room.roomId||""),
+    waiting,eventName:room.name||"合作賽事",roomId:room.roomId||room.code,key:room.code+"|"+(room.roomId||""),
     current:n=>courts[n-1],name:side=>side.name,
     referee:n=>room.refereeSeatControl?.courts?.[n]?.main?.name||room.refereeSeatView?.courts?.[n]?.main?.name||"待指派",
     stageLabel:m=>m.bracket==="BZ"?"季軍賽":bracket.title(m.round),
@@ -12366,17 +12377,17 @@ window.BXHSharedTicketLive={render(room,playerCount,busy){
       return next?.a&&next?.b?liveNextCompactPlayers(next.a.name,next.b.name,"第 "+(Number(next.seq)+1)+" 場",
         {text:m?.status==="paused"?"前場暫停":m?"等待前場":"即將上場"}):liveNextCompactStatus(!!next,future);
     },
-    refreshAction:"commerce-ticket-refresh",progressCaption:"已完成 "+done+" / "+matches.length+" 場",
+    refreshAction:"commerce-ticket-refresh",progressCaption:waiting?"賽事尚未開賽":"已完成 "+done+" / "+matches.length+" 場",
     footer:room.championName?`<p>冠軍：${esc(room.championName)}</p>`:""
   };
-  return renderLiveDashboard(view,stationCount,playerCount,liveTournamentStageInfo(matches,"single",2**bracket.total),
+  return renderLiveDashboard(view,stationCount,playerCount,waiting?{label:"等待開賽"}:liveTournamentStageInfo(matches,"single",2**bracket.total),
     matches.length?Math.round(done/matches.length*100):0,busy);
 }};
 window.BXHSharedTicketBracket={backToBracket:()=>refereeBracketRoundtripNav("bracket"),render(room,busy=false){
   const refresh=bracketReloadControl("commerce-ticket-refresh",busy);
   const waiting=room.phase==="waiting"&&!room.drawId&&!room.bracket?.length;
   const view=waiting?null:ticketBracketView(room);
-  if(!view)return bracketRefreshOnly(refresh)+`<div class="panel"><div class="empty-state">${waiting?"尚未抽籤；抽籤完成後可在這裡預覽對戰表。":"對戰資料尚未取得，請重新整理房間。"}</div></div>`;
+  if(!view)return bracketRefreshOnly(refresh)+(waiting?emptyBracketPanel(true):'<div class="panel"><div class="empty-state">對戰資料尚未取得，請重新整理房間。</div></div>');
   return bracketToolbar(refresh)+(bracketViewMode==="board"?renderBoardMode(view):renderTournamentMatchList(view));
 }};
 
@@ -13790,6 +13801,12 @@ function registrationMobileCard(mainName,secondary,fields,actions){
     </details>`;
 }
 window.BXHRegistrationMobileCard=registrationMobileCard;
+function registrationListPanel(title,count,desktop,mobile,tools=""){
+  return `<div class="panel registration-list-panel">
+    <div class="panel-title">${title}（${count}）</div>
+    ${tools}${desktop}${mobile}
+  </div>`;
+}
 function renderAdminRegistrationsTab(){
   if(staffRosterReadOnly())return renderStaffRegistrationRoster();
   if(state.registrationFlowVersion===3||state.meta?.registrationFlowVersion===3)return renderV3ReviewPanel();
@@ -13853,22 +13870,10 @@ function renderAdminRegistrationsTab(){
   const mobileCards=(items,showCancel,emptyText)=>`<div class="registration-mobile-list">${items.length?items.map(r=>card(r,showCancel)).join(""):`<div class="registration-mobile-empty">${esc(emptyText)}</div>`}</div>`;
   return `
     ${lockBanner}
-    <div class="panel registration-list-panel">
-      <div class="panel-title">正取名單（${confirmed.length}）</div>
-      ${desktopTable(confirmed,true,"目前沒有正取名單")}
-      ${mobileCards(confirmed,true,"目前沒有正取選手")}
-    </div>
-    <div class="panel registration-list-panel">
-      <div class="panel-title">備取名單（${waitlist.length}）</div>
-      ${waitlist.length>0 ? `<div class="btn-row registration-promote-row"><button class="btn btn-primary" data-action="admin-promote-waitlist" ${adminRegistrationsBusy||registrationLocked?'disabled':''}>遞補下一位（依報名時間最早者）</button></div>` : ""}
-      ${desktopTable(waitlist,true,"目前沒有備取名單")}
-      ${mobileCards(waitlist,true,"目前沒有備取選手")}
-    </div>
-    <div class="panel registration-list-panel">
-      <div class="panel-title">已取消名單（${cancelled.length}）</div>
-      ${desktopTable(cancelled,false,"沒有已取消的報名")}
-      ${mobileCards(cancelled,false,"目前沒有取消紀錄")}
-    </div>
+    ${registrationListPanel("正取名單",confirmed.length,desktopTable(confirmed,true,"目前沒有正取名單"),mobileCards(confirmed,true,"目前沒有正取選手"))}
+    ${registrationListPanel("備取名單",waitlist.length,desktopTable(waitlist,true,"目前沒有備取名單"),mobileCards(waitlist,true,"目前沒有備取選手"),
+      waitlist.length>0 ? `<div class="btn-row registration-promote-row"><button class="btn btn-primary" data-action="admin-promote-waitlist" ${adminRegistrationsBusy||registrationLocked?'disabled':''}>遞補下一位（依報名時間最早者）</button></div>` : "")}
+    ${registrationListPanel("已取消名單",cancelled.length,desktopTable(cancelled,false,"沒有已取消的報名"),mobileCards(cancelled,false,"目前沒有取消紀錄"))}
   `;
 }
 
@@ -14613,7 +14618,7 @@ function renderPeopleManagement(){
     state.createdByRole!=="partner_organizer"&&!state.partnerOrganizationCode&&!state.partnerContractOrderCode&&
     !(typeof isPartnerOrganizerMode==="function"&&isPartnerOrganizerMode());
   if(!hideStaffTools)navItems.push(["staff","工作人員與裁判設定",null]);
-  const subnav='<div class="people-subnav'+(!hideStaffTools?' has-staff-tools':'')+'">'+navItems.map((x,i)=>'<button class="btn '+(i<4?'people-nav-count ':'people-nav-tool ')+(peopleRosterSection===x[0]?'btn-primary':'btn-ghost')+'" data-action="people-section" data-section="'+x[0]+'"><strong>'+x[1]+'</strong>'+(x[0]==="waitlist"&&rosterUnresolved?'<span>'+rosterPendingLabel+'</span>':x[2]!=null?'<span>'+x[2]+' 人</span>':'')+'</button>').join('')+'</div>';
+  const subnav=peopleCategoryNav(navItems,peopleRosterSection,rosterUnresolved?rosterPendingLabel:"");
 
   const sourceBadge=p=>p.source==="online"
     ?'<span class="badge badge-neon">線上報名</span>'
@@ -14716,10 +14721,32 @@ function renderPeopleManagement(){
 
 // Presentation only: disclosures retain their open state across render() for
 // the currently visible room. All original fields remain mounted in the DOM.
+function peopleCategoryNav(items,section,pendingLabel="",ticket=false){
+  const buttons=items.map(([key,label,count],i)=>{
+    const number=key==="waitlist"&&pendingLabel?pendingLabel:count!=null?count+" 人":"";
+    const target=ticket?`data-action="commerce-ticket-people-section" data-id="${key}"`:`data-action="people-section" data-section="${key}"`;
+    return `<button class="btn ${i<4?'people-nav-count':'people-nav-tool'} ${section===key?'btn-primary':'btn-ghost'}" aria-pressed="${section===key}" ${target}><strong>${label}</strong>${number?`<span>${number}</span>`:""}</button>`;
+  }).join("");
+  return `<div class="people-subnav${items.some(item=>item[0]==="staff")?' has-staff-tools':''}" aria-label="人員管理分類">${buttons}</div>`;
+}
 function captureSettingsLayoutOpen(roomId){
   const page=typeof document!=="undefined"?document.querySelector?.(".settings-compact-page"):null;
   if(!page||page.dataset.settingsLayoutRoom!==String(roomId||""))return {};
   return Object.fromEntries(Array.from(page.querySelectorAll("details[data-settings-section]"),el=>[el.dataset.settingsSection,el.open]));
+}
+function settingsShareTools(code,copyAction="cloud-copy-code"){
+  return `<details class="settings-compact-help settings-share-tools">
+    <summary>賽事分享中心（進階）</summary>
+    <div class="settings-accordion-body">
+    ${code?`<p class="hint">房間代碼 ${esc(code)}｜可產生活動入口、報名、觀賽、對戰表與賽事結果網址及 QR。</p><div class="btn-row"><button class="btn btn-primary" data-action="open-share-modal">開啟分享中心</button><button class="btn btn-ghost" data-action="${copyAction}" data-code="${esc(code)}">複製房間代碼</button></div>`:`<p class="hint">請先點選下方「完成架構並發布」，成功後即可產生分享網址與 QR。</p>`}
+    </div></details>`;
+}
+function settingsCategoryNav(){
+  return `  <div class="settings-layout-nav" role="group" aria-label="快速前往設定區段">
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="basic"><span class="settings-nav-number">01</span><span class="settings-nav-label">活動資訊</span></button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="battle"><span class="settings-nav-number">02</span><span class="settings-nav-label">對戰</span></button>
+    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="registration"><span class="settings-nav-number">03</span><span class="settings-nav-label">報名</span></button>
+  </div>`;
 }
 function settingsLayoutSectionStart(key,num,title,desc,openSections={}){
   return `<details class="panel settings-layout-section" data-settings-section="${key}" ${openSections[key]===false?"":"open"}>
@@ -14826,11 +14853,7 @@ function renderSettings(){
   ${!partnerSettings?renderAiCreateSuggestionPanel():""}
   ${!partnerSettings?renderAiCreateReviewPanel():""}
 
-  <div class="settings-layout-nav" role="group" aria-label="快速前往設定區段">
-    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="basic"><span class="settings-nav-number">01</span><span class="settings-nav-label">活動資訊</span></button>
-    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="battle"><span class="settings-nav-number">02</span><span class="settings-nav-label">對戰</span></button>
-    <button type="button" class="btn btn-ghost btn-sm" data-settings-jump="registration"><span class="settings-nav-number">03</span><span class="settings-nav-label">報名</span></button>
-  </div>
+  ${settingsCategoryNav()}
 
   ${settingsLayoutSectionStart("basic","01","活動資訊","名稱、日期、時間與場地",openSections)}
     ${(lobbyListingV3Enabled()||lobbyListingOfficialDraftEnabled()||lobbyListingOfficialExistingEnabled())?`<div class="field"><label>大廳顯示</label><div class="settings-choice-row">
@@ -14952,12 +14975,7 @@ function renderSettings(){
   <details class="settings-compact-help settings-extra-tools" hidden inert>
     <summary>其他工具</summary>
     <div class="settings-accordion-body">
-  <details class="settings-compact-help settings-share-tools">
-    <summary>賽事分享中心（進階）</summary>
-    <div class="settings-accordion-body">
-    ${state.cloudCode?`<p class="hint">房間代碼 ${esc(state.cloudCode)}｜可產生活動入口、報名、觀賽、對戰表與賽事結果網址及 QR。</p><div class="btn-row"><button class="btn btn-primary" data-action="open-share-modal">開啟分享中心</button><button class="btn btn-ghost" data-action="cloud-copy-code">複製房間代碼</button></div>`:`<p class="hint">請先點選下方「完成架構並發布」，成功後即可產生分享網址與 QR。</p>`}
-  </div></details>
-
+  ${settingsShareTools(state.cloudCode)}
   <details class="settings-compact-help settings-danger settings-maintenance-tools">
     <summary>維護工具（進階）</summary>
     <div class="settings-accordion-body"><div class="panel">
@@ -20857,7 +20875,10 @@ function renderStandingsTableGeneric(stats, fmt){
 }
 
 
+// Ticket summaries are transient. Never put them into the local official archive.
+let partnerHistory=[];
 function historyCloudIdentityKey(){
+  if(isPtnWorkspace())return JSON.stringify(["ptn",engagementSessionEpoch,adminTournamentListIdentityKey()]);
   return JSON.stringify([currentAuthUid(), currentRole,
     userProfile && userProfile.role, userProfile && userProfile.active,
     engagementSessionEpoch]);
@@ -20881,6 +20902,8 @@ function reconcileHistoryCloudContext(){
     historyCloudRecordCache.clear();
     viewingRecordId=null; viewingRecordData=null;
     historyCloudSyncLoaded=false; historyCloudSyncError="";
+    partnerHistory=[];
+    historyFilters={search:"",date:"",format:"all"};
     historyCloudSyncContextKey=key;
   }else if(historyCloudViewActive && !visible){
     cancelHistoryCloudSync();
@@ -20914,6 +20937,7 @@ async function syncCompletedCloudRecordsToHistory(force){
       if(window.cloudSync && window.cloudSync.connect) await window.cloudSync.connect();
       check();
       if(!cloudAvailable()) throw new Error("cloud-unavailable");
+      if(isPtnWorkspace())return readPartnerHistory(check);
       const summaries=await window.cloudSync.queryAdminTournaments();
       check();
       const completed=(Array.isArray(summaries)?summaries:[]).filter(t=>t.archiveStatus==="completed" || t.tournamentPhase==="done");
@@ -20934,7 +20958,8 @@ async function syncCompletedCloudRecordsToHistory(force){
         }catch(e){
           check();
           failedCount++;
-          console.warn("[history sync] record unavailable",item.code,e);
+          if(isPtnWorkspace())partnerHistory=[];
+    console.warn("[history sync] record unavailable",item.code,e);
         }
       }
       const localIndex=await loadIndex();
@@ -20943,6 +20968,7 @@ async function syncCompletedCloudRecordsToHistory(force){
     })(),stop]);
     check();
     // Stage first, commit once. Late responses cannot write the UI or local storage.
+    if(result.partnerRows){partnerHistory=result.partnerRows;return;}
     const merged=new Map();
     (Array.isArray(result.localIndex)?result.localIndex:[]).forEach(r=>merged.set(r.id,r));
     historyCloudRecordCache.clear();
@@ -20954,6 +20980,7 @@ async function syncCompletedCloudRecordsToHistory(force){
     }
   }catch(e){
     if(!current()) return;
+    if(isPtnWorkspace())partnerHistory=[];
     console.warn("[history sync] failed",e);
     historyCloudSyncError=e && e.code==="permission-denied"
       ? "目前帳號沒有讀取雲端歷史賽事的權限。可切換其他分頁；權限確認後再按「重新同步雲端紀錄」。"
@@ -21041,21 +21068,49 @@ function renderHistoryDetail(rec){
   </div>`;
 }
 
+async function readPartnerHistory(check){
+  const byCode=new Map(),seen=new Set();
+  let cursor=null;
+  do{
+    check();
+    if(!isPartnerOrganizerMode())throw Object.assign(Error("grant"),{code:"permission-denied"});
+    const page=await window.cloudSync.queryAdminTournamentSummaries({
+      mode:"partner_organizer",kind:"official",viewVersion:8,roomType:"partner",
+      status:"done",sort:"date_desc",search:"",cursor
+    });
+    check();
+    if(!page?.ok||page.viewVersion!==8||page.roomType!=="partner"||page.sort!=="date_desc"||
+       !Array.isArray(page.items)||page.items.length>5||typeof page.hasMore!=="boolean")throw Error("history-page");
+    for(const item of page.items){
+      if(item.createdBy!==currentAuthUid()||item.eventAuthority!=="ticket"||!/^PTN-[A-Z0-9]{6}$/.test(item.code)||
+        !(item.archiveStatus==="completed"||item.tournamentPhase==="done"))throw Error("history-scope");
+      byCode.set(item.code,{id:item.code,name:item.name||item.code,date:item.eventDate,location:item.location,
+        playerCount:Number(item.confirmedCount)||0,formatType:"single",archiveStatus:"completed",updatedAt:item.updatedAt});
+    }
+    cursor=page.hasMore?page.nextCursor:null;
+    if(page.hasMore&&(typeof cursor!=="string"||!cursor||seen.has(cursor)))throw Error("history-cursor");
+    seen.add(cursor);
+  }while(cursor);
+  return {partnerRows:[...byCode.values()]};
+}
 function renderHistory(){
+  const partner=isPtnWorkspace();
+  if(partner&&!isPartnerOrganizerMode())return '<div class="panel">目前沒有讀取合作賽事紀錄的權限。</div>';
+  const source=partner?partnerHistory:recordIndex;
   if(hasAdminAccess() && !historyCloudSyncLoaded && !historyCloudSyncBusy){
     const key=historyCloudIdentityKey();
     setTimeout(()=>{ if(isHistoryCloudView() && key===historyCloudIdentityKey()) syncCompletedCloudRecordsToHistory(false); }, 0);
   }
-  if(viewingRecordId){
+  if(!partner&&viewingRecordId){
     if(!viewingRecordData){
       return `<div class="panel"><div class="empty-state">載入中…</div></div>`;
     }
     return renderHistoryDetail(viewingRecordData);
   }
 
-  const hasAnyRecords = recordIndex.length > 0;
+  const hasAnyRecords = source.length > 0;
   const hasActiveFilters = !!(historyFilters.search || historyFilters.date || historyFilters.format!=="all");
-  const filtered = recordIndex.filter(r=>{
+  const filtered = source.filter(r=>{
     if(historyFilters.search && !(r.name||"").toLowerCase().includes(historyFilters.search.toLowerCase())) return false;
     if(historyFilters.date && recordFilterDate(r)!==historyFilters.date) return false;
     if(historyFilters.format!=="all" && r.formatType!==historyFilters.format) return false;
@@ -21063,7 +21118,7 @@ function renderHistory(){
   }).sort((a,b)=> ((b.completedAt||b.archivedAt||b.updatedAt||0)-(a.completedAt||a.archivedAt||a.updatedAt||0)));
 
   const rows = filtered.map(r=>{
-    const isCurrent = r.id===state.id;
+    const isCurrent = partner?r.id===window.BXHCommerce?.context?.().selectedPtnCode:r.id===state.id;
     return `
     <div class="panel" style="margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
@@ -21073,13 +21128,15 @@ function renderHistory(){
         </div>
         <span class="badge ${r.archiveStatus==='completed'?'badge-neon':r.archiveStatus==='paused'?'badge-metal':'badge-danger'}">${r.systemClosure&&!r.systemClosure.restoredAt?'比賽結束（系統關閉）':esc(ARCHIVE_LABELS[r.archiveStatus]||r.archiveStatus)}</span>
       </div>
-      <div class="hint" style="margin-top:6px;">冠軍：${r.championName?esc(r.championName):"—"}</div>
+      <div class="hint" style="margin-top:6px;">${partner?esc(r.id):"冠軍："+(r.championName?esc(r.championName):"—")}</div>
       <div class="btn-row" style="margin-top:10px;">
+        ${partner?`<button class="btn btn-primary btn-sm" data-action="partner-history-open" data-code="${esc(r.id)}">查看賽後紀錄</button>`:`
         <button class="btn btn-ghost btn-sm" data-action="view-record" data-id="${r.id}">${r.archiveStatus==='completed'?'查看賽後紀錄':'查看完整紀錄'}</button>
         ${r.archiveStatus!=='completed' && !isCurrent ? `<button class="btn btn-ghost btn-sm" data-action="resume-record" data-id="${r.id}">繼續此賽事</button>`:''}
         <button class="btn btn-ghost btn-sm" data-action="duplicate-record" data-id="${r.id}">複製賽事</button>
         <button class="btn btn-ghost btn-sm" data-action="export-record" data-id="${r.id}">匯出</button>
         <button class="btn btn-danger btn-sm" data-action="delete-record" data-id="${r.id}">刪除</button>
+`}
       </div>
     </div>`;
   }).join("");
@@ -21093,18 +21150,20 @@ function renderHistory(){
       <div class="field"><label>依賽制篩選</label><select id="hist-format">
         <option value="all" ${historyFilters.format==='all'?'selected':''}>全部賽制</option>
         <option value="single" ${historyFilters.format==='single'?'selected':''}>單淘汰賽</option>
-        <option value="double" ${historyFilters.format==='double'?'selected':''}>雙敗制</option>
-        <option value="roundrobin" ${historyFilters.format==='roundrobin'?'selected':''}>單循環賽</option>
+        ${partner?"":`<option value="double" ${historyFilters.format==='double'?'selected':''}>雙敗制</option>
+        <option value="roundrobin" ${historyFilters.format==='roundrobin'?'selected':''}>單循環賽</option>`}
       </select></div>
     </div>
     <div class="btn-row">
       <button class="btn btn-ghost" data-action="refresh-history-cloud" ${historyCloudSyncBusy?'disabled':''}>${historyCloudSyncBusy?'同步雲端紀錄中…':'重新同步雲端紀錄'}</button>
+      ${partner?"":`
       ${isPartnerOrganizerMode()?(window.BXHCommerce?.ticketPilot?.()?'<button class="btn btn-primary" data-action="commerce-open-ticket-create">選券建立合作賽事</button>':'<span class="hint">合作主辦建房目前僅開放指定票券試點</span>'):'<button class="btn btn-primary" data-action="new-tournament-copy">建立新賽事（複製目前設定）</button><button class="btn btn-ghost" data-action="new-tournament-blank">建立空白新賽事</button>'}
       <button class="btn btn-ghost" data-action="export-all-backup">全部備份匯出</button>
       <button class="btn btn-ghost" data-action="import-backup-trigger">匯入備份</button>
+`}
       ${hasActiveFilters ? `<button class="btn btn-ghost" data-action="clear-history-filters">清除篩選</button>` : ""}
     </div>
-    <input type="file" id="import-backup-input" accept="application/json" style="display:none;">
+    ${partner?'':'<input type="file" id="import-backup-input" accept="application/json" style="display:none;">'}
   </div>
   ${historyCloudSyncError ? `<div class="panel"><div class="auth-error">${esc(historyCloudSyncError)}</div></div>` : ""}
   ${historyCloudSyncBusy ? `<div class="panel"><div class="empty-state">正在從雲端同步已完成賽事紀錄…您仍可切換其他分頁。</div></div>` : ""}
@@ -22703,7 +22762,8 @@ function renderApp(){
   else if(activeTab==="referee-admin") content = renderRefereeLicensePage('admin');
   else if(activeTab==="team-preview") content = window.BXHTeamAdminPreview.page();
   else if(activeTab==="ladder") content = wrapBracketWatermark(renderLadderLeaderboardPage(hasAdminAccess()));
-  else if((typeof isPtnWorkspace==='function'&&isPtnWorkspace())&&['live','bracket','referee','registrations','people','operations','settings','history'].includes(activeTab)) content = window.BXHCommerce?.ticketManagedTab?.(activeTab) ?? '<div class="panel"><div class="empty-state">請先從賽事管理選擇合作賽事。</div><button class="btn btn-primary" data-action="switch-tab" data-tab="management">賽事管理</button></div>';
+  else if(activeTab==="history"&&typeof isPtnWorkspace==="function"&&isPtnWorkspace())content=renderHistory();
+  else if((typeof isPtnWorkspace==='function'&&isPtnWorkspace())&&['live','bracket','referee','registrations','people','operations','settings'].includes(activeTab)) content = window.BXHCommerce?.ticketManagedTab?.(activeTab) ?? '<div class="panel"><div class="empty-state">請先從賽事管理選擇合作賽事。</div><button class="btn btn-primary" data-action="switch-tab" data-tab="management">賽事管理</button></div>';
   else if(activeTab==="live") content = window.BXHCommerce?.ticketManagedTab?.('live') ?? wrapBracketWatermark(renderLive());
   else if(activeTab==="bracket") content = window.BXHCommerce?.ticketManagedTab?.('bracket') ?? renderBracket();
   else if(activeTab==="referee") content = window.BXHCommerce?.ticketManagedTab?.('referee') ?? wrapBracketWatermark(renderReferee());
@@ -26683,7 +26743,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   }
   if(action==="share-native"){
     const url=currentShareUrl(), cfg=SHARE_TARGET_CONFIG[shareTarget]||SHARE_TARGET_CONFIG.event;
-    if(typeof navigator!=="undefined" && typeof navigator.share==="function") navigator.share({title:"BXH ARENA｜"+(state.meta.name||cfg.label),text:currentShareText(),url}).catch(()=>{});
+    if(typeof navigator!=="undefined" && typeof navigator.share==="function") navigator.share({title:"BXH ARENA｜"+(window.BXHShareFeature.shareRoom().meta.name||cfg.label),text:currentShareText(),url}).catch(()=>{});
     else if(url) copyTextToClipboard(url,"分享網址已複製");
     else showToast("請先建立雲端賽事代碼",true);
     return;
@@ -27005,6 +27065,14 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       URL.revokeObjectURL(url);
       showToast("已匯出賽事紀錄");
     })();
+    return;
+  }
+  if(action==="partner-history-open"){
+    const code=target.getAttribute("data-code");
+    if(activeTab!=="history"||!isPtnWorkspace()||!isPartnerOrganizerMode()||historyCloudIdentityKey()!==historyCloudSyncContextKey||
+       !partnerHistory.some(row=>row.id===code))return;
+    activeTab="management";
+    void window.BXHCommerce.openPtnManagement(code,false,true);
     return;
   }
   if(action==="refresh-history-cloud"){

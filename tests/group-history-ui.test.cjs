@@ -38,7 +38,7 @@ test('parent bracket no-draw branch is reached before generic missing bracket; c
   const core = fs.readFileSync('modules/main-app/core.js', 'utf8');
   const start = core.indexOf('function renderBracket(){'), end = core.indexOf('\n}', start) + 2;
   const c = vm.createContext({ window: { BXHGroupHistoryView: view, BXHGroupStageUi: { enabled: () => true } }, firebaseUser: { uid: 'owner' }, state: { cloudCode: 'BXH-ABC123', meta: {}, bracketSize: 0 }, bracketRefreshButtonHtml: () => '' });
-  vm.runInContext(core.slice(start, end), c);
+  vm.runInContext(core.slice(core.indexOf('function emptyBracketPanel('),core.indexOf('function bracketRefreshOnly('))+core.slice(start, end), c);
   assert.ok(c.renderBracket().includes('id="bxh-group-history"')); assert.ok(!c.renderBracket().includes('尚未產生對戰表'));
   c.state.groupStage = { parentCode: 'BXH-PARENT' };
   assert.ok(!c.renderBracket().includes('id="bxh-group-history"'));
