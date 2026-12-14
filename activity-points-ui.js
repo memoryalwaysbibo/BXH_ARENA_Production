@@ -75,8 +75,8 @@
   const directive=document.documentElement?.dataset?.bxhTheme==="directive";
   const brand=controls.querySelector(".brandtext");
   const accountControls=controls.querySelector(".header-account-controls");
-  const compactMobile=!!accountControls&&window.matchMedia("(max-width:899px)").matches;
-  const mount=compactMobile?accountControls:((directive&&brand)?brand:controls);
+  const accountRow=!!accountControls&&(!directive||window.matchMedia("(max-width:899px)").matches);
+  const mount=accountRow?accountControls:((directive&&brand)?brand:controls);
   let box=document.getElementById("activity-points-summary");
   if(!box){
    box=document.createElement("button");
@@ -86,16 +86,16 @@
    box.setAttribute("aria-label","查看我的活躍積分");
   }
   if(box.parentElement!==mount){
-   if(compactMobile)mount.insertBefore(box,mount.firstChild);
+   if(accountRow)mount.insertBefore(box,mount.firstChild);
    else mount.appendChild(box);
-  }else if(compactMobile&&mount.firstElementChild!==box){
+  }else if(accountRow&&mount.firstElementChild!==box){
    mount.insertBefore(box,mount.firstChild);
   }
   box.classList.toggle("activity-points-directive",directive);
-  box.classList.toggle("activity-points-account-row",compactMobile);
+  box.classList.toggle("activity-points-account-row",accountRow);
   const cached=readCachedBalance();
   const displayBalance=state.snapshot?Number(state.snapshot.wallet?.balance||0):(cached!==null?cached:"…");
-  const key=playerId()+"|"+displayBalance+"|"+(directive?"directive":"default")+"|"+(compactMobile?"account-row":"stack");
+  const key=playerId()+"|"+displayBalance+"|"+(directive?"directive":"default")+"|"+(accountRow?"account-row":"stack");
   if(box.dataset.renderKey===key)return;
   box.dataset.renderKey=key;
   box.innerHTML=`<span>活躍積分</span><strong>${displayBalance} 分</strong>`;

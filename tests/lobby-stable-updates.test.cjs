@@ -895,3 +895,20 @@ test('V12.1 compact timing and pre-entry use the existing local clock',()=>{
  assert.match(card(),/data-urgency="urgent"/);
  assert.equal(h.queries.length,0);
 });
+
+test('player journey keeps the original roster actions and reflects the live capacity', () => {
+  const h = harness(), item = row({ location: 'A & B', fee: 100 });
+  h.apply([item], { source: fresh([item]) }); h.frame();
+  const html = h.run('renderTournamentLobby({loggedIn:true})');
+  assert.match(html, /A &amp; B/);
+  assert.match(html, /NT\$100／人/);
+  assert.match(html, /剩 30 名/);
+  assert.match(html, /max="32" value="2"/);
+  for(const group of ["confirmed","waitlist"])assert.ok(html.includes('data-value="'+group+'"'));
+  assert.doesNotMatch(html, /data-action="submit-tournament-registration"/);
+});
+test('unconfirmed capacity never shows a remaining count or progress bar', () => {
+  const h=harness(),item=row({confirmedCount:undefined});
+  h.apply([item],{source:fresh([item])});h.frame();
+  assert.doesNotMatch(h.run('renderTournamentLobby({loggedIn:true})'), /class="arena-quota"/);
+});
