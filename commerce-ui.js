@@ -973,14 +973,12 @@ function ownedTicketRoomCard(){
   const rooms=ptnRoomCodes(c);
   return `<section class="panel ptn-room-management"><div class="panel-title"><span>PTN 合作賽事管理</span>${canSeeTickets()?`<button type="button" class="btn btn-ghost btn-sm" data-action="commerce-refresh-ptn-rooms">重新整理</button>`:''}</div><div class="hint">每次顯示最多 5 間房間；選擇小卡即可進入管理。</div>${c.ownedPtn?.failed?`<p role="alert">${esc(c.ownedPtn.error)}</p><button class="btn btn-ghost" data-action="commerce-refresh-owned-ptn">重新查詢</button>`:''}${rooms.length?`<div class="ptn-room-cards">${rooms.slice(0,c.ptnRoomLimit).map(code=>ptnRoomCard(code,c)).join('')}</div>${rooms.length>c.ptnRoomLimit?`<button type="button" class="btn btn-ghost" data-action="commerce-more-ptn-rooms">再載入 5 間</button>`:''}`:c.tickets===null||c.ownedPtn?.loading?'<p role="status">正在讀取房間……</p>':'<p class="hint">目前沒有已綁券的房間。</p>'}<details class="ptn-room-code-entry"><summary>依房號接管其他 PTN 房間</summary><form data-commerce-form="ticket-open-code">${input('code','代理或最高管理員接管 PTN 房號',c.ptnCodeDraft||'','text','placeholder="PTN-XXXXXX" maxlength="10" required')}<button class="btn btn-ghost">依房號接管</button></form><p class="hint">只有開房者、該房代理人及 BXH 最高管理員可通過管理權限驗證。</p></details></section>`;
 }
-function ptnStandardManagementPage(){
+function ptnStandardManagementPage(renderList){
  if(!canSeeTickets()||!inManagement())return null;
  const c=context();
  if(!['management','ticket-manage'].includes(c.view))enter('management');
- if(!c.ownedPtn)setTimeout(()=>{if(c===context()&&!c.ownedPtn&&inManagement())void discoverOwnedPtn();},0);
- schedule('my-tickets',c.tickets===null);schedulePtnRoomCards(c);
- const codes=ptnRoomCodes(c),cards=codes.slice(0,c.ptnRoomLimit).map(code=>ptnRoomCard(code,c)).join('');
- return `<section class="management-v6-page"><div class="management-v6-heading"><h2>賽事管理</h2><div class="btn-row"><button class="btn btn-ghost btn-sm management-v6-refresh" data-action="commerce-refresh-ptn-rooms" aria-label="重新整理">↻</button><button class="btn btn-primary btn-sm" data-action="commerce-open-ticket-create">＋ 新增賽事</button></div></div>${notices(c)}<div class="management-v6-list-heading"><strong>賽事清單</strong><span class="hint">我的合作賽事</span></div><div class="management-v6-list">${cards||`<div class="panel"><div class="empty-state">${c.error?'賽事資料尚未確認，請重新整理。':c.tickets===null?'正在讀取賽事…':'目前沒有賽事，請新增賽事。'}</div></div>`}</div>${codes.length>c.ptnRoomLimit?'<button class="btn btn-ghost" data-action="commerce-more-ptn-rooms">再載入 5 間</button>':''}<details class="panel"><summary>受邀賽事</summary><form data-commerce-form="ticket-open-code">${input('code','受邀的 PTN 房號',c.ptnCodeDraft||'','text','placeholder="PTN-XXXXXX" maxlength="10" required')}<button class="btn btn-ghost">進入管理</button></form></details></section>`;
+ if(typeof renderList!=='function')return null;
+ return `${notices(c)}${renderList()}<details class="panel"><summary>受邀賽事</summary><form data-commerce-form="ticket-open-code">${input('code','受邀的 PTN 房號',c.ptnCodeDraft||'','text','placeholder="PTN-XXXXXX" maxlength="10" required')}<button class="btn btn-ghost">進入管理</button></form></details>`;
 }
 function activatePtnRoomTab(tab){
  if(!canSeeTickets()||!['registrations','settings','people','live','bracket','referee','operations'].includes(tab))return;
