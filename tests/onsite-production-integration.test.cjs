@@ -109,7 +109,7 @@ test('roster uses one draw navigation entry and retains staff controls for nonst
   peopleOnlineWaitlistRows:()=>[],peopleLocalWaitlist:()=>[],peopleRegistrationIdOf:r=>r.registrationId,
   peopleOnsiteWaitlistAvailable:()=>true,peopleOnsiteWaitlistManaged:()=>false,
   renderStaffAssignmentPanel:()=>'',renderRefereeStationAssignmentPanel:()=>'',bracketCommitStatusHtml:()=>'',bracketDrawButtonHtml:()=>'',bracketCommitBlocked:()=>false,entryRosterValid:()=>true,renderEntrySelection:()=>'',BATTLE_MODE_LABELS:{},FORMAT_LABELS:{}});
- for(const name of ['canOfferAdminCheckin','adminCheckinButtonHtml','adminCheckinPendingHtml','renderPeopleManagement'])vm.runInContext(fn(core,name),ctx);
+ for(const name of ['canOfferAdminCheckin','adminCheckinButtonHtml','adminCheckinPendingHtml','peopleCategoryNav','renderPeopleManagement'])vm.runInContext(fn(core,name),ctx);
  const assertDrawNavigation=()=>{const html=ctx.renderPeopleManagement();assert.equal((html.match(/data-section="waitlist"/g)||[]).length,1);assert.match(html,/data-section="waitlist"><strong>備取／抽籤<\/strong>/);assert.doesNotMatch(html,/前往備取／抽籤/);};
  assertDrawNavigation();
  ctx.state.onsiteWaitlistFinalized=true;assertDrawNavigation();

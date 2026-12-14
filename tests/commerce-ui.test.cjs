@@ -4,11 +4,13 @@ const source=fs.readFileSync(path.join(__dirname,'../commerce-ui.js'),'utf8');
 function setup({partner=false}={}){
  const storage=new Map(),calls=[],listeners={};let uid='buyer',epoch=1,admin=false,fail=false;
  const sandbox={window:{engagementService:{commerce:async p=>{calls.push(JSON.parse(JSON.stringify(p)));if(fail)throw Error('network-timeout');return {ok:true,order:{id:'ORDER_TEST'}};}}},currentAuthUid:()=>uid,get engagementSessionEpoch(){return epoch;},isSuperAdmin:()=>admin,isPartnerOrganizerMode:()=>partner,render(){},setTimeout(){},URL,Date,crypto:{randomUUID:()=> 'same-operation'},confirm:()=>true,esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},document:{addEventListener:(k,f)=>listeners[k]=f,querySelector:s=>s==='.settings-compact-page'?null:{checked:true}}};
- vm.createContext(sandbox);vm.runInContext(source,sandbox);
+ vm.createContext(sandbox);
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/tournament-operations.js'),'utf8'),sandbox);
+ vm.runInContext(source,sandbox);
  const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/match-utils.js'),'utf8'),sandbox);
  const extract=(start,end)=>core.slice(core.indexOf(start),core.indexOf(end,core.indexOf(start)));
- vm.runInContext(extract('function captureSettingsLayoutOpen(', 'function bindSettingsLayoutNavigation('),sandbox);
+ vm.runInContext(extract('function peopleCategoryNav(', 'function bindSettingsLayoutNavigation('),sandbox);
  Object.assign(sandbox,{matchStatusClass:()=>'',activeMatchCourtAtmosphereStyle:()=>'',quickModeTagHtml:()=>'',matchScoreCellHtml:(m,side)=>String(m['score'+side]),matchStatusBarHtml:()=>'',wrapBracketWatermark:s=>s,trophySvg:()=>'',state:new Proxy({},{get(){throw Error('PTN must not read official state')}})});
  sandbox.window.BXHFormatUtils={matchSequenceLabel:n=>String(n)};
  Object.assign(sandbox,{bracketViewMode:'board',boardTheme:'gold',boardZoom:1,boardPanX:0,boardPanY:0,boardStageSelection:{key:'',size:0},BOARD_STAGE_SIZES:[128,64,32,16],BOARD_THEMES:{gold:{label:'帝王金'}},FORMAT_LABELS:{single:'單淘汰賽'},LOGO_SRC:'',SHARE_ICON_SVG:'',BOARD_ICON_EXPORT:'',BOARD_ICON_MINUS:'',BOARD_ICON_PLUS:'',BOARD_ICON_FULLSCREEN:'',matchLegendHtml:()=>''});
