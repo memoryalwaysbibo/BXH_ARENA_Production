@@ -1,4 +1,4 @@
-// Public artwork only. Both versions and the active pointer share one atomic IDB write.
+// Public artwork and account-scoped team previews. Both versions and the active pointer share one atomic IDB write.
 window.BXHPlayerCard=(()=>{
  const jobs=new Map(),ready=new Map();
  let database,teamOwner,team;
@@ -17,7 +17,9 @@ window.BXHPlayerCard=(()=>{
    const read=store.get(path);
    read.onsuccess=()=>{
     if(!next)return;
-    const old=read.result||{},active=old.active==='A'?'B':'A';
+    const previous=read.result;
+    const reset=path.startsWith('team-preview:')&&(!next.src||previous?.[previous.active]?.id!==next.id);
+    const old=reset?{}:previous||{},active=old.active==='A'?'B':'A';
     store.put({...old,[active]:next,active},path);
    };
    tx.oncomplete=()=>resolve(read.result);
@@ -139,15 +141,74 @@ window.BXHPlayerCard=(()=>{
  }
  const webp=/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]*={0,2}$/;
  const png=/^data:image\/png;base64,iVBOR[A-Za-z0-9+/]*={0,2}$/;
- let revision=0,lastSource,mountedTeam;
- function restoreTeam(uid){
-  if(teamOwner===uid)return;
-  mountedTeam=null;teamOwner=uid;team=undefined;lastSource=null;revision++;
-  const cached=uid&&local('team-preview');
-  if(cached?.expires>Date.now()){
-   if(cached.empty===true)team=null;
-   else if(typeof cached.name==='string')return prepare(uid,cached,revision,true);
+ let revision=0,requestNumber=0,mountedTeam,restoring;
+ const current=(uid,ticket)=>ticket===revision&&uid===currentAuthUid()&&teamOwner===uid;
+ const teamKey=uid=>'team-preview:'+uid;
+ const versionOf=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)?v:null;
+ async function checksum(src){
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(src));
+  return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+ }
+ function paintTeam(next){
+  const previous=team;
+  team=next;
+  if(previous!==undefined&&previous?.name===next?.name&&previous?.emblem===next?.emblem)return;
+  const el=document.querySelector('[data-card-team]');
+  if(el&&el===mountedTeam&&window.BXHTeamAdminPreview?.visible?.()){
+   el.firstElementChild.innerHTML=next?.emblem||'';
+   el.lastElementChild.textContent=next?.name||(next===null?'未加入':'戰隊');
   }
+ }
+ async function saveTeam(uid,next,ticket){
+  // One atomic record per account. A leave, transfer or preset replaces both slots.
+  const {id,name,preset,src,version}=next||{};
+  const entry=next?{id,name,preset,src,version,hash:src?await checksum(src):null}:{empty:true};
+  if(!current(uid,ticket))return;
+  await record(teamKey(uid),entry);
+  if(current(uid,ticket))local('team-preview',null);
+ }
+ async function displayTeam(t,cached){
+  let src=t.src||null;
+  if(src){
+   if(typeof src!=='string'||src.length>174787||!(webp.test(src)||(cached&&png.test(src))))throw Error('invalid-emblem');
+   const img=new Image();img.src=src;await img.decode();
+   if(!cached&&Math.max(img.width,img.height)>96){
+    const canvas=document.createElement('canvas'),scale=96/Math.max(img.width,img.height);
+    canvas.width=Math.max(1,Math.round(img.width*scale));
+    canvas.height=Math.max(1,Math.round(img.height*scale));
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+    const thumb=canvas.toDataURL('image/webp',.9);
+    if((webp.test(thumb)||png.test(thumb))&&thumb.length<src.length){img.src=thumb;await img.decode();src=thumb}
+   }
+  }
+  const emblem=src?'<img alt="" src="'+esc(src)+'">':window.BXHTeamEmblemPresets?.render(t.preset)||'';
+  return {id:t.id,name:t.name,preset:t.preset,version:versionOf(t.version),src,emblem};
+ }
+ async function readTeam(uid,ticket){
+  const saved=await record(teamKey(uid)).catch(()=>null);
+  if(!current(uid,ticket))return;
+  const legacy=!saved&&local('team-preview');
+  const active=saved?.[saved.active]||(legacy?.expires>Date.now()?legacy:null);
+  if(!active)return;
+  if(active.empty===true){paintTeam(null);return}
+  const backup=saved?.[saved.active==='A'?'B':'A'];
+  for(const entry of [active,backup]){
+   if(!entry||entry.id!==active.id||typeof entry.name!=='string')continue;
+   try{
+    if(saved&&entry.hash&&(!entry.src||await checksum(entry.src)!==entry.hash))continue;
+    const next=await displayTeam(entry,true);
+    if(!current(uid,ticket))return;
+    paintTeam(next);
+    if(legacy)await saveTeam(uid,next,ticket).catch(()=>{});
+    return;
+   }catch{ /* Try the other verified revision of the same team. */ }
+  }
+ }
+ function restoreTeam(uid){
+  if(teamOwner===uid)return restoring;
+  mountedTeam=null;teamOwner=uid;team=undefined;revision++;
+  restoring=uid?readTeam(uid,revision):null;
+  return restoring;
  }
  function prewarm(uid){
   if(!uid||uid!==currentAuthUid())return;
@@ -166,49 +227,60 @@ window.BXHPlayerCard=(()=>{
   if(team&&!team.emblem)team.emblem=window.BXHTeamEmblemPresets?.render(team.preset)||'';
   return '<button class="hc-side" data-action="player-switch-tab" data-card-route="team-preview" data-card-team><span>'+ (team?.emblem||'')+'</span><span>'+esc(team?.name||(team===null?'未加入':'戰隊'))+'</span></button>';
  }
- async function prepare(uid,t,ticket,cached){
-  let emblem='',src=t?.src;
-  const preset=t?.preset;
-  if(typeof src==='string'&&src.length<=174787&&(webp.test(src)||(cached&&png.test(src)))){
-   try{
-    const img=new Image();img.src=src;await img.decode();
-    if(!cached&&Math.max(img.width,img.height)>96){
-     const canvas=document.createElement('canvas');
-     const scale=96/Math.max(img.width,img.height);
-     canvas.width=Math.max(1,Math.round(img.width*scale));
-     canvas.height=Math.max(1,Math.round(img.height*scale));
-     canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
-     const thumb=canvas.toDataURL('image/webp',.9);
-     if((webp.test(thumb)||png.test(thumb))&&thumb.length<src.length){img.src=thumb;await img.decode();src=thumb}
-    }
-    emblem='<img alt="" src="'+esc(src)+'">';
-   }catch{src=null}
-  }else src=null;
-  if(ticket!==revision||uid!==currentAuthUid()||teamOwner!==uid)return;
-  if(t?.src&&!src)lastSource=null;
-  if(t&&!emblem)emblem=window.BXHTeamEmblemPresets?.render(preset)||'';
-  const next=t?{name:t.name,emblem,preset}:null;
-  if(!cached){
-   const expires=Date.now()+86400000;
-   const cacheable=(!t?.src||src)&&(!src||src.length<48000);
-   local('team-preview',!t?{empty:true,expires}:cacheable?{name:t.name,preset,src,expires}:null);
-  }
-  if(team?.name===next?.name&&team?.emblem===next?.emblem&&team!==undefined)return;
-  team=next;
-  const el=document.querySelector('[data-card-team]');
-  if(el!==mountedTeam)return;
-  if(el&&window.BXHTeamAdminPreview?.visible?.()){
-   el.firstElementChild.innerHTML=emblem;
-   el.lastElementChild.textContent=team?.name||'未加入';
-  }
- }
- function updateTeam(uid,t){
+ async function updateTeam(uid,t,readEmblem){
   if(!uid||uid!==currentAuthUid()||t===undefined)return;
-  const source=t?{name:t.name,preset:t.preset,src:t.emblemSource}:null;
-  if(teamOwner===uid&&lastSource&&source&&lastSource.name===source.name&&lastSource.src===source.src&&JSON.stringify(lastSource.preset)===JSON.stringify(source.preset))return;
-  if(teamOwner!==uid){team=undefined;mountedTeam=null;}
-  teamOwner=uid;lastSource=source;
-  void prepare(uid,source,++revision,false);
+  if(t&&typeof t.name!=='string')return;
+  const request=++requestNumber;
+  const restore=restoreTeam(uid);
+  const version=versionOf(t?.emblemVersion);
+  const custom=t?.id&&t.preset===null&&!t.emblemSource&&typeof readEmblem==='function';
+  // A fast membership response can race the IndexedDB read.
+  if(custom&&team===undefined&&restore)await restore;
+  if(request!==requestNumber||uid!==currentAuthUid()||uid!==teamOwner)return;
+  const ticket=++revision;
+  if(!t){
+   if(team===null)return;
+   local('team-preview',null);
+   paintTeam(null);
+   return saveTeam(uid,null,ticket).catch(()=>{});
+  }
+  const id=t.id,name=t.name,preset=t.preset;
+  const same=team&&team.id===id;
+  if(!same&&team){
+   paintTeam(undefined);
+   local('team-preview',null);
+   void saveTeam(uid,null,ticket).catch(()=>{});
+  }
+  let src=t.emblemSource,actual=version,next;
+  // Older services have no validator. Bound retries while that version is in use.
+  const unchanged=version?team?.version===version:team?.legacyUntil>Date.now();
+  if(custom&&same&&team.src&&unchanged){
+   if(team.name===name)return;
+   next={...team,name};
+  }else{
+   try{
+    if(custom){
+     const reply=await readEmblem(id);
+     if(!current(uid,ticket))return;
+     if(reply?.image?.contentType!=='image/webp')throw Error('missing-emblem');
+     actual=versionOf(reply.emblemVersion);
+     src='data:image/webp;base64,'+reply.image.base64;
+    }
+    next=await displayTeam({id,name,preset,src,version:actual},false);
+    if(custom&&!version)next.legacyUntil=Date.now()+300000;
+   }catch{
+    if(!current(uid,ticket))return;
+    if(same&&team.src){paintTeam({...team,name});return}
+    next=await displayTeam({id,name,preset},false);
+   }
+  }
+  if(!current(uid,ticket))return;
+  if(same&&team.name===name&&team.src===next.src&&team.version===next.version&&team.emblem===next.emblem){
+   team.legacyUntil=next.legacyUntil;
+   return;
+  }
+  paintTeam(next);
+  await saveTeam(uid,next,ticket).catch(()=>{});
  }
  let rankedSource,rankedUid,rank;
  function html(p,account){
