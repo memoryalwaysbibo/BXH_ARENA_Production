@@ -37,6 +37,12 @@ window.BXHPlayerCard=(()=>{
   try{img.src=url;await img.decode();return url}catch{URL.revokeObjectURL(url);return null}
  }
  const warming=new Map();
+ function measure(path){
+  const key=path.startsWith('assets/rank-badges/')?'rank':path.startsWith('assets/hunter-ranks/')?'grade':'title';
+  return window.BXHStartup?.track?.(key);
+ }
+ const entrySize=e=>e.data?.byteLength||e.blob?.size||0;
+ const imageBytes=src=>Math.floor(src.slice(src.indexOf(',')+1).replace(/=+$/,'').length*3/4);
  // Read only local assets while the authenticated profile is in flight.
  // A missing or obsolete slot must not trigger a speculative download.
  function warmArt(path){
@@ -51,14 +57,19 @@ window.BXHPlayerCard=(()=>{
   return task;
  }
  async function readArt(path,hash){
+  const finish=measure(path);
   const saved=await record(path).catch(()=>null);
   const entries=saved?[saved[saved.active],saved[saved.active==='A'?'B':'A']].filter(Boolean):[];
   for(const entry of entries)if(entry.hash===hash){
-   const url=await verified(entry);if(url)return {url,entries};
+   const url=await verified(entry);if(url){
+    finish?.(entry===saved[saved.active]?'active':'backup',entrySize(entry));
+    return {url,entries};
+   }
   }
   return {entries};
  }
  async function resolveArt(path,hash){
+  const finish=measure(path);
   const {url,entries}=await (warming.get(path)||readArt(path,hash));
   if(url)return url;
   for(let attempt=0;attempt<2;attempt++){
@@ -67,16 +78,19 @@ window.BXHPlayerCard=(()=>{
     let data;
     try{
      const src=path.startsWith('assets/rank-badges/')?path:'assets/card-art/'+hash+'.webp';
+     finish?.("attempt");
      const response=await fetch(src,{mode:'same-origin',signal:controller.signal,cache:attempt?'reload':'default'});
      if(!response.ok)throw Error('asset');
      data=await response.arrayBuffer();
+     finish?.("response",data.byteLength);
     }finally{clearTimeout(timer)}
     const next={hash,data},url=await verified(next);
-    if(url){void record(path,next).catch(()=>{});return url}
+    if(url){finish?.("fetch");void record(path,next).catch(()=>{});return url}
    }catch{}
   }
 
-  for(const entry of entries){const url=await verified(entry);if(url)return url}
+  for(const entry of entries){const url=await verified(entry);if(url){finish?.("stale");return url}}
+  finish?.("error");
   return null;
  }
  function art(path,label){
@@ -112,7 +126,7 @@ window.BXHPlayerCard=(()=>{
   for(const {el,path,job} of pending){
    Promise.all([job,batch]).then(([url])=>{
     if(!url||!el.isConnected||el.dataset.hc!==path||el.querySelector('img'))return;
-    const img=new Image();img.alt=el.textContent;img.src=url;el.replaceChildren(img);
+    const img=new Image();img.alt=el.textContent;img.src=url;el.replaceChildren(img);window.BXHStartup?.visual?.();
    });
   }
  }
@@ -157,6 +171,7 @@ window.BXHPlayerCard=(()=>{
   if(el&&el===mountedTeam&&window.BXHTeamAdminPreview?.visible?.()){
    el.firstElementChild.innerHTML=next?.emblem||'';
    el.lastElementChild.textContent=next?.name||(next===null?'未加入':'戰隊');
+   window.BXHStartup?.visual?.();
   }
  }
  async function saveTeam(uid,next,ticket){
@@ -185,6 +200,7 @@ window.BXHPlayerCard=(()=>{
   return {id:t.id,name:t.name,preset:t.preset,version:versionOf(t.version),src,emblem};
  }
  async function readTeam(uid,ticket){
+  const finish=window.BXHStartup?.track?.("emblem");
   const saved=await record(teamKey(uid)).catch(()=>null);
   if(!current(uid,ticket))return;
   const legacy=!saved&&local('team-preview');
@@ -198,6 +214,7 @@ window.BXHPlayerCard=(()=>{
     if(saved&&entry.hash&&(!entry.src||await checksum(entry.src)!==entry.hash))continue;
     const next=await displayTeam(entry,true);
     if(!current(uid,ticket))return;
+    if(next.src)finish?.(legacy?'legacy':entry===active?'active':'backup',imageBytes(next.src));
     paintTeam(next);
     if(legacy)await saveTeam(uid,next,ticket).catch(()=>{});
     return;
@@ -251,6 +268,7 @@ window.BXHPlayerCard=(()=>{
    local('team-preview',null);
    void saveTeam(uid,null,ticket).catch(()=>{});
   }
+  const finish=window.BXHStartup?.track?.("emblem");
   let src=t.emblemSource,actual=version,next;
   // Older services have no validator. Bound retries while that version is in use.
   const unchanged=version?team?.version===version:team?.legacyUntil>Date.now();
@@ -260,16 +278,20 @@ window.BXHPlayerCard=(()=>{
   }else{
    try{
     if(custom){
+     finish?.("attempt");
      const reply=await readEmblem(id);
      if(!current(uid,ticket))return;
      if(reply?.image?.contentType!=='image/webp')throw Error('missing-emblem');
      actual=versionOf(reply.emblemVersion);
      src='data:image/webp;base64,'+reply.image.base64;
+     finish?.('response',imageBytes(src));
     }
     next=await displayTeam({id,name,preset,src,version:actual},false);
+    if(custom)finish?.('fetch');
     if(custom&&!version)next.legacyUntil=Date.now()+300000;
    }catch{
     if(!current(uid,ticket))return;
+    if(custom)finish?.("error");
     if(same&&team.src){paintTeam({...team,name});return}
     next=await displayTeam({id,name,preset},false);
    }
@@ -316,5 +338,5 @@ window.BXHPlayerCard=(()=>{
   };
   d.onclose=()=>d.remove();document.body.append(d);d.showModal();
  }
- return {hydrate,html,updateTeam,avatar,local,prewarm};
+ return {hydrate,html,updateTeam,avatar,local,prewarm,teamReady:()=>team!==undefined};
 })();
