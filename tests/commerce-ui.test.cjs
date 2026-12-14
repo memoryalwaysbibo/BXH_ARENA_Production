@@ -1311,12 +1311,12 @@ test('referee waits for settlement and shows the completed room only, including 
  assert.doesNotMatch(panel(),/結算成功/);
  publish(final,11);
  await new Promise(resolve=>setImmediate(resolve));
- assert.match(panel(),/結算成功[\s\S]*4 : 2[\s\S]*最終排名[\s\S]*冠軍.*&lt;甲&gt;.*亞軍.*乙.*四強.*丙、丁[\s\S]*未發放天梯積分/);
- assert.doesNotMatch(panel(),/<甲>|季軍|殿軍|已晉級/);
+ assert.match(panel(),/結算成功[\s\S]*4 : 2[\s\S]*最終排名[\s\S]*冠軍.*&lt;甲&gt;.*亞軍.*乙.*並列季軍.*丙、丁[\s\S]*未發放天梯積分/);
+ assert.doesNotMatch(panel(),/<甲>|<dt>季軍|殿軍|已晉級/);
  assert.equal(ui.ticketManagementContext().phase,'done');
  publish({...final,matches:[...final.matches,{...match('p2','p3',0),bracket:'BZ'}]},12);
  assert.match(panel(),/季軍.*丁.*殿軍.*丙/);
- assert.doesNotMatch(panel(),/四強/);
+ assert.doesNotMatch(panel(),/並列季軍/);
 });
 
 test('referee without seat controls receives final result while management is busy and ignores other rooms',()=>{

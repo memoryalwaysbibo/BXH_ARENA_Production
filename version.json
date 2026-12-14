@@ -1,6 +1,6 @@
 {
-  "build": "20261213.2",
+  "build": "20261214.1",
   "version": "v14.3.42",
-  "updatedAt": "2026-12-13T23:06:09.000Z",
-  "releaseTrigger": "ptn-referee-finish"
+  "updatedAt": "2026-12-14T00:16:20.000Z",
+  "releaseTrigger": "ptn-podium"
 }
