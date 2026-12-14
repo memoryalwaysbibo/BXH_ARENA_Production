@@ -21394,6 +21394,7 @@ function render(){
   if(pendingModal?.type==="player-password-change"&&!isCurrentPlayerPasswordModal(pendingModal))pendingModal=null;
   reconcileHistoryCloudContext();
   rememberAuthenticatedView();
+  let welcomeUid=null;
   const __viewportSnapshot = captureRenderViewport();
   window.BXHOnsiteWaitlistIntegration?.beforeRender();
   try{
@@ -21422,6 +21423,13 @@ function render(){
   if(appPhase==="watch-error"){ app.innerHTML = renderWatchErrorScreen(); return; }
   if(isTournamentLobbyVisible()){
     __viewportSnapshot.lobbyPatched=renderStableLobbyScreen(app,appPhase==="guest-lobby"?renderGuestLobbyScreen():renderPlayerCenterScreen());
+    if(appPhase==="player-center" && currentRole==="player" && activeMode==="player" &&
+       playerActiveTab==="home" && userProfile?.active===true && !authVerifying &&
+       !guestReadOnlyMode && !pendingModal && !playerProfileReminderVisible() &&
+       !pendingRegistrationCode && !publicWatchReturnContext && !getTournamentEntryFromUrl() &&
+       !eventEntryModalOpen && !cloudJoinModalOpen && !playerProfileEditOpen){
+      welcomeUid=firebaseUser?.uid;
+    }
     if(homepageR2Controller&&publicTournamentsFreshness==="server"&&!document.hidden&&!lobbyRenderPending&&app.querySelector(".lobby-filter-summary [data-action=homepage-r2-full-list]"))window.BXHHomepageR2?.measurement?.rendered();
     bindAuthInputs();bindDynamicInputs();
     return;
@@ -21469,6 +21477,7 @@ function render(){
       mine:payload=>window.engagementService.familyRegistration(payload),
       parentCodes:window.BXH_GROUP_STAGE_PARENT_CODES
     });
+    window.BXHLobbyWelcome?.sync(welcomeUid);
     if(__viewportSnapshot.lobbyPatched){
       __lastRenderedViewportKey=__viewportSnapshot.key;
       ++__viewportRestoreToken; // Cancel old delayed restores; stable nodes keep their own viewport.
