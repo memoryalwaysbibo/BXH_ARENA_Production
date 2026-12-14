@@ -6,14 +6,20 @@ function mount({container,api,ui=root.BXHTeamUI,controllers=root.BXHTeamControll
  let previewVersion=0,previewUrl=null,previewBlob=null,previewTeam=null,creating=false,creationAlert=null;
  function clearPreview(){previewVersion++;previewBlob=null;previewTeam=null;if(previewUrl){root.URL?.revokeObjectURL(previewUrl);previewUrl=null;}}
  const controller=controllers.createTeamController({api,onChange:render});
+ let previous=null, selected=null;
  function render(state){
+  const lobby=state.screen==='lobby';
+  if(!lobby)previous=null;
+  if(state.screen!=='members')selected=null;
+  const pendingMembers=state.screen==='members'&&(state.loading||!state.loaded||!state.team||selected&&state.team.id!==selected.id);
+  const failed=lobby&&!state.loading&&!state.loaded&&state.error;
   const mineSettings=container.querySelector?.('details[data-team-settings-id]');
   if(mineSettings?.dataset?.teamSettingsId){settingsTeamId=mineSettings.dataset.teamSettingsId;mineSettingsOpen=mineSettings.open===true;}
   if(state.screen!=='mine'){settingsTeamId=null;mineSettingsOpen=false;}
   const openTeams=new Set(Array.from(container.querySelectorAll?.('.team-lobby-item[open]')||[]).map(el=>el.dataset.teamId));
   const settingsOpen=container.querySelector?.('[data-team-action="filters"]')?.getAttribute?.('aria-expanded')==='true';
   if(state.screen!=='mine'||state.team?.id!==previewTeam||state.busy)clearPreview();
-  container.innerHTML='<style>'+ui.css+'</style>'+ui.tabs(state.screen==='create'?'create':['mine','applications','history','manage'].includes(state.screen)?'mine':state.screen==='members'?membersTab:'lobby')+(state.screen==='manage'&&state.loading?'<p role="status">正在載入成員…</p>':state.screen==='manage'&&!state.loaded?'<section><h2>管理成員</h2><button type="button" data-team-action="reload-manage">重新載入</button><button type="button" data-team-action="tab" data-value="mine">返回我的戰隊</button></section>':state.screen==='manage'?ui.manageMembers(state.team):state.screen==='history'&&state.loading?'<p role="status">正在載入戰隊紀錄…</p>':state.screen==='history'&&!state.loaded?'<section><h2>戰隊紀錄</h2><button type="button" data-team-action="reload-history">重新載入</button><button type="button" data-team-action="tab" data-value="mine">返回我的戰隊</button></section>':state.screen==='history'?ui.history({items:state.items,nextCursor:state.historyNextCursor,page:state.historyPage}):state.screen==='applications'&&state.loading?'<p role="status">正在載入加入申請…</p>':state.screen==='applications'&&!state.loaded?'<section><h2>加入申請</h2><button type="button" data-team-action="reload-applications">重新載入</button><button type="button" data-team-action="tab" data-value="mine">返回我的戰隊</button></section>':state.screen==='applications'&&!state.loading&&state.loaded?ui.applications({items:state.items,hasMore:state.hasMore,nextCursor:state.applicationsNextCursor,page:state.applicationsPage,teamId:state.applicationsTeamId}):state.screen==='create'&&!state.loading&&state.loaded?ui.createTeam(state.team,state.creationCapacity):state.screen==='mine'&&!state.loading&&state.loaded?ui.myTeam(state.team):state.screen==='members'&&!state.loading&&state.loaded&&state.team?'<button type="button" data-team-action="back">'+(membersTab==='mine'?'返回我的戰隊':'返回戰隊大廳')+'</button>'+ui.publicMembers(state.team):ui.lobby({...state,...state.query,query:typeof state.query?.query==='string'?state.query.query:'',error:state.loaded?null:state.error}));
+  container.innerHTML='<style>'+ui.css+'</style>'+ui.tabs(state.screen==='create'?'create':['mine','applications','history','manage'].includes(state.screen)?'mine':state.screen==='members'?membersTab:'lobby')+(pendingMembers?'<section class="bxh-team-ui"><h2 data-member-title></h2><p role="status"></p><button type="button" data-team-action="back">返回</button></section>':state.screen==='manage'&&state.loading?'<p role="status">正在載入成員…</p>':state.screen==='manage'&&!state.loaded?'<section><h2>管理成員</h2><button type="button" data-team-action="reload-manage">重新載入</button><button type="button" data-team-action="tab" data-value="mine">返回我的戰隊</button></section>':state.screen==='manage'?ui.manageMembers(state.team):state.screen==='history'&&state.loading?'<p role="status">正在載入戰隊紀錄…</p>':state.screen==='history'&&!state.loaded?'<section><h2>戰隊紀錄</h2><button type="button" data-team-action="reload-history">重新載入</button><button type="button" data-team-action="tab" data-value="mine">返回我的戰隊</button></section>':state.screen==='history'?ui.history({items:state.items,nextCursor:state.historyNextCursor,page:state.historyPage}):state.screen==='applications'&&state.loading?'<p role="status">正在載入加入申請…</p>':state.screen==='applications'&&!state.loaded?'<section><h2>加入申請</h2><button type="button" data-team-action="reload-applications">重新載入</button><button type="button" data-team-action="tab" data-value="mine">返回我的戰隊</button></section>':state.screen==='applications'&&!state.loading&&state.loaded?ui.applications({items:state.items,hasMore:state.hasMore,nextCursor:state.applicationsNextCursor,page:state.applicationsPage,teamId:state.applicationsTeamId}):state.screen==='create'&&!state.loading&&state.loaded?ui.createTeam(state.team,state.creationCapacity):state.screen==='mine'&&!state.loading&&state.loaded?ui.myTeam(state.team):state.screen==='members'&&!state.loading&&state.loaded&&state.team?'<button type="button" data-team-action="back">'+(membersTab==='mine'?'返回我的戰隊':'返回戰隊大廳')+'</button>'+ui.publicMembers(state.team):ui.lobby({...state,...state.query,query:typeof state.query?.query==='string'?state.query.query:'',error:state.loaded?null:state.error}));
   for(const el of container.querySelectorAll?.('.team-lobby-item')||[])if(openTeams.has(el.dataset.teamId))el.open=true;
   if(settingsOpen){const panel=container.querySelector('#team-search-settings'),toggle=container.querySelector('[data-team-action="filters"]');if(panel&&toggle){panel.hidden=false;toggle.setAttribute('aria-expanded','true');}}
   if(previewUrl&&previewBlob){const img=container.querySelector('[data-emblem-preview]'),button=container.querySelector('[data-team-action="emblem-upload"]');if(img){img.src=previewUrl;img.hidden=false;}if(button)button.disabled=false;}
@@ -21,7 +27,42 @@ function mount({container,api,ui=root.BXHTeamUI,controllers=root.BXHTeamControll
   root.BXHTeamAttention?.sync();
   if(state.busy)for(const button of container.querySelectorAll('button'))button.disabled=true;
   if(state.pending){const retry=container.ownerDocument.createElement('button');retry.type='button';retry.dataset.teamAction='retry';retry.textContent='重試上一筆操作';retry.disabled=state.busy||state.loading;container.append(retry);}
-  if(state.error){const p=container.ownerDocument.createElement('p');p.setAttribute('role','alert');p.textContent=state.error;container.append(p);}
+  const addText=(parent,tag,text)=>{
+   const el=container.ownerDocument.createElement(tag);
+   el.textContent=text;parent.append(el);return el;
+  };
+  const retryRead=(parent,action,label)=>{
+   const btn=addText(parent,'button',label);
+   btn.type='button';btn.dataset.teamAction=action;btn.disabled=!!state.busy;
+  };
+  if(lobby&&state.loaded&&!state.loading&&!state.error){
+   const q=state.query||{};
+   const filters=Array.from(container.querySelectorAll('select')).map(el=>el.selectedOptions[0]?.textContent).filter(Boolean);
+   previous={label:[q.query?'「'+q.query+'」':'全部戰隊',...filters,'第 '+(1+Math.floor((q.offset||0)/(q.limit||20)))+' 頁'].join(' · '),
+    names:state.items.map(t=>t.name)};
+  }
+  if(failed){
+   const panel=container.querySelector('.bxh-team-ui:last-of-type')||container;
+   retryRead(panel,'retry-list','重新載入');
+   if(previous){
+    const note=addText(panel,'section','');
+    note.style.overflowWrap='anywhere';
+    addText(note,'p','未更新 · 上次成功條件（唯讀） '+previous.label);
+    const list=addText(note,'ul','');
+    for(const name of previous.names)addText(list,'li',name);
+   }
+  }
+  if(pendingMembers){
+   const title=container.querySelector('[data-member-title]');
+   title.textContent=(selected?.name||'戰隊')+' · 成員';
+   const status=title.nextElementSibling;
+   status.textContent=state.loading?'正在載入成員…':'成員暫時無法載入，請重試。';
+   if(!state.loading){
+    status.setAttribute('role','alert');
+    if(selected)retryRead(title.parentElement,'retry-members','重試成員');
+   }
+  }
+  if(!failed&&!pendingMembers&&state.error){const p=container.ownerDocument.createElement('p');p.setAttribute('role','alert');p.textContent=state.error;container.append(p);}
  }
  const click=async event=>{
   const button=event.target.closest('[data-team-action]');if(!button||!container.contains(button)||button.disabled)return;
@@ -45,7 +86,9 @@ function mount({container,api,ui=root.BXHTeamUI,controllers=root.BXHTeamControll
   else if(action==='tab'&&button.dataset.value==='mine')await controller.mine();
   else if(action==='tab'&&button.dataset.value==='create')await controller.create();
   else if(action==='tab'&&button.dataset.value==='lobby')await controller.search(controller.snapshot().query);
-  else if(action==='view'){membersTab=controller.snapshot().screen==='mine'?'mine':'lobby';await controller.view(id);}
+  else if(action==='retry-list')await controller.search(controller.snapshot().query);
+  else if(action==='retry-members'&&selected)await controller.view(selected.id);
+  else if(action==='view'){const current=controller.snapshot();selected={id,name:current.items?.find(t=>t.id===id)?.name||current.team?.name};membersTab=controller.snapshot().screen==='mine'?'mine':'lobby';await controller.view(id);}
   else if(action==='manage')await controller.manage(id);
   else if(action==='reload-manage')await controller.manage(controller.snapshot().managementTeamId);
   else if(action==='history')await controller.history(id);

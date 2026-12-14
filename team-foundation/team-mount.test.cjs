@@ -1,17 +1,78 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {mount}=require('./team-mount.js');
-test('lobby keeps loaded data on command rejection but hides data after load failure',()=>{
- let render,last;
- const controller={search:async()=>{},dispose(){}};
- const controllers={createTeamController:({onChange})=>(render=onChange,controller)};
- const ui={css:'',tabs:()=>'',lobby:s=>(last=s,'lobby')};
- const container={innerHTML:'',ownerDocument:{createElement:()=>({setAttribute(){},textContent:''})},append(){},addEventListener(){},removeEventListener(){},replaceChildren(){},querySelectorAll(){return [];}};
- mount({container,ui,controllers,api:{}});
- const state={screen:'lobby',loading:false,loaded:true,query:{},items:[{id:'t'}],error:'戰隊已滿員。',busy:false,pending:false};
- render(state);assert.equal(last.error,null);assert.equal(last.items.length,1);assert.equal(last.query,'');
- render({...state,query:{query:'BXH',mode:'review'}});assert.equal(last.query,'BXH');assert.equal(last.mode,'review');
- render({...state,loaded:false,error:'資料暫時無法載入'});assert.equal(last.error,'資料暫時無法載入');
+test('lobby preserves command rejection and retries failed reads without stale actions',async()=>{
+ const realUI=require('./team-ui.js'),controllers=require('./team-controller.js');
+ let last,render,panel,title,markup,click;
+ const ui={...realUI,lobby:s=>(last=s,realUI.lobby(s))};
+ function element(tag){
+  return {tag,style:{},dataset:{},textContent:'',children:[],
+   setAttribute(k,v){this[k]=v;},append(child){this.children.push(child);},
+   closest(selector){return selector==='[data-team-action]'?this:null;}};
+ }
+ const container={...element('root'),ownerDocument:{createElement:element},
+  addEventListener(k,fn){if(k==='click')click=fn;},removeEventListener(){},
+  contains(el){return el===view||all().includes(el);},replaceChildren(){this.children=[];},
+  querySelectorAll(){return [];},
+  querySelector(s){if(s==='[data-member-title]')return title;
+   if(s==='.bxh-team-ui:last-of-type')return panel;return null;},
+  set innerHTML(html){
+   markup=html;this.replaceChildren();panel=title=null;
+   if(html.includes('<section class="bxh-team-ui">')){panel=element('section');this.append(panel);}
+   if(html.includes('data-member-title')){
+    title=element('h2');title.parentElement=panel;title.nextElementSibling=element('p');
+    panel.append(title);panel.append(title.nextElementSibling);
+   }
+  }};
+ const all=(node=container)=>node.children.flatMap(child=>[child,...all(child)]);
+ const alerts=()=>all().filter(n=>n.role==='alert').length+(markup.match(/role="alert"/g)||[]).length;
+ const team={id:'t',name:'青隊',memberCount:1,capacity:20,strength:80};
+ const lists=[],members=[];
+ const unexpected=()=>{throw Error('unexpected operation');};
+ const api={command:unexpected,mine:unexpected,applications:unexpected,history:unexpected,
+  async list(q){lists.push({...q});if([1,4].includes(lists.length))throw Error('temporary');
+   return lists.length===5?{items:[],total:0}:{items:[team],total:1};},
+  async members({teamId}){members.push(teamId);if(members.length===1)throw Error('temporary');
+   return {...team,members:[{name:'青甲',role:'captain'}]};}};
+ let view;
+ const {controller,destroy}=mount({container,ui,api,controllers:{createTeamController(options){
+  render=options.onChange;return controllers.createTeamController(options);
+ }}});
+ async function retry(action){
+  const buttons=all().filter(n=>n.dataset.teamAction===action);
+  assert.equal(buttons.length,1);assert.equal(buttons[0].disabled,false);
+  await click({target:buttons[0]});
+ }
+ try{
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(lists.length,1);assert.equal(alerts(),1);assert.ok(last.error);
+  assert.doesNotMatch(markup,/class="team-lobby-count"/);assert.equal(panel.children.length,1);
+  await retry('retry-list');assert.deepEqual(lists,[{},{}]);assert.equal(alerts(),0);
+  assert.match(markup,/青隊/);assert.equal(last.items.length,1);assert.equal(last.query,'');
+  render({...controller.snapshot(),error:'戰隊已滿員。'});
+  assert.equal(last.error,null);assert.equal(last.items.length,1);assert.match(markup,/青隊/);
+  assert.equal(alerts(),1);assert.ok(all().some(n=>n.role==='alert'&&n.textContent==='戰隊已滿員。'));
+  await controller.search({query:'BXH',mode:'review'});
+  assert.equal(last.query,'BXH');assert.equal(last.mode,'review');
+  await controller.search({query:'NEW'});
+  assert.equal(last.error,'資料暫時無法載入，請重試。');assert.equal(alerts(),1);
+  assert.doesNotMatch(markup,/class="team-lobby-count"|data-team-action="view"|青隊/);
+  const note=panel.children.find(n=>n.tag==='section');
+  assert.ok(note);assert.match(note.children[0].textContent,/未更新.*唯讀.*BXH/);
+  assert.doesNotMatch(note.children[0].textContent,/NEW/);
+  assert.deepEqual(all(note).filter(n=>n.tag==='li').map(n=>n.textContent),['青隊']);
+  for(const n of [note,...all(note)]){
+   assert.ok(['section','p','ul','li'].includes(n.tag));assert.equal(n.dataset.teamAction,undefined);
+  }
+  await retry('retry-list');assert.equal(lists.length,5);assert.deepEqual(lists[4],{query:'NEW'});
+  assert.match(markup,/共 0 支戰隊/);assert.equal(alerts(),0);assert.equal(panel.children.length,0);
+  await controller.search({});assert.match(markup,/data-team-action="view" data-team-id="t"/);
+  view=element('button');view.dataset={teamAction:'view',teamId:'t'};
+  await click({target:view});assert.deepEqual(members,['t']);assert.equal(alerts(),1);
+  assert.match(title.textContent,/青隊/);assert.doesNotMatch(markup,/青甲/);
+  await retry('retry-members');assert.deepEqual(members,['t','t']);assert.equal(lists.length,6);
+  assert.equal(alerts(),0);assert.match(markup,/青甲/);assert.match(markup,/青隊/);
+ }finally{destroy();}
 });
 test('frame form converts the selection and refuses unrecognized values',async()=>{
  let submit,payload,choice='7',prevented=0;
