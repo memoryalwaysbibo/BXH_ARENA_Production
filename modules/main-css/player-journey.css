@@ -1,0 +1,131 @@
+/* Player header. Keep the logo button and the selected theme layers intact. */
+.player-shell .arena-avatar{width:26px;height:26px;flex:none;border:1px solid var(--gold);border-radius:50%;overflow:hidden;display:grid;place-items:center;color:var(--gold)}
+.arena-avatar img,.arena-avatar svg{width:100%;height:100%;object-fit:cover}
+.arena-avatar svg{padding:3px}
+.arena-role{display:none}
+.player-shell .t-rule.connected,.player-shell .t-rule.connected+.t-conn-status{display:none!important}
+.player-shell .online-presence{background:#0a0d12e6!important;border:1px solid #856c36!important;border-radius:6px!important;padding:4px 8px!important;font-size:12px!important}
+.player-shell .online-presence strong{font-size:14px!important}
+.player-shell .t-conn-heading:has(.online-presence) .t-conn-kicker{display:none}
+.player-shell .header-account-controls .activity-points-account-row strong{white-space:nowrap}
+@media(max-width:899px){
+ .arena-role{display:block;padding:10px 14px;color:var(--gold);font-size:13px}
+ .player-shell.mode-shell>header.topbar .header-account-controls,
+ .player-shell.mode-shell>header.topbar .header-account-controls:has(>.account-equipped-title){
+   display:grid!important;grid-template-columns:minmax(0,1fr) auto minmax(0,max-content)!important;grid-template-areas:"score mail account"!important;gap:2px 6px!important;align-items:center!important;width:100%!important;margin:0!important}
+ .player-shell.mode-shell>header.topbar .header-account-controls:has(>.account-equipped-title){grid-template-areas:"title title title" "score mail account"!important}
+ .player-shell header.topbar .header-account-controls>.account-equipped-title{grid-area:title;justify-self:end!important;justify-content:flex-end!important;width:min(42vw,158px)!important;margin:0!important}
+ .player-shell header.topbar .header-account-controls>.activity-points-account-row{grid-area:score;justify-self:start;display:flex!important;width:auto!important;max-width:100%;gap:6px!important;align-items:center;padding:0 7px!important;height:39px!important;min-height:39px!important;white-space:nowrap;font-size:11px!important}
+ .player-shell header.topbar #activity-points-summary strong{font-size:14px!important}
+ .player-shell header.topbar .header-account-controls>.mailbox-trigger{grid-area:mail;width:auto!important;min-width:42px!important;min-height:39px!important;height:39px!important;gap:3px!important;padding:0 6px!important}
+ .player-shell .mailbox-label,.player-shell .account-badge .account-role-label{display:none!important}
+ .player-shell header.topbar .header-account-controls>.account-menu-wrap{grid-area:account;justify-self:end}
+ .player-shell.mode-shell header.topbar .account-badge{height:39px!important;min-height:39px!important;padding:0 6px!important;gap:4px!important}
+ .player-shell.mode-shell header.topbar .account-badge .account-name{max-width:min(18vw,100px)!important;font-size:14px!important}
+ .player-shell.mode-shell header.topbar .account-badge .account-role-label{display:none!important}
+ :root[data-bxh-theme=clow] .player-shell header.topbar .clow-seal-layer{background-position:right 10px top 4px!important;background-size:auto 91px!important}
+ :root[data-bxh-theme=clow] .player-shell header.topbar .brandtext{min-height:91px}
+ .player-shell .player-tabs{scrollbar-width:none}
+ .player-shell .player-tabs::-webkit-scrollbar{display:none}
+}
+/* Preserve the six live fields and both roster buttons. */
+[data-lobby-root] details.lobby-compact-card.lobby-v12-card{
+ background:linear-gradient(118deg,rgba(var(--accent-rgb,218,181,98),.08),transparent 50%),var(--panel,#191b1e)!important;
+ border:1px solid rgba(var(--accent-rgb,218,181,98),.34)!important;border-radius:10px!important;margin:0 0 10px!important;
+ box-shadow:inset 0 1px 0 #ffffff0c!important;overflow:hidden}
+[data-lobby-root] .lobby-v12-card>summary{padding:11px 13px!important;display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:5px 0}
+[data-lobby-root] .lobby-v12-card>summary>*{grid-column:1/-1}
+.arena-kicker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--gold);font-weight:700;font-size:14px;grid-row:1}
+.arena-mine{color:#82dcb6;font-size:12px}
+[data-lobby-root] .lobby-v12-card .arena-kicker{grid-column:1/3}
+[data-lobby-root] .lobby-v12-card .lobby-card-with-cover{grid-row:2;display:flex!important;gap:12px!important;align-items:center!important;margin:4px 0!important}
+[data-lobby-root] .lobby-v12-card .lobby-card-with-cover:not(:has(img))::before,.arena-entry-head:not(:has(img))::before{content:"";background:url(../../assets/lobby-crest.png) center/contain no-repeat;opacity:.52;flex:0 0 56px;height:72px}
+[data-lobby-root] .lobby-v12-card .lobby-poster-cover{width:57px!important;height:76px!important;flex:none!important;object-fit:contain!important;border-radius:5px;background:#08090c}
+[data-lobby-root] .lobby-v12-card .lobby-room-name{font-size:18px!important;white-space:normal!important;overflow-wrap:anywhere}
+.arena-venue{font-size:13px;color:var(--metal,#ddd);margin:4px 0;overflow-wrap:anywhere}
+.arena-venue:empty{display:none}
+[data-lobby-root] .lobby-v12-card .lobby-v12-meta{flex-wrap:wrap!important;font-size:11px!important;gap:4px!important;line-height:1.5!important}
+[data-lobby-root] .lobby-v12-card .lobby-v12-meta .lobby-host{white-space:normal!important;overflow-wrap:anywhere;max-width:100%}
+[data-lobby-root] .lobby-v12-card .lobby-v12-stats{display:contents!important}
+[data-lobby-root] .lobby-v12-card .lobby-v12-stats>*{grid-row:3;min-width:0;border:none!important;background:none!important;flex-direction:row!important;align-items:center;gap:4px;padding:0 2px!important}
+[data-lobby-root] .lobby-v12-card .lobby-v12-stats>div:first-child{display:none!important}
+[data-lobby-root] .lobby-v12-card .lobby-v121-timing>div:nth-child(2){grid-area:3/3}
+[data-lobby-root] .lobby-v12-card .lobby-v121-timing>div:last-child{grid-area:1/3;justify-self:end;min-height:24px;background:#ffffff0b!important;border-radius:5px;padding:3px 7px!important}
+[data-lobby-root] .lobby-v12-card .lobby-v121-timing>div:last-child>span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+[data-lobby-root] .lobby-v12-card .lobby-v12-stats strong{font-size:13px;white-space:normal;overflow-wrap:anywhere}
+[data-lobby-root] .lobby-v12-card .lobby-v12-stats>button{min-height:42px}
+.arena-quota{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--gold);white-space:nowrap;margin-bottom:3px}
+.arena-quota progress,.arena-entry-progress{width:100%;min-width:0;height:5px;accent-color:var(--gold);display:block;border:none;border-radius:5px;overflow:hidden}
+.arena-quota progress::-webkit-progress-bar,.arena-entry-progress::-webkit-progress-bar{background:#ffffff20}
+.arena-quota progress::-webkit-progress-value,.arena-entry-progress::-webkit-progress-value{background:var(--gold)}
+[data-lobby-root] .lobby-v12-card .lobby-v12-actions .btn{min-height:42px!important;font-size:14px!important;border-radius:6px!important}
+[data-lobby-root] .lobby-v12-card .lobby-card-actions .btn:not(.btn-danger):not([data-action=cancel-my-registration]){background:rgba(var(--accent-rgb,218,181,98),.16)!important;color:var(--gold)!important}
+/* Registration uses the actual action and feedback from each registration flow. */
+.tournament-detail-brand:has(~.tournament-v12-detail){display:none}
+.tournament-v12-detail .arena-entry-title{font-size:21px;font-weight:800;float:right;line-height:42px}
+.tournament-v12-detail .tournament-summary-panel{clear:both}
+.tournament-v12-detail .tournament-info-panel,.player-main .my-schedule-card{background:linear-gradient(120deg,#dbaf510c,transparent 50%),var(--panel,#1a1c20)!important;border:1px solid rgba(var(--accent-rgb,218,181,98),.32)!important;border-radius:11px!important;padding:14px!important}
+.arena-entry-head{display:grid;grid-template-columns:74px minmax(0,1fr);column-gap:13px;align-items:center;margin-bottom:13px}
+.arena-entry-head .arena-entry-cover,.arena-entry-head:not(:has(img))::before{grid-area:1/1/4/2;width:74px;height:96px;object-fit:contain;border-radius:5px}
+.arena-entry-head .tournament-v12-meta{margin:3px 0!important}
+.arena-entry-head .tournament-v12-title{flex-wrap:wrap}
+.tournament-v12-detail .tournament-v12-action{margin-top:16px}
+.tournament-v12-detail .tournament-v12-primary-row{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px}
+.tournament-v12-detail .tournament-v12-primary-row .btn{width:100%;min-height:48px;margin:0}
+.tournament-v12-detail .tournament-v12-countdown,.arena-check{padding:12px;text-align:center;background:#daac4914;border:1px solid #daac4944;color:var(--gold);border-radius:8px}
+.tournament-v12-detail #registration-result-panel{border-left:3px solid var(--success,#75d3a6);padding:12px}
+.player-main [aria-label="參賽者"]:has([data-scope]){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--bg);padding:4px;border:1px solid var(--border);border-radius:9px;gap:4px}
+.player-main [data-action=schedule-scope]{font-size:16px;font-weight:700;transition:none;transform:none}
+.player-main [data-action=schedule-scope][aria-pressed=true]{background:#d9af5626;color:var(--gold);border:1px solid var(--gold)}
+.player-main .my-schedule-card .queue-event-name{font-size:17px;font-weight:700;line-height:1.45;margin-bottom:10px}
+.player-main .queue-dashboard .queue-self-stats{display:grid;grid-template-columns:minmax(0,1fr) min(45%,150px);align-items:stretch}
+.player-main .queue-self-stats>div{min-height:76px}
+.player-main .queue-self-stats>div:first-child{display:flex;flex-direction:column;justify-content:center}
+.player-main .queue-dashboard .queue-ahead-value,.player-main .queue-dashboard .queue-ahead-value.is-pending{font-size:24px;line-height:36px;min-height:36px;margin:0}
+.player-main .queue-dashboard .queue-ahead-value>span,.player-main .queue-dashboard .queue-ahead-value>small{font:inherit;letter-spacing:0;color:inherit}
+.player-main .queue-dashboard .queue-station{min-width:0;padding:8px}
+.player-main .queue-dashboard .queue-status{display:inline-flex;align-items:center;justify-content:center;min-width:82px;min-height:30px}
+.player-main .queue-dashboard .queue-note[role=status]{min-height:3.2em}
+@media(max-width:540px){
+ [data-lobby-root] .lobby-v12-card>summary{padding:10px!important}
+ [data-lobby-root] .lobby-v12-card .lobby-v12-stats>*{flex-direction:column!important;gap:0}
+ [data-lobby-root] .lobby-v12-card .lobby-v12-stats>button{border-top:1px solid #ffffff1c!important}
+ .player-main .my-schedule-card{padding:10px!important}
+}
+@media(max-width:899px){
+ .player-shell header.topbar .header-account-controls>.activity-points-account-row{min-width:0!important}
+}
+[data-lobby-root] .lobby-v12-card .lobby-v121-timing>div:nth-child(2){min-height:42px;border-top:1px solid #ffffff1c!important}
+[data-lobby-root] .lobby-v12-card .lobby-v121-timing strong small{font-size:11px;font-weight:500}
+.arena-entry-head .tournament-v12-title .panel-title{font-size:clamp(17px,4.8vw,22px)!important;text-wrap:balance}
+.arena-entry-head .tournament-v12-title{gap:4px}
+.player-main .queue-event-name small{display:block;margin-top:4px;color:var(--metal);font-size:13px;font-weight:500}
+.player-main .my-schedule-card{scroll-margin-top:85px}
+.player-main .arena-jumps{display:flex;gap:6px;overflow-x:auto;margin:0 0 10px}
+.player-main .arena-jumps>*{min-width:max-content;flex:1;padding:6px 10px;border:1px solid #a17c46;min-height:44px;text-align:center;align-content:center;border-radius:6px;color:#f0cb89;font-size:14px}
+.player-main .arena-next{font-size:11px;padding:3px;border-radius:4px;background:#463018;color:#ffce90;margin-left:5px;letter-spacing:0}
+.player-main [data-action=schedule-scope]{padding-inline:4px;gap:0}
+dialog.raffle-claim-dialog:has([data-family=allocation]) fieldset{padding:10px;border:1px solid #93754277;border-radius:10px}
+dialog.raffle-claim-dialog:has([data-family=allocation]) fieldset label,dialog.raffle-claim-dialog label:has(input[name=registration]){display:flex;align-items:center;gap:10px;min-height:46px;padding:6px 10px;margin:5px 0;border:1px solid #ffffff25;border-radius:7px}
+dialog.raffle-claim-dialog fieldset label:has(input[name=participant]:checked){background:#deb95e18;border-color:var(--gold)}
+dialog.raffle-claim-dialog [data-family=allocation]{font-size:15px;color:var(--gold)}
+dialog.raffle-claim-dialog:has([data-family=allocation]) button[type=submit]{min-height:48px;width:100%}
+@media(max-width:350px){
+ :root[data-bxh-theme=clow] .player-shell header.topbar .clow-seal-layer{background-size:auto 73px!important;background-position:right 3px top 4px!important}
+ .player-shell.mode-shell header.topbar .account-badge .account-name{max-width:14vw!important}
+ .player-shell header.topbar .header-account-controls>.activity-points-account-row{font-size:10px!important;gap:4px!important;padding-inline:5px!important}
+ .player-shell header.topbar #activity-points-summary strong{font-size:12px!important}
+}
+@media(min-width:900px){
+ .player-shell header.topbar .header-account-controls{display:grid!important;grid-template-columns:auto auto auto;grid-template-areas:"score mail account";align-items:center;gap:4px 10px;justify-self:end}
+ .player-shell header.topbar .header-account-controls:has(>.account-equipped-title){grid-template-areas:". title title" "score mail account"}
+ .player-shell header.topbar .header-account-controls>.account-equipped-title{grid-area:title;width:174px;justify-self:end}
+ .player-shell header.topbar .header-account-controls>.mailbox-trigger{grid-area:mail;justify-self:end}
+ .player-shell header.topbar .header-account-controls>.account-menu-wrap{grid-area:account;justify-self:end}
+ .player-shell header.topbar .header-account-controls>#activity-points-summary{position:static!important;grid-area:score;min-height:40px!important;width:auto!important}
+ :root[data-bxh-theme=clow] .player-shell header.topbar .clow-seal-layer{background-position:42% center!important;background-size:auto 92%!important}
+}
+@media(min-width:900px) and (max-width:1149px){
+ :root[data-bxh-theme=clow] .player-shell header.topbar .clow-seal-layer{background-position:40% center!important;background-size:auto 74px!important}
+}
+.player-main .my-schedule-card,.player-main .my-schedule-card .queue-self-card,.player-main .my-schedule-card [data-action=switch-to-player-watch]{animation:none!important;transform:none!important}

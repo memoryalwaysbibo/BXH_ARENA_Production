@@ -8,11 +8,17 @@ window.BXHWatchReturn=(()=>{
   const screen=()=>appPhase==='guest-lobby'?'guest-lobby':appPhase==='player-center'?
     (playerActiveTab==='registered'?'player-registered':playerActiveTab==='home'?'player-center':null):null;
   function choose(scope){selection={owner:owner(),scope};}
-  function schedule(rows){
+  function schedule(rows,highlights={}){
     const kids=rows.filter(r=>r.familyPlayerId),self=rows.filter(r=>!r.familyPlayerId);
     if(!kids.length||!self.length)return {html:'',rows};
     const child=selection?.owner===owner()&&selection.scope==='kids';
-    const button=(id,label,on)=>'<button type="button" class="btn '+(on?'btn-primary':'btn-ghost')+'" style="flex:1 1 0;min-height:44px" data-action="schedule-scope" data-scope="'+id+'" aria-pressed="'+on+'">'+label+'</button>';
+    const badge=(id,on)=>{
+      const matches=highlights[id]||[];
+      if(on||!matches.length)return '';
+      const text=matches.length>1?matches.length+' 場':({soon:'下一場',called:'準備上場',playing:'比賽中'})[matches[0]];
+      return text?'<span class="arena-next">'+text+'</span>':'';
+    };
+    const button=(id,label,on)=>'<button type="button" class="btn '+(on?'btn-primary':'btn-ghost')+'" style="flex:1 1 0;min-height:44px" data-action="schedule-scope" data-scope="'+id+'" aria-pressed="'+on+'">'+label+badge(id,on)+'</button>';
     return {html:'<div class="btn-row" role="group" aria-label="參賽者" style="display:flex;margin:10px 0">'+button('self','本人',!child)+button('kids','兒童',child)+'</div>',rows:child?kids:self};
   }
   const card=b=>b.closest('.my-schedule-card')?.dataset.queueKey||'';

@@ -27,3 +27,12 @@ test('watch tabs share a single browser entry and preserve other state',()=>{
   env.currentAuthUid=()=>'b';assert.equal(api.back(),false);
   env.currentAuthUid=()=>'a';assert.equal(api.back(),true);api.back();assert.equal(history.steps,0);
 });
+test('schedule badges describe only the hidden family group',()=>{
+  const {api}=fixture(),rows=[{},{familyPlayerId:'child'}];
+  const highlights={kids:['soon'],self:['called']};
+  assert.match(api.schedule(rows,highlights).html,/下一場/);
+  assert.doesNotMatch(api.schedule(rows,highlights).html,/準備上場/);
+  api.choose('kids');
+  assert.match(api.schedule(rows,highlights).html,/準備上場/);
+  assert.doesNotMatch(api.schedule(rows,highlights).html,/下一場/);
+});
