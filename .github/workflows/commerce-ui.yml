@@ -29,5 +29,6 @@ jobs:
       - run: node tests/commerce-browser.cjs
       - run: node tests/commerce-ptn-result.browser.cjs
       - run: node tests/commerce-ptn-management.browser.cjs
+      - run: node tests/commerce-parity.browser.cjs
 
       - run: node tests/ptn-shared-bracket.browser.cjs

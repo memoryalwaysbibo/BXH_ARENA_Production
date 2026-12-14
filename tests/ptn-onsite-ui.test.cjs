@@ -16,7 +16,7 @@ function setup(){
  FormData:class{constructor(form){return Object.entries(form.values);}}};
  vm.createContext(sandbox);vm.runInContext(source,sandbox);
  const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
- vm.runInContext(core.slice(core.indexOf('function registrationMobileCard('),core.indexOf('function renderAdminRegistrationsTab(')),sandbox);
+ vm.runInContext(core.slice(core.indexOf('function peopleCategoryNav('),core.indexOf('function captureSettingsLayoutOpen('))+core.slice(core.indexOf('function registrationMobileCard('),core.indexOf('function renderAdminRegistrationsTab(')),sandbox);
  const ui=sandbox.window.BXHCommerce,c=ui.context();
  c.view='ticket-manage';c.ownedPtn={code};c.ticketRoomOpen=true;c.roomManageOpen=true;
  const room={ok:true,code,roomId,name:'測試',phase:'waiting',rosterRevision:2,capacity:32,confirmedCount:2,eligibleCount:3,
