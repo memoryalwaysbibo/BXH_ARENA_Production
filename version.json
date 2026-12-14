@@ -1,6 +1,6 @@
 {
-  "build": "20261214.11",
+  "build": "20261214.12",
   "version": "v14.3.42",
-  "updatedAt": "2026-12-14T16:07:05.938Z",
-  "releaseTrigger": "lobby-start-player-card"
+  "updatedAt": "2026-12-14T17:46:09.988Z",
+  "releaseTrigger": "team-emblem-cache"
 }

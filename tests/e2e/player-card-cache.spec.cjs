@@ -90,3 +90,60 @@ test('name and emblem return before teamRead, cached badges stay local and accou
  expect(hits).toEqual([]);
  expect(errors).toEqual([]);
 });
+
+test('custom team versions skip transfers, recover the other slot and discard stale responses',async({page})=>{
+ const image={contentType:'image/webp',base64:require('node:fs').readFileSync('assets/rank-badges/rank-diamond.webp').toString('base64')};
+ await page.route('**/card-fixture',r=>r.fulfill({contentType:'text/html',body:'<main></main>'}));
+ async function visit(){
+  await page.goto('/card-fixture');
+  await page.addScriptTag({url:'/modules/main-app/player-card.js'});
+  await page.evaluate(async image=>{
+   Object.assign(window,{currentAuthUid:()=>'qa',esc:String,ROLE_ICON_PLAYER:'',ladderPublicLoaded:false,
+    ladderPublicData:{players:[]},BXHTeamAdminPreview:{visible:()=>true},calls:0,
+    change:(v,name='BXH',id='t')=>BXHPlayerCard.updateTeam('qa',{id,name,preset:null,emblemVersion:v.repeat(64)},async teamId=>{
+     if(teamId!==id)throw Error('wrong team');
+     calls++;return {image,emblemVersion:v.repeat(64)};
+    })});
+   await BXHPlayerCard.prewarm('qa');
+   document.querySelector('main').innerHTML=BXHPlayerCard.html({},'');
+   BXHPlayerCard.hydrate();
+  },image);
+ }
+ const team=page.locator('[data-card-team]');
+ await visit();
+ await page.evaluate(()=>change('a'));
+ await expect(team.locator('img')).toBeVisible();
+ expect(await page.evaluate(()=>calls)).toBe(1);
+ await visit();
+ await expect(team.locator('img')).toBeVisible();
+ await page.evaluate(()=>change('a','改名'));
+ await expect(team).toHaveText('改名');
+ expect(await page.evaluate(()=>calls)).toBe(0);
+ await page.evaluate(()=>change('b','更新'));
+ expect(await page.evaluate(()=>calls)).toBe(1);
+ await page.evaluate(()=>new Promise((resolve,reject)=>{
+  const req=indexedDB.open('bxh-card-art-v1');
+  req.onsuccess=()=>{
+   const tx=req.result.transaction('art','readwrite'),store=tx.objectStore('art'),key='team-preview:qa',read=store.get(key);
+   read.onsuccess=()=>{
+    const slots=read.result;slots[slots.active].hash='broken';store.put(slots,key);
+   };
+   tx.oncomplete=()=>{req.result.close();resolve()};tx.onabort=reject;
+  };
+ }));
+ await visit();
+ await expect(team).toHaveText('改名');
+ await expect(team.locator('img')).toBeVisible();
+ await page.evaluate(async()=>{
+  const old=BXHPlayerCard.updateTeam('qa',{id:'t',name:'舊隊',preset:null,emblemVersion:'c'.repeat(64)},()=>new Promise(resolve=>window.finish=resolve));
+  await change('d','新隊','other');
+  finish(null);await old;
+ });
+ await expect(team).toHaveText('新隊');
+ await visit();
+ await expect(team).toHaveText('新隊');
+ await page.evaluate(()=>BXHPlayerCard.updateTeam('qa',null));
+ await visit();
+ await expect(team).toHaveText('未加入');
+ await expect(team.locator('img')).toHaveCount(0);
+});
