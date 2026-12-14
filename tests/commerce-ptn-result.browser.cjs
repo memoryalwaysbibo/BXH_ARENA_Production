@@ -109,6 +109,7 @@ async function verifyCompletedRoom(page,width) {
     assert.match(await cards.last().innerText(),/線上報名/);
   }else assert.equal(await page.locator('.registration-desktop-table:visible tbody tr').count(),31);
   await page.evaluate(()=>{activeTab='bracket';render();});
+  await page.locator('[data-ticket-board] path[data-source-match]').first().waitFor({state:'attached',timeout:3500});
   await page.locator('.board-locate-self').click();
   const picker=page.locator('.board-self-picker');
   await picker.getByRole('searchbox').fill('31');
@@ -126,6 +127,11 @@ async function verifyCompletedRoom(page,width) {
   assert.match(await page.locator('.ptn-finish').innerText(),/最終排名/);
   assert.equal(await page.locator('.ptn-finish dd').first().innerText(),'選手1');
   assert.equal(await page.locator('.ptn-finish dd').nth(1).innerText(),'選手2');
+  await page.locator('.referee-court-switch [data-court="0"]').click();
+  assert.equal(await page.locator('.referee-workstation-waiting').count(),2);
+  assert.equal(await page.locator('.referee-workstation button:enabled').count(),0);
+  assert.equal(await page.getByText('本台賽程已完成',{exact:true}).count(),2);
+  assert.equal(await page.locator('.pass-return-tools').count(),2);
   console.log('PASS completed PTN room with 31 entrants and one bye',width+'px');
 }
 
@@ -179,6 +185,32 @@ async function verify(browser, role, width) {
         assert.equal(await page.locator('.live-court-card:visible').count(), 2);
       }
       await page.evaluate(() => {activeTab = 'referee'; render();});
+      assert.equal(await page.locator('.referee-workstation').count(),2);
+      assert.equal(await page.locator('.referee-court-switch button').count(),3);
+      assert.equal(await page.locator('.ref-court-maintenance details[open]').count(),0);
+      const select=n=>page.locator('.referee-court-switch [data-court="'+n+'"]').click();
+      await select(2);
+      await page.locator('[data-ptn-station="2"]:only-child').waitFor({timeout:2500});
+      assert.equal(await page.locator('[data-command="score"]').count(),0);
+      await page.locator('.pass-return-tools summary').click();
+      await page.getByText('目前沒有待打場次',{exact:true}).waitFor({timeout:2500});
+      assert.equal(await page.locator('.referee-workstation .score-btns button:enabled').count(),0);
+      // Compare the actual disabled scorer with the official idle state.
+      assert.equal(await page.evaluate(()=>{
+        const official=document.createElement('div');
+        official.innerHTML=renderRefereeScorePanel(null,2);
+        const ticket=document.querySelector('[data-ptn-station="2"]');
+        return ['.ref-match-toolbar','.ref-vs-arena','.score-log','.ref-result-actions'].every(selector=>
+          ticket.querySelector(selector).outerHTML===official.querySelector(selector).outerHTML);
+      }),true);
+      await select(0);
+      await select(1);
+      assert.equal(await page.locator('.referee-workstation').count(),1);
+      assert.equal(await page.locator('.ref-seat-button').count(),3);
+      assert.equal(await page.locator('.referee-workstation').evaluate(el=>el.style.getPropertyValue('--court-hue')),
+        await page.locator('.referee-court-switch [data-court="1"]').evaluate(el=>el.style.getPropertyValue('--court-hue')));
+      assert.equal(await page.evaluate(()=>scoreRequests.length),0);
+      if(process.env.PTN_SCREENSHOT)await page.screenshot({path:process.env.PTN_SCREENSHOT+width+'.png',fullPage:true});
     }
     await page.locator('[data-command="score"][data-side="A"][data-finish="spin"]').first().click();
     assert.equal(await page.getByRole('dialog').count(), 0);

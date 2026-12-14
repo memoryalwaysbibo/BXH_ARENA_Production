@@ -27,7 +27,10 @@
       const disabled=ok?'':'disabled';
       return `<div class="pass-return-candidate"><span><b>${esc(b.label(m))}</b> ${esc(names)}</span><small>${esc(ok?(m.skippedAt?'可回補':'可接手'):reason(st,m,b))}</small><button type="button" class="btn btn-ghost btn-sm" data-action="${m.skippedAt?'claim-skipped-match':'idle-court-claim'}" data-id="${esc(m.id)}" data-station="${n}" ${disabled}>${m.skippedAt?'指定回補台':'接手至台'+n}</button></div>`;
     }).join('');
-    return `<details class="pass-return-tools panel"><summary>可接手場次（${available.size+matches.filter(readyPass).length}）</summary><div class="hint">依序列出可接手場次，最多顯示 12 場。</div>${rows||'<div class="empty-state">目前沒有待打場次</div>'}</details>`;
+    return idlePanel(available.size+matches.filter(readyPass).length,rows);
+  }
+  function idlePanel(count,rows){
+    return `<details class="pass-return-tools panel"><summary>可接手場次（${count}）</summary><div class="hint">依序列出可接手場次，最多顯示 12 場。</div>${rows||'<div class="empty-state">目前沒有待打場次</div>'}</details>`;
   }
   function skipped(st,b){
     const matches=(st.matches||[]).filter(m=>!m.isBye&&!m.completed&&m.skippedAt).sort((a,c)=>Number(a.passReturn?.readyAt||Infinity)-Number(c.passReturn?.readyAt||Infinity)||Number(a.skippedAt)-Number(c.skippedAt));
@@ -53,5 +56,5 @@
     const changed=Number(m.passReturn.originStation)!==Number(m.station);
     return `<div class="banner ${sent?'':'warn'} pass-return-notice"><span>PASS 已回補至台${Number(m.station)}${changed?'（原台'+Number(m.passReturn.originStation)+'）':''}｜${sent?'本裝置已確認叫號':'請通知選手確認台號'}</span><button type="button" class="btn btn-ghost btn-sm" data-action="court-call-notify" data-code="${esc(st.cloudCode)}" data-match="${esc(m.id)}" ${busy?'disabled':''}>重新通知選手</button></div>`;
   }
-  root.BXHPassReturnUI={idle,skipped,reason,reasonText,notice,acknowledge};
+  root.BXHPassReturnUI={idlePanel,idle,skipped,reason,reasonText,notice,acknowledge};
 })(typeof window==='undefined'?globalThis:window);
