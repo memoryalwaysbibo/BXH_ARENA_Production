@@ -91,6 +91,7 @@ test('registered queue keeps stable nodes, focused actions and scroll through li
   await expect(page.locator('.queue-player-identity')).toHaveText('7號｜測試選手');
   await expect(page.locator('.queue-court-card')).toHaveCount(3);
   await expect(page.locator('.queue-court-card.is-mine')).toHaveAttribute('data-queue-key', 'court:3');
+  await expect(page.locator(".queue-live-button")).toHaveAttribute("data-view", "live");
   await expect(page.locator('.queue-bracket-button')).toHaveAttribute('data-view', 'bracket');
   const output = path.join('test-results', 'queue-dashboard'); fs.mkdirSync(output, { recursive: true });
   await page.locator('.queue-dashboard').screenshot({ path: path.join(output, testInfo.project.name + '-next.png') });

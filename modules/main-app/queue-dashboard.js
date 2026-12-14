@@ -123,7 +123,7 @@
         <p class="queue-note" role="status">${esc(m.message)}</p>
         <p class="queue-note">${info?.queueSyncFailed?'暫時顯示上次同步的場次，請以現場叫號為準。':'場數包含進行中場次；僅顯示已確認的目前／下一場順位。其餘等待現場排台。'+(info?.queueAutoRefresh===false?' 提醒關閉時，請按重新整理更新場次。':' 約每 20 秒更新。')}</p>
         <button type="button" class="btn btn-ghost queue-bracket-button" data-action="switch-to-player-watch" data-view="bracket" data-return="registered" data-code="${esc(r.tournamentCode)}">查看對戰表 <span aria-hidden="true">›</span></button>
-        <button type="button" class="btn btn-ghost queue-bracket-button" data-action="switch-to-player-watch" data-view="live" data-queue-key="watch-live" data-return="registered" data-code="${esc(r.tournamentCode)}">查看即時戰況 <span aria-hidden="true">›</span></button>
+        <button type="button" class="btn btn-ghost queue-live-button" data-action="switch-to-player-watch" data-view="live" data-queue-key="watch-live" data-return="registered" data-code="${esc(r.tournamentCode)}">查看即時戰況 <span aria-hidden="true">›</span></button>
       </section>
       ${m.courts.length?`<div class="queue-courts-head"><h3>各台即時戰況</h3><span>${m.courts.filter(c=>c.current&&!c.paused).length} 台進行中</span></div><div class="queue-courts-list">${m.courts.map(c=>`<section class="queue-court-card ${c.station===m.station?'is-mine':''}" data-queue-key="court:${c.station}"><div class="queue-court-head"><strong>第 ${c.station} 台</strong>${c.station===m.station?'<span class="queue-court-tag">你的台次</span>':''}</div>${row(c.paused?'暫停中':c.current&&c.current.status!=='in_progress'?'準備上場':'進行中',c.current,true)}${row('下一場',c.next)}</section>`).join('')}</div>`:''}
       ${controls?`<div class="queue-call-controls">${controls}</div>`:''}

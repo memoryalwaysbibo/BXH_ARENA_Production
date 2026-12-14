@@ -219,7 +219,7 @@
   overflow-wrap: anywhere;
 }
 
-.queue-dashboard .queue-bracket-button {
+.queue-dashboard :is(.queue-bracket-button,.queue-live-button) {
   position: relative;
   display: flex;
   align-items: center;
@@ -242,7 +242,7 @@
   overflow-wrap: anywhere;
 }
 
-.queue-dashboard .queue-bracket-button > [aria-hidden="true"] {
+.queue-dashboard :is(.queue-bracket-button,.queue-live-button) > [aria-hidden="true"] {
   position: absolute;
   right: 16px;
   color: var(--queue-muted);
@@ -252,13 +252,13 @@
   pointer-events: none;
 }
 
-.queue-dashboard .queue-bracket-button:hover {
+.queue-dashboard :is(.queue-bracket-button,.queue-live-button):hover {
   border-color: var(--queue-accent);
   background: var(--queue-accent-soft);
   color: var(--queue-text);
 }
 
-.queue-dashboard .queue-bracket-button:focus-visible,
+.queue-dashboard :is(.queue-bracket-button,.queue-live-button):focus-visible,
 .queue-dashboard .queue-call-controls button:focus-visible,
 .queue-dashboard .queue-call-controls input:focus-visible,
 .queue-dashboard .queue-call-controls summary:focus-visible {
@@ -514,7 +514,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .queue-dashboard .queue-bracket-button {
+  .queue-dashboard :is(.queue-bracket-button,.queue-live-button) {
     transition: none;
   }
 }
