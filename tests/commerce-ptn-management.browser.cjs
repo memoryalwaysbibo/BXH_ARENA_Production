@@ -27,9 +27,14 @@ async function verify(browser, width) {
       userProfile={active:true,role:'player',partnerOrganizer:{status:'active',organizationId:'fixture',expiresAtMs:Date.now()+86400000}};
       activeMode='partner_organizer';currentRole='admin';appPhase='app';activeTab='management';
       syncEngagementIdentity();
+      window.roomReads=[];
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});
       window.engagementService={...window.engagementService,async ticketRoomOperation(p){
         if(p.action!=='ticket-room-state')throw Error('unexpected operation');
-        return {ok:true,code:p.code,roomId:'fixture',name:'管理測試',capacity:32,participants:[],bracket:[],phase:p.code==='PTN-TST002'?'done':'waiting'};
+        roomReads.push(p.code);
+        const bracket=[{id:'final',round:0,seq:0,bracket:'SE',station:1,completed:true,scoreA:4,scoreB:2,
+          a:{id:'a',name:'選手甲'},b:{id:'b',name:'選手乙'},winnerId:'a'}];
+        return {ok:true,code:p.code,roomId:'fixture',name:'管理測試',capacity:32,participants:[],bracket,phase:p.code==='PTN-TST002'?'done':'waiting'};
       }};
       window.queries=[];
       window.cloudSync={...window.cloudSync,connect:async()=>true,isEnabled:()=>true,queryAdminTournamentSummaries:async q=>{
@@ -49,7 +54,8 @@ async function verify(browser, width) {
     assert.equal(await page.locator('.management-v6-resume').count(),0);
     await cards.first().locator('[data-action="commerce-open-ticket-room"]').click();
     await page.waitForFunction(()=>activeTab==='registrations');
-    await page.locator('[data-action="commerce-ticket-back"]').first().click();
+    assert.equal(await page.locator('[data-action="commerce-ticket-back"]').count(),0);
+    await page.locator('[data-action="switch-tab"][data-tab="management"]:visible').first().click();
     await cards.first().waitFor();
     assert.equal(await page.locator('.management-v6-resume button').getAttribute('data-id'),'PTN-TST001');
     assert.equal(await page.locator('[data-action="cloud-admin-delete-tournament"]').count(),0);
@@ -58,7 +64,44 @@ async function verify(browser, width) {
     if(process.env.PTN_SCREENSHOT)await page.screenshot({path:process.env.PTN_SCREENSHOT+width+'.png'});
     await cards.last().locator('[data-archive="true"]').click();
     await page.waitForFunction(()=>activeTab==='bracket');
-    await page.locator('[data-action="commerce-ticket-back"]').first().click();
+    const header=page.locator('.admin-context-hud');
+    await header.locator('.room-status-done .room-status-dot.gray').waitFor();
+    await header.locator('.admin-context-code .copy-mark').click();
+    assert.equal(await page.evaluate(()=>window.copied),'PTN-TST002');
+    assert.equal(await page.locator('[data-action="commerce-ticket-back"],.commerce-ptn-management').count(),0);
+    assert.equal(await page.locator('[data-action="commerce-ticket-refresh"]').count(),1);
+    const reload=page.locator('.bracket-top-controls .bracket-refresh-btn');
+    await reload.waitFor();
+    // Compare the production renderers with matching phases and different IDs.
+    const parity=await page.evaluate(()=>{
+      const mode=activeMode,context=BXHCommerce.ticketManagementContext,previous=state;
+      const ticket=adminManagementContextHtml();
+      try{
+        activeMode='admin';
+        BXHCommerce.ticketManagementContext=()=>null;
+        state={...state,meta:{},matches:[],archiveStatus:'completed',cloudCode:'BXH-ABC123'};
+        const official=adminManagementContextHtml();
+        const el=document.createElement('div');
+        el.innerHTML=bracketToolbar(bracketRefreshButtonHtml());
+        return {
+          header:ticket.replaceAll('PTN-TST002','BXH-ABC123')===official,
+          toolbar:['.ref-bracket-roundtrip','.bracket-top-controls'].every(sel=>
+            document.querySelector(sel).outerHTML.replace('commerce-ticket-refresh','bracket-refresh')===el.querySelector(sel).outerHTML)
+        };
+      }finally{activeMode=mode;state=previous;BXHCommerce.ticketManagementContext=context;}
+    });
+    assert.deepEqual(parity,{header:true,toolbar:true});
+    if(process.env.PTN_SCREENSHOT)await page.screenshot({path:process.env.PTN_SCREENSHOT+'bracket'+width+'.png'});
+    const n=await page.evaluate(()=>roomReads.length);
+    await reload.click();
+    await page.waitForFunction(n=>roomReads.length>n,n);
+    assert.equal(await page.evaluate(()=>roomReads.at(-1)),'PTN-TST002');
+    await page.locator('.ref-bracket-roundtrip-btn').click();
+    await page.waitForFunction(()=>activeTab==='referee');
+    await page.getByRole('button',{name:'關閉排名畫面'}).click();
+    await page.locator('.ref-bracket-roundtrip-btn[data-tab="bracket"]').click();
+    await page.waitForFunction(()=>activeTab==='bracket');
+    await page.locator('[data-action="switch-tab"][data-tab="management"]:visible').first().click();
     await cards.first().waitFor();
     await cards.first().locator('summary').click();
     assert.match(await cards.first().innerText(),/實驗室/);

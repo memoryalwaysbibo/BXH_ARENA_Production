@@ -1,6 +1,6 @@
 {
-  "build": "20261214.2",
+  "build": "20261214.3",
   "version": "v14.3.42",
-  "updatedAt": "2026-12-14T01:10:44.790Z",
-  "releaseTrigger": "ptn-management"
+  "updatedAt": "2026-12-14T02:01:15.083Z",
+  "releaseTrigger": "shared-room-ui"
 }

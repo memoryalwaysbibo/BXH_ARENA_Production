@@ -11106,7 +11106,7 @@ async function refreshBracketFromCloud(){
 
 function bracketRefreshButtonHtml(){
   if(!state.cloudCode) return "";
-  return `<button class="btn btn-ghost btn-sm bracket-refresh-btn" data-action="bracket-refresh" ${bracketRefreshBusy?'disabled':''} aria-label="重新讀取最新對戰表">${bracketRefreshBusy?'更新中…':'↻ 刷新'}</button>`;
+  return bracketReloadControl("bracket-refresh",bracketRefreshBusy);
 }
 
 const teamMatchUi=new Map();
@@ -11364,18 +11364,17 @@ function renderBracket(){
   if(state.meta?.battleMode==="team"&&state.bracketSize)return bracketCommitStatusHtml()+renderTeamBracket();
   const refreshBtn=bracketRefreshButtonHtml();
   if(!state.bracketSize){
-    const refreshOnly=refreshBtn ? `<div class="bracket-top-controls bracket-top-controls-refresh-only">${refreshBtn}</div>` : "";
+    const refreshOnly=refreshBtn ? bracketRefreshOnly(refreshBtn) : "";
     return refreshOnly + (firebaseUser?.uid&&!state.groupStage?.parentCode ? window.BXHGroupHistoryView?.slot(state.cloudCode,"preview",false)||"" : "") + `<div class="panel"><div class="empty-state"><div class="big">尚未產生對戰表</div><div>請至「賽事設定」輸入選手名單後產生對戰表</div>
     <div style="margin-top:16px;"><button class="btn btn-primary" data-action="goto-settings">前往賽事設定</button></div>
     </div></div>`;
   }
-  const quickNav = refereeBracketRoundtripNav("referee");
   const swapBanner = renderCourtSwapSelectionBanner();
-  const topControls=renderBracketModeControls(refreshBtn);
+  const topControls=bracketToolbar(refreshBtn);
   if(bracketViewMode==="board"){
-    return swapBanner + quickNav + topControls + renderBoardMode();
+    return swapBanner + topControls + renderBoardMode();
   }
-  return swapBanner + quickNav + topControls + bracketCommitStatusHtml() + matchLegendHtml() + renderTournamentMatchList();
+  return swapBanner + topControls + bracketCommitStatusHtml() + matchLegendHtml() + renderTournamentMatchList();
 }
 
 function renderBracketModeControls(refreshBtn){
@@ -11387,6 +11386,16 @@ function renderBracketModeControls(refreshBtn){
   </div>`;
   return `<div class="bracket-top-controls">${modeToggle}${refreshBtn}</div>`;
 }
+function bracketReloadControl(action,busy){
+  return `<button class="btn btn-ghost btn-sm bracket-refresh-btn" data-action="${action}" ${busy?'disabled':''} aria-label="重新讀取最新對戰表">${busy?'更新中…':'↻ 刷新'}</button>`;
+}
+function bracketToolbar(refreshBtn){
+  return refereeBracketRoundtripNav("referee")+renderBracketModeControls(refreshBtn);
+}
+function bracketRefreshOnly(refreshBtn){
+  return refreshBtn ? `<div class="bracket-top-controls bracket-top-controls-refresh-only">${refreshBtn}</div>` : "";
+}
+
 
 function tournamentMatchListGroup(m, fmt){
   if(m.id===state.bronzeMatchId) return "季軍賽";
@@ -12363,9 +12372,12 @@ window.BXHSharedTicketLive={render(room,playerCount,busy){
   return renderLiveDashboard(view,stationCount,playerCount,liveTournamentStageInfo(matches,"single",2**bracket.total),
     matches.length?Math.round(done/matches.length*100):0,busy);
 }};
-window.BXHSharedTicketBracket={render(room){
-  const view=ticketBracketView(room);
-  return view?refereeBracketRoundtripNav('referee')+renderBracketModeControls('<button class="btn btn-ghost btn-sm bracket-refresh-btn" data-action="commerce-ticket-refresh">↻ 刷新</button>')+(bracketViewMode==="board"?renderBoardMode(view):renderTournamentMatchList(view)):'';
+window.BXHSharedTicketBracket={backToBracket:()=>refereeBracketRoundtripNav("bracket"),render(room,busy=false){
+  const refresh=bracketReloadControl("commerce-ticket-refresh",busy);
+  const waiting=room.phase==="waiting"&&!room.drawId&&!room.bracket?.length;
+  const view=waiting?null:ticketBracketView(room);
+  if(!view)return bracketRefreshOnly(refresh)+`<div class="panel"><div class="empty-state">${waiting?"尚未抽籤；抽籤完成後可在這裡預覽對戰表。":"對戰資料尚未取得，請重新整理房間。"}</div></div>`;
+  return bracketToolbar(refresh)+(bracketViewMode==="board"?renderBoardMode(view):renderTournamentMatchList(view));
 }};
 
 /* ==== single-elim tree: dynamic DOM-measured layout + SVG connectors ==== */
@@ -21851,11 +21863,9 @@ function adminManagementContextHtml(){
   }
   const ticket=window.BXHCommerce?.ticketManagementContext?.();
   if((typeof isPtnWorkspace==='function'&&isPtnWorkspace())&&(!ticket||activeTab==='management'))return '';
-  if(ticket){
-    const phase=ticket.verified?({waiting:'等待開賽',live:'進行中',done:'已結束',cancelled:'已取消'})[ticket.phase]||'票券房管理':'正在驗證管理權限';
-    return `<div class="admin-context-hud"><span class="badge ${ticket.phase==='live'?'badge-neon':'badge-metal'}">${esc(phase)}</span><span class="admin-context-code"><span>票券賽事 ${esc(ticket.code)}</span></span></div>`;
-  }
-  const phase=statusBadge();
+  if(ticket&&!ticket.verified)return '<div class="admin-context-hud" role="status">正在驗證管理權限</div>';
+  const phase=ticket?roomStatusHtml(ticket.phase,"status-pill"):statusBadge();
+  const roomCode=ticket?ticket.code:state.cloudCode;
   const configured=(typeof window!=="undefined"&&window.cloudSync&&window.cloudSync.isConfigured&&window.cloudSync.isConfigured());
   let cloudAlert="";
   if(cloudAccessLimited){
@@ -21865,8 +21875,8 @@ function adminManagementContextHtml(){
   }else if(!configured){
     cloudAlert=`<span class="admin-context-cloud-alert warn"><span class="cloud-dot-v2 gray"></span>雲端未設定</span>`;
   }
-  const code=state.cloudCode
-    ? `<button class="admin-context-code" data-action="cloud-copy-code" title="點一下複製賽事代碼" aria-label="複製賽事代碼 ${esc(state.cloudCode)}"><span>代碼 ${esc(state.cloudCode)}</span><span class="copy-mark">⧉</span></button>`
+  const code=roomCode
+    ? `<button class="admin-context-code" data-action="cloud-admin-copy-code" data-code="${esc(roomCode)}" title="點一下複製賽事代碼" aria-label="複製賽事代碼 ${esc(roomCode)}"><span>代碼 ${esc(roomCode)}</span><span class="copy-mark">⧉</span></button>`
     : `<span class="hint">尚未建立雲端賽事</span>`;
   return `<div class="admin-context-hud">${phase}${code}${cloudAlert}</div>`;
 }
