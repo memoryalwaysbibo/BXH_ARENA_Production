@@ -1,7 +1,7 @@
 // View hints only affect fetch timing. Authorization stays in the existing UI and services.
 window.BXHStartup=(()=>{
  'use strict';
- const groups=new Map(), loaded=new Set(), times=new Map();
+ const groups=new Map(), loaded=new Set();
  let returning=false;
  try{
   const view=JSON.parse(sessionStorage.getItem('bxh_prod_auth_view_v1'));
@@ -56,29 +56,92 @@ window.BXHStartup=(()=>{
   const group=groups.get(key);
   if(group?.failed){group.failed=false;renderPreservingScroll()}
  }
- // Keep only durations in this document. No user identifiers or analytics requests.
- function observe(){
-  if(!document.querySelector('.hunter-card'))return;
-  if(!times.has('card'))times.set('card',performance.now());
-  if(times.has('lobby')||!document.querySelector('[data-lobby-root]'))return;
-  times.set('lobby',performance.now());
+ // No persistence or reporting endpoint. Discard callbacks from an earlier sign-in.
+ let owner,session,dialog;
+ function reset(uid){
+  dialog?.close();
+  dialog=null;
+  owner=uid;
+  session={times:{},samples:{},bytes:0,requests:0};
+ }
+ function current(){
+  const uid=currentAuthUid();
+  if(!session||uid!==owner)reset(uid);
+  return session;
+ }
+ function track(key){
+  const s=current(),start=performance.now();
+  return (source,bytes=0)=>{
+   if(s!==session)return;
+   if(source==='attempt'){s.requests++;return}
+   if(source==='response'){
+    s.bytes+=bytes;
+    return;
+   }
+   // Count the first resolved lookup per artwork slot. Repainting is not a hit.
+   if(!s.samples[key])s.samples[key]={source,ms:performance.now()-start,bytes};
+  };
+ }
+ const watching=new WeakSet(),avatars=new WeakSet();
+ function visual(){
+  if(!session||session.times.visual||!session.times.card||!isSuperAdmin())return;
+  const card=document.querySelector('.hunter-card');
+  if(!card)return;
+  const s=session,t=s.times;
+  const avatar=card.querySelector('.hc-face img');
+  if(avatar&&!s.samples.avatar){
+   const done=()=>{if(s===session&&avatar.isConnected&&!s.samples.avatar){
+    s.samples.avatar={source:avatar.naturalWidth?'visible':'error',ms:performance.now()-t.card};
+   }};
+   if(avatar.complete)done();
+   else if(!avatars.has(avatar)){
+    avatars.add(avatar);
+    avatar.addEventListener('load',done,{once:true});
+    avatar.addEventListener('error',done,{once:true});
+   }
+  }
+  if(card.querySelector('[data-card-team]')&&!window.BXHPlayerCard?.teamReady?.())return;
+  for(const el of card.querySelectorAll('.hc-art'))if(!el.querySelector('img'))return;
+  for(const img of card.querySelectorAll('img')){
+   if(img.complete&&img.naturalWidth)continue;
+   if(!watching.has(img)){
+    watching.add(img);
+    img.addEventListener('load',visual,{once:true});
+   }
+   return;
+  }
+  if(t.frame)return;
+  t.frame=true;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
-   if(document.querySelector('.hunter-card')&&document.querySelector('[data-lobby-root]'))times.set('paint',performance.now());
+   t.frame=false;
+   if(s!==session||!isSuperAdmin())return;
+   if(!card.isConnected)return visual();
+   if([...card.querySelectorAll('img')].every(img=>img.complete&&img.naturalWidth))t.visual=performance.now();
   }));
  }
- function report(){
-  if(!isSuperAdmin())return;
-  const nav=performance.getEntriesByType('navigation')[0];
-  const ms=v=>v>0?Math.round(v)+' ms':'尚無紀錄';
-  const message=[
-   '頁面開始至 DOM 就緒　'+ms(nav?.domContentLoadedEventEnd),
-   '頁面開始至名片建立　'+ms(times.get('card')),
-   '頁面開始至大廳建立　'+ms(times.get('lobby')),
-   '大廳建立至下一次繪製估計　'+ms(times.get('paint')-times.get('lobby')),
-   '本次啟動　'+(returning?'玩家回訪':'一般載入'),
-   '僅記錄本頁，含登入等待時間。畫面建立時間不代表資料已全部同步。'
-  ].join('\n');
-  openModal({type:'generic',title:'啟動時間',message,confirmLabel:'關閉'});
+ function observe(){
+  const s=current(),t=s.times;
+  if(!isSuperAdmin())dialog?.close();
+  if(!document.querySelector('.hunter-card'))return;
+  t.card??=performance.now();
+  visual();
+  if(t.lobby||!document.querySelector('[data-lobby-root]'))return;
+  t.lobby=performance.now();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+   if(s===session&&document.querySelector('.hunter-card')&&document.querySelector('[data-lobby-root]'))t.paint=performance.now();
+  }));
  }
- return {register,template,load,pending,retry,observe,report,returning};
+ register('diagnostics',['modules/main-app/card-diagnostics.js?v=20261214.13'],()=>!!window.BXHCardDiagnostics);
+ async function report(){
+  if(!isSuperAdmin()||!currentAuthUid())return;
+  const s=current();
+  const allowed=()=>s===session&&owner===currentAuthUid()&&isSuperAdmin();
+  try{await load('diagnostics')}catch{
+   if(allowed())showToast('診斷面板載入失敗，請再試一次。',true);
+   return;
+  }
+  if(!allowed()||dialog?.open)return;
+  dialog=window.BXHCardDiagnostics(s,returning,allowed);
+ }
+ return {register,template,load,pending,retry,observe,report,returning,reset,track,visual};
 })();

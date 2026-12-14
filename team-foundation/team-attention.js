@@ -13,7 +13,14 @@ function paint(){const pending=attention.pending();for(const button of document.
 let notified=false;
 const attention=create({
  identity,
- read:()=>root.engagementService.tournamentOperation('teamRead',{action:'mine'}),
+ async read(){
+  const finish=root.BXHStartup?.track?.('team');
+  try{
+   const result=await root.engagementService.tournamentOperation('teamRead',{action:'mine'});
+   finish?.('cloud');
+   return result;
+  }catch(error){finish?.('error');throw error}
+ },
  onTeam(uid,team){
   // Notifications do not wait for image transfer, decoding or persistence.
   const readEmblem=teamId=>root.engagementService.tournamentOperation('teamRead',{action:'emblem',teamId});

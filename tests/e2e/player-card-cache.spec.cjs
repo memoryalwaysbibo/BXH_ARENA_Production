@@ -7,17 +7,17 @@ test('name and emblem return before teamRead, cached badges stay local and accou
  await page.route('**/assets/**',r=>{hits.push(r.request().url());return r.continue()});
  async function start(fresh,broken=false,warm=false){
   await page.goto('/card-fixture');
-  for(const file of ['card-art','player-card'])await page.addScriptTag({url:'/modules/main-app/'+file+'.js'});
+  for(const file of ['startup','card-art','player-card'])await page.addScriptTag({url:'/modules/main-app/'+file+'.js'});
   if(broken)await page.evaluate(()=>{BXHCardArt['assets/hunter-ranks/license-v911/b.png']='0'.repeat(64)});
   await page.evaluate(async({fresh,warm})=>{
-   Object.assign(window,{uid:'one',currentAuthUid:()=>uid,esc:String,ROLE_ICON_PLAYER:'',
+   Object.assign(window,{isSuperAdmin:()=>true,topbarCloudIndicatorDescriptor:()=>({key:'local',label:'離線模式'}),uid:'one',currentAuthUid:()=>uid,esc:String,ROLE_ICON_PLAYER:'',
     ladderPublicLoaded:false,ladderPublicData:{players:[]},BXHTeamAdminPreview:{visible:()=>true},
     engagementSnapshot:fresh?{}:null,engagementSnapshotUid:'one',titleById:id=>({id,name:'競技場主'}),
     earnedTitleIds:()=>new Set(['host']),titleDisplayName:String,titleTierClass:()=>'',titleArtworkPath:()=>'assets/title-rare-host-30.webp'});
    if(fresh){BXHPlayerCard.local('rank',{n:1,b:'diamond'});BXHPlayerCard.local('grade',{tier:'b',label:'B 級獵人'})}
    window.draw=(props={})=>{
     document.querySelector('main').innerHTML=BXHPlayerCard.html({equippedTitleId:'host',...props},'<span></span>');
-    BXHPlayerCard.hydrate();
+    BXHPlayerCard.hydrate();BXHStartup.observe();
    };
    if(warm){
     await BXHPlayerCard.prewarm(uid);
@@ -26,10 +26,22 @@ test('name and emblem return before teamRead, cached badges stay local and accou
    draw();
   },{fresh,warm});
  }
+ async function checkPanel(ratio,count){
+  const requests=hits.length;
+  await page.evaluate(()=>BXHStartup.report());
+  const dialog=page.locator('.bxh-diagnostics');
+  await expect(dialog).toContainText(ratio);
+  await expect(dialog).toContainText(count+' 次 · ');
+  await dialog.locator('[data-refresh]').click();
+  if(count===0)await expect(dialog).toContainText('0 次 · 0 B');
+  expect(hits).toHaveLength(requests);
+  await dialog.locator('header button').click();
+ }
  const art=page.locator('.hc-art img'),team=page.locator('[data-card-team]');
  await start(true);
  await expect(art).toHaveCount(3);
  expect(hits).toHaveLength(3);
+ await checkPanel("0%（0 / 3）",3);
  const src=await page.evaluate(()=>{
   const c=document.createElement('canvas');c.width=c.height=256;
   const ctx=c.getContext('2d');ctx.fillRect(0,0,256,256);
@@ -55,6 +67,7 @@ test('name and emblem return before teamRead, cached badges stay local and accou
  await expect(team).toHaveText('BXH');
  await expect(team.locator('img')).toBeVisible();
  expect(hits).toEqual([]);
+ await checkPanel('100%（4 / 4）',0);
  await page.evaluate(()=>draw({titleDisplayEnabled:false}));
  await expect(page.locator('[data-card-title]')).toHaveText('我的稱號');
  await page.evaluate(()=>draw({equippedTitleId:'other'}));
@@ -83,6 +96,7 @@ test('name and emblem return before teamRead, cached badges stay local and accou
  await expect(art).toHaveCount(3);
  await expect(page.locator('[data-card-grade] img')).toHaveAttribute('alt','B 級獵人');
  expect(hits.length).toBe(2);
+ await checkPanel("67%（2 / 3）",2);
  expect(hits.every(url=>url.includes('0'.repeat(64)))).toBe(true);
  hits.length=0;
  await start(false);

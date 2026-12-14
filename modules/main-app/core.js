@@ -19018,7 +19018,7 @@ function accountMenuItemsHtml(){
     ${(userProfile && roleAllowsMode(userProfile.role,"partner_organizer",userProfile)) ? `<button data-action="switch-to-partner-organizer">切換至合作主辦</button>` : ""}
     ${(userProfile && roleAllowsMode(userProfile.role,"event_staff",userProfile)) ? `<button data-action="switch-to-event-staff">切換至工作人員（活動）</button>` : ""}
     ${(userProfile && roleAllowsMode(userProfile.role,"admin",userProfile)) ? `<button data-action="switch-to-admin-mode">切換至管理模式</button>` : ""}
-    ${isSuperAdmin()?'<button data-action="startup-report">啟動時間</button>':""}
+    ${isSuperAdmin()?'<button data-action="startup-report">系統效能診斷</button>':""}
     </div><div class="hc-group">個人中心</div>
     <button data-action="player-switch-tab" data-tab="profile">我的資料</button>
     <button data-action="account-open-checkin">每日簽到</button>
@@ -20960,7 +20960,7 @@ async function handleTeamMatchAction(action,target){
 function handleAction(action, target){
   if(action==="retry-startup"){window.BXHStartup?.retry(target.dataset.feature);return;}
   if(action==="startup-report"){
-    if(isSuperAdmin()){accountMenuOpen=false;window.BXHStartup?.report();}
+    if(isSuperAdmin())void window.BXHStartup?.report();
     return;
   }
   if(typeof roomCreateFlow!=="undefined"&&roomCreateFlow){
@@ -26306,6 +26306,7 @@ async function init(){
             if(typeof resetAdminRegistrationsCache==="function") resetAdminRegistrationsCache();
             if(typeof resetAdminTournamentListContext==="function") resetAdminTournamentListContext();
             const authStateIsCurrent=()=>authGeneration===authStateGeneration;
+            window.BXHStartup?.reset?.(fbUser?.uid||null);
             syncEngagementIdentity(fbUser&&fbUser.uid);
             resetCommunityHostOnAccountChange(fbUser?.uid||null);
             try{
@@ -26321,11 +26322,13 @@ async function init(){
                   return;
                 }
 
+                const profileTime=window.BXHStartup?.track?.("profile");
                 window.BXHPlayerCard?.prewarm?.(fbUser.uid);
                 const profileRead = await Promise.race([
                   Promise.resolve(window.cloudAuth.getUserProfile(fbUser.uid)).then(value=>({ok:true,value})).catch(error=>({ok:false,error})),
                   new Promise(resolve=>setTimeout(()=>resolve({ok:false,timeout:true}),4500))
                 ]);
+                profileTime?.(profileRead.ok?"cloud":"error");
                 if(!profileRead.ok){
                   if(profileRead.timeout) throw new Error("profile-read-timeout");
                   throw (profileRead.error || new Error("profile-read-failed"));
