@@ -5,7 +5,10 @@ window.BXHStartup=(()=>{
  let returning=false;
  try{
   const view=JSON.parse(sessionStorage.getItem('bxh_prod_auth_view_v1'));
-  returning=view?.mode==='player'&&view.phase==='player-center'&&!location.search&&!location.hash;
+  const query=new URLSearchParams(location.search);
+  query.delete('bxh_build');
+  query.delete('bxh_force');
+  returning=view?.mode==='player'&&view.phase==='player-center'&&!query.toString()&&!location.hash;
  }catch{}
  function register(key,paths,check){
   groups.set(key,{paths,check});

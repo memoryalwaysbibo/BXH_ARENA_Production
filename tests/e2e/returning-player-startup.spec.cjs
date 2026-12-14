@@ -14,7 +14,7 @@ test('returning lobby works before optional scripts and can retry a failed shop 
   if(u.pathname==='/commerce-ui.js'&&fail){fail=false;return route.abort()}
   return route.continue();
  });
- await page.goto('/');
+ await page.goto('/?bxh_build=20261214.10&bxh_force=1');
  await page.waitForFunction(()=>window.BXHTeamFull&&window.BXHStartup);
  await page.evaluate(()=>{
   appPhase='player-center';currentRole=activeMode='player';playerActiveTab='home';
