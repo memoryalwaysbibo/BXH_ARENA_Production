@@ -18837,9 +18837,19 @@ function renderPlayerRegisteredTab(options={}){
     if(myRegistrationsPartial)return `<div class="panel"><div class="empty-state">部分賽事尚未讀取，清單可能不完整。請重新整理再試。</div></div>`;
     return `<div class="panel"><div class="empty-state">目前沒有進行中的個人賽程</div></div>`;
   }
+  const scope=(!options.activeOnly&&window.BXHWatchReturn?.schedule(registrations))||{html:'',rows:registrations};
+  // Keep enabled alerts for the non-visible family members on the existing refresh cycle.
+  if(scope.rows!==registrations){
+    const visible=new Set(scope.rows);
+    for(const row of registrations){
+      if(visible.has(row)||row.status!=='confirmed'||!smartCallEnabled(row.tournamentCode))continue;
+      const info=myRegistrationsTournamentInfo[row.tournamentCode]||{};
+      if(schedulePhase(info)==='live')smartCallMaybeNotify(row.tournamentCode,smartCallModel(row,info));
+    }
+  }
   const renderCard=r=>renderPlayerRegistrationCard(r,myRegistrationsTournamentInfo[r.tournamentCode]||{});
   scheduleSmartCallAutoRefresh();
-  return `<div class="panel-title">${options.activeOnly?'我正在參加':'我的賽程'}<button class="btn btn-ghost btn-sm" data-action="load-my-registrations">重新整理</button></div>`+(myRegistrationsPartial?'<p class="hint" role="status">部分賽事尚未讀取，清單可能不完整。</p>':'')+scheduleGroups('registered',registrations,renderCard,r=>r.status==='cancelled'?'cancelled':schedulePhase(myRegistrationsTournamentInfo[r.tournamentCode]||{}));
+  return `<div class="panel-title">${options.activeOnly?'我正在參加':'我的賽程'}<button class="btn btn-ghost btn-sm" data-action="load-my-registrations">重新整理</button></div>`+(myRegistrationsPartial?'<p class="hint" role="status">部分賽事尚未讀取，清單可能不完整。</p>':'')+scope.html+scheduleGroups('registered',scope.rows,renderCard,r=>r.status==='cancelled'?'cancelled':schedulePhase(myRegistrationsTournamentInfo[r.tournamentCode]||{}));
 }
 
 const {hunterRecordTimestamp,hunterAchievementDateText,hunterAchievementIntegrityStatusLabel,hunterRadarVisualValue,hunterRadarPolygonPoints,hunterRadarGridPoints,hunterTrustLabel,hunterEvidenceMatchKey,hunterPointLabel,hunterOpponentIdentityRef}=window.BXHHunterUtils;
@@ -21169,6 +21179,7 @@ function restoreAuthenticatedView(uid,intent){
  if(getTournamentEntryFromUrl()||pendingRegistrationCode||guestReadOnlyMode)return false;
  let v;try{v=JSON.parse(sessionStorage.getItem(AUTH_VIEW_KEY)||'null');}catch(e){return false;}
  if(!v||v.uid!==uid||v.mode!==intent)return false;
+ if(v.phase==='app'&&intent==='player'&&userProfile.realName&&window.BXHWatchReturn?.resume())return true;
  if(v.phase==='account-management'&&intent==='admin'&&isSuperAdmin()){
   appPhase='account-management';superAdminManagementPage=['accounts','checkin','titles'].includes(v.adminPage)?v.adminPage:'accounts';
   resetAccountDirectorySearch();loadAccountDirectorySummary();return true;
@@ -24074,7 +24085,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       if(activeTab==="management"&&targetTab!=="management"&&(managementCreateMenu||adminTournamentListFilter==="draft"))resetAdminTournamentListContext();
       if(targetTab==="management" && !adminTournamentListBusy){ adminTournamentListLoaded = false; }
       if(targetTab==="history" && activeTab!=="history" && !historyCloudSyncBusy){ historyCloudSyncLoaded = false; }
-      activeTab = targetTab; if((typeof isPtnWorkspace==='function'&&isPtnWorkspace()))window.BXHCommerce?.activatePtnRoomTab?.(targetTab); mainTabNavCenterRequested=true; if(activeTab!=="history"){ viewingRecordId=null; viewingRecordData=null; } render();
+      activeTab = targetTab; window.BXHWatchReturn?.switched(targetTab); if((typeof isPtnWorkspace==='function'&&isPtnWorkspace()))window.BXHCommerce?.activatePtnRoomTab?.(targetTab); mainTabNavCenterRequested=true; if(activeTab!=="history"){ viewingRecordId=null; viewingRecordData=null; } render();
     };
     if(activeTab==="settings" && targetTab!=="settings" && registrationFormDraftDirty){
       openModal({ type:"generic", title:"報名設定尚未儲存", message:"報名設定尚未儲存，確定要離開嗎？", danger:true, confirmLabel:"確定離開", onConfirm: doSwitch });
@@ -25145,11 +25156,19 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     })();
     return;
   }
+  if(action==="schedule-scope"){
+    if(currentRole==="player"&&appPhase==="player-center"&&playerActiveTab==="registered"){
+      window.BXHWatchReturn?.choose(target.dataset.scope);
+      renderPreservingScroll();
+    }
+    return;
+  }
   if(action==="switch-to-player-watch"){
     const code=target.getAttribute("data-code");
     const requestedView=target.getAttribute("data-view")==="bracket"?"bracket":"live";
     const requestedReturn=target.getAttribute("data-return")==="registered"?"player-registered":"player-center";
     if(!code) return;
+    const watchOrigin=window.BXHWatchReturn?.capture(target);
     publicWatchReturnContext = currentRole==="guest" ? "guest-lobby" : requestedReturn;
     (async()=>{
       const privileged=hasPrivilegedTournamentProfile();
@@ -25157,7 +25176,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       if(!result.ok){ publicWatchReturnContext=null; publicWatchUsesPrivateData=false; showToast(CODE_ENTRY_ERROR_MESSAGES[result.reason]||"無法開啟賽事",true); return; }
       publicWatchUsesPrivateData=result.usePublic===false;
       if(currentRole==="guest") await saveGuestSession(state.cloudCode);
-      appPhase="app"; activeTab=requestedView; render();
+      appPhase="app"; activeTab=requestedView; window.BXHWatchReturn?.joined(watchOrigin); render();
     })();
     return;
   }
@@ -25183,6 +25202,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="back-from-public-watch"){
+    if(window.BXHWatchReturn?.back())return;
     if(cloudUnsub){ try{ cloudUnsub(); }catch(e){} cloudUnsub=null; }
     cloudStatus="local";
     const dest=publicWatchReturnContext || (currentRole==="guest"?"guest-lobby":"player-center");
@@ -28776,6 +28796,7 @@ async function init(){
         currentRole = "guest";
         appPhase = "app";
         activeTab = "live";
+        window.BXHWatchReturn?.resume();
       }
     }catch(e){}
     render();
