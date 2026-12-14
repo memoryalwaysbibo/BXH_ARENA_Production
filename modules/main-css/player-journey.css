@@ -61,7 +61,9 @@
 [data-lobby-root] .lobby-v12-card .lobby-v12-actions .btn{min-height:42px!important;font-size:14px!important;border-radius:6px!important}
 [data-lobby-root] .lobby-v12-card .lobby-card-actions .btn:not(.btn-danger):not([data-action=cancel-my-registration]){background:rgba(var(--accent-rgb,218,181,98),.16)!important;color:var(--gold)!important}
 /* Registration uses the actual action and feedback from each registration flow. */
-.tournament-detail-brand:has(~.tournament-v12-detail){display:none}
+.tournament-detail-brand:has(~.tournament-v12-detail) .auth-brand-header{display:flex!important;align-items:center;justify-content:flex-end;gap:8px;margin:0 0 8px!important;padding:0!important;min-height:0!important}
+.tournament-detail-brand:has(~.tournament-v12-detail) .auth-brand-header .celeb-brand{font-size:16px!important;letter-spacing:2px!important;line-height:24px!important}
+.tournament-detail-brand:has(~.tournament-v12-detail) .auth-brand-header>:not(.celeb-brand),.tournament-detail-brand:has(~.tournament-v12-detail) .auth-brand-header:after{display:none!important}
 .tournament-v12-detail .arena-entry-title{font-size:21px;font-weight:800;float:right;line-height:42px}
 .tournament-v12-detail .tournament-summary-panel{clear:both}
 .tournament-v12-detail .tournament-info-panel,.player-main .my-schedule-card{background:linear-gradient(120deg,#dbaf510c,transparent 50%),var(--panel,#1a1c20)!important;border:1px solid rgba(var(--accent-rgb,218,181,98),.32)!important;border-radius:11px!important;padding:14px!important}
