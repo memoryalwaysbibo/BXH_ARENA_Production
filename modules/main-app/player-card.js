@@ -34,12 +34,31 @@ window.BXHPlayerCard=(()=>{
   const url=URL.createObjectURL(new Blob([data],{type:'image/webp'})),img=new Image();
   try{img.src=url;await img.decode();return url}catch{URL.revokeObjectURL(url);return null}
  }
- async function resolveArt(path,hash){
+ const warming=new Map();
+ // Read only local assets while the authenticated profile is in flight.
+ // A missing or obsolete slot must not trigger a speculative download.
+ function warmArt(path){
+  const hash=window.BXHCardArt?.[path];
+  if(!hash||ready.has(path)||jobs.has(path))return;
+  if(warming.has(path))return warming.get(path);
+  const task=readArt(path,hash).then(result=>{
+   if(result.url)ready.set(path,result.url);
+   return result;
+  }).catch(()=>({entries:[]})).finally(()=>warming.delete(path));
+  warming.set(path,task);
+  return task;
+ }
+ async function readArt(path,hash){
   const saved=await record(path).catch(()=>null);
   const entries=saved?[saved[saved.active],saved[saved.active==='A'?'B':'A']].filter(Boolean):[];
   for(const entry of entries)if(entry.hash===hash){
-   const url=await verified(entry);if(url)return url;
+   const url=await verified(entry);if(url)return {url,entries};
   }
+  return {entries};
+ }
+ async function resolveArt(path,hash){
+  const {url,entries}=await (warming.get(path)||readArt(path,hash));
+  if(url)return url;
   for(let attempt=0;attempt<2;attempt++){
    try{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
@@ -68,6 +87,7 @@ window.BXHPlayerCard=(()=>{
  function hydrate(){
   const card=document.querySelector('.hunter-card');
   if(!card)return;
+  mountedTeam=card.querySelector('[data-card-team]');
   const pending=[];
   for(const el of card.querySelectorAll('.hc-art[data-hc]')){
    const path=el.dataset.hc,hash=window.BXHCardArt?.[path];
@@ -119,15 +139,31 @@ window.BXHPlayerCard=(()=>{
  }
  const webp=/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]*={0,2}$/;
  const png=/^data:image\/png;base64,iVBOR[A-Za-z0-9+/]*={0,2}$/;
- let revision=0,lastSource;
+ let revision=0,lastSource,mountedTeam;
+ function restoreTeam(uid){
+  if(teamOwner===uid)return;
+  mountedTeam=null;teamOwner=uid;team=undefined;lastSource=null;revision++;
+  const cached=uid&&local('team-preview');
+  if(cached?.expires>Date.now()){
+   if(cached.empty===true)team=null;
+   else if(typeof cached.name==='string')return prepare(uid,cached,revision,true);
+  }
+ }
+ function prewarm(uid){
+  if(!uid||uid!==currentAuthUid())return;
+  const title=local('title'),grade=local('grade'),rank=local('rank');
+  return Promise.allSettled([
+   typeof title?.path==='string'&&warmArt(title.path),
+   typeof grade?.tier==='string'&&warmArt('assets/hunter-ranks/license-v911/'+grade.tier+'.png'),
+   typeof rank?.b==='string'&&warmArt('assets/rank-badges/rank-'+rank.b+'.webp'),
+   restoreTeam(uid)
+  ]);
+ }
  function teamHtml(){
   if(!window.BXHTeamAdminPreview?.visible?.())return '<span class="hc-side">戰隊</span>';
   const uid=currentAuthUid();
-  if(teamOwner!==uid){
-   teamOwner=uid;team=undefined;lastSource=null;revision++;
-   const cached=uid&&local('team-preview');
-   if(cached?.expires>Date.now())void prepare(uid,cached,++revision,true);
-  }
+  restoreTeam(uid);
+  if(team&&!team.emblem)team.emblem=window.BXHTeamEmblemPresets?.render(team.preset)||'';
   return '<button class="hc-side" data-action="player-switch-tab" data-card-route="team-preview" data-card-team><span>'+ (team?.emblem||'')+'</span><span>'+esc(team?.name||(team===null?'未加入':'戰隊'))+'</span></button>';
  }
  async function prepare(uid,t,ticket,cached){
@@ -151,11 +187,16 @@ window.BXHPlayerCard=(()=>{
   if(ticket!==revision||uid!==currentAuthUid()||teamOwner!==uid)return;
   if(t?.src&&!src)lastSource=null;
   if(t&&!emblem)emblem=window.BXHTeamEmblemPresets?.render(preset)||'';
-  const next=t?{name:t.name,emblem}:null;
-  if(!cached)local('team-preview',t&&(!t.src||src)&&(!src||src.length<48000)?{name:t.name,preset,src,expires:Date.now()+86400000}:null);
+  const next=t?{name:t.name,emblem,preset}:null;
+  if(!cached){
+   const expires=Date.now()+86400000;
+   const cacheable=(!t?.src||src)&&(!src||src.length<48000);
+   local('team-preview',!t?{empty:true,expires}:cacheable?{name:t.name,preset,src,expires}:null);
+  }
   if(team?.name===next?.name&&team?.emblem===next?.emblem&&team!==undefined)return;
   team=next;
   const el=document.querySelector('[data-card-team]');
+  if(el!==mountedTeam)return;
   if(el&&window.BXHTeamAdminPreview?.visible?.()){
    el.firstElementChild.innerHTML=emblem;
    el.lastElementChild.textContent=team?.name||'未加入';
@@ -165,7 +206,7 @@ window.BXHPlayerCard=(()=>{
   if(!uid||uid!==currentAuthUid()||t===undefined)return;
   const source=t?{name:t.name,preset:t.preset,src:t.emblemSource}:null;
   if(teamOwner===uid&&lastSource&&source&&lastSource.name===source.name&&lastSource.src===source.src&&JSON.stringify(lastSource.preset)===JSON.stringify(source.preset))return;
-  if(teamOwner!==uid)team=undefined;
+  if(teamOwner!==uid){team=undefined;mountedTeam=null;}
   teamOwner=uid;lastSource=source;
   void prepare(uid,source,++revision,false);
  }
@@ -203,5 +244,5 @@ window.BXHPlayerCard=(()=>{
   };
   d.onclose=()=>d.remove();document.body.append(d);d.showModal();
  }
- return {hydrate,html,updateTeam,avatar,local};
+ return {hydrate,html,updateTeam,avatar,local,prewarm};
 })();

@@ -7,7 +7,10 @@ const core=fs.readFileSync(path.join(root,'modules','main-app','core.js'),'utf8'
 const cloudRuntime=fs.readFileSync(path.join(root,'modules','cloud','cloud-runtime.js'),'utf8');
 const hunterUtils=fs.readFileSync(path.join(root,'modules','main-app','hunter-utils.js'),'utf8');
 const domainUtils=fs.readFileSync(path.join(root,'modules','main-app','domain-utils.js'),'utf8');
-const html=indexHtml+'\n'+core+'\n'+cloudRuntime+'\n'+hunterUtils+'\n'+domainUtils;
+const archive=fs.readFileSync(path.join(root,'modules','main-app','version-archive.js'),'utf8');
+new vm.Script(archive,{filename:'version-archive.js'});
+if(!indexHtml.includes('modules/main-app/version-archive.js?')||!core.includes("pending('history')"))throw Error('Missing version archive entry point');
+const html=archive+'\n'+indexHtml+'\n'+core+'\n'+cloudRuntime+'\n'+hunterUtils+'\n'+domainUtils;
 const localStyles=[...html.matchAll(/<link\b[^>]*\brel=["']stylesheet["'][^>]*\bhref=["']([^"'?#]+)[^"']*["'][^>]*>/gi)]
   .map(m=>m[1]).filter(h=>!/^https?:\/\//i.test(h)&&!h.startsWith('//'))
   .map(h=>path.resolve(root,h.replace(/^\//,''))).filter(p=>p.startsWith(root+path.sep)&&fs.existsSync(p))

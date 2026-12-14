@@ -5,11 +5,11 @@ test('name and emblem return before teamRead, cached badges stay local and accou
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/card-fixture',r=>r.fulfill({contentType:'text/html',body:'<main></main>'}));
  await page.route('**/assets/**',r=>{hits.push(r.request().url());return r.continue()});
- async function start(fresh,broken=false){
+ async function start(fresh,broken=false,warm=false){
   await page.goto('/card-fixture');
   for(const file of ['card-art','player-card'])await page.addScriptTag({url:'/modules/main-app/'+file+'.js'});
   if(broken)await page.evaluate(()=>{BXHCardArt['assets/hunter-ranks/license-v911/b.png']='0'.repeat(64)});
-  await page.evaluate(fresh=>{
+  await page.evaluate(async({fresh,warm})=>{
    Object.assign(window,{uid:'one',currentAuthUid:()=>uid,esc:String,ROLE_ICON_PLAYER:'',
     ladderPublicLoaded:false,ladderPublicData:{players:[]},BXHTeamAdminPreview:{visible:()=>true},
     engagementSnapshot:fresh?{}:null,engagementSnapshotUid:'one',titleById:id=>({id,name:'競技場主'}),
@@ -19,8 +19,12 @@ test('name and emblem return before teamRead, cached badges stay local and accou
     document.querySelector('main').innerHTML=BXHPlayerCard.html({equippedTitleId:'host',...props},'<span></span>');
     BXHPlayerCard.hydrate();
    };
+   if(warm){
+    await BXHPlayerCard.prewarm(uid);
+    window.firstMarkup=BXHPlayerCard.html({equippedTitleId:'host'},'<span></span>');
+   }
    draw();
-  },fresh);
+  },{fresh,warm});
  }
  const art=page.locator('.hc-art img'),team=page.locator('[data-card-team]');
  await start(true);
@@ -41,7 +45,12 @@ test('name and emblem return before teamRead, cached badges stay local and accou
  },emblem);
  expect(await page.evaluate(()=>oldTeam===document.querySelector('[data-card-team] img'))).toBe(true);
  hits.length=0;
- await start(false);
+ await start(false,false,true);
+ const first=await page.evaluate(()=>{
+  const root=document.createElement('template');root.innerHTML=firstMarkup;
+  return [root.content.querySelectorAll('.hc-art img').length,root.content.querySelector('[data-card-team]').textContent,!!root.content.querySelector('[data-card-team] img')];
+ });
+ expect(first).toEqual([3,'BXH',true]);
  await expect(art).toHaveCount(3);
  await expect(team).toHaveText('BXH');
  await expect(team.locator('img')).toBeVisible();
@@ -56,10 +65,21 @@ test('name and emblem return before teamRead, cached badges stay local and accou
  },emblem);
  await expect(team).toHaveText('戰隊');
  await expect(art).toHaveCount(0);
- await page.evaluate(()=>{uid='one';draw();BXHPlayerCard.updateTeam(uid,null)});
+ // A fresh team response can beat the cached emblem's asynchronous decode.
+ await page.evaluate(async()=>{
+  uid='one';
+  const warming=BXHPlayerCard.prewarm(uid);
+  draw();
+  BXHPlayerCard.updateTeam(uid,{name:'新戰隊',preset:null});
+  await warming;
+ });
+ await expect(team).toHaveText('新戰隊');
+ await expect(team.locator('img')).toHaveCount(0);
+ await page.evaluate(()=>BXHPlayerCard.updateTeam(uid,null));
  await expect(team).toHaveText('未加入');
  await expect(team.locator('img')).toHaveCount(0);
- await start(false,true);
+ await start(false,true,true);
+ await expect(team).toHaveText('未加入');
  await expect(art).toHaveCount(3);
  await expect(page.locator('[data-card-grade] img')).toHaveAttribute('alt','B 級獵人');
  expect(hits.length).toBe(2);
