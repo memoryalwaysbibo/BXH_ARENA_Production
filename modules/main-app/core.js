@@ -26321,6 +26321,7 @@ async function init(){
                   return;
                 }
 
+                window.BXHPlayerCard?.prewarm?.(fbUser.uid);
                 const profileRead = await Promise.race([
                   Promise.resolve(window.cloudAuth.getUserProfile(fbUser.uid)).then(value=>({ok:true,value})).catch(error=>({ok:false,error})),
                   new Promise(resolve=>setTimeout(()=>resolve({ok:false,timeout:true}),4500))
