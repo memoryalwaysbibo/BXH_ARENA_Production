@@ -335,9 +335,8 @@ function ticketForfeitPanel(room,pending){
    <button type="button" class="btn btn-ghost" data-action="commerce-ticket-forfeit" data-id="${esc(match.id)}" data-side="a" ${pending?'disabled':''}>${esc(match.a.name)} 棄權</button>
    <button type="button" class="btn btn-ghost" data-action="commerce-ticket-forfeit" data-id="${esc(match.id)}" data-side="b" ${pending?'disabled':''}>${esc(match.b.name)} 棄權</button></li>`).join('')}</ul></details>`;
 }
-function ticketBracketPanel(room){
- if(room.phase==='waiting'&&!room.drawId)return '<div class="empty-state">尚未抽籤；抽籤完成後可在這裡預覽對戰表。</div>';
- const shared=window.BXHSharedTicketBracket?.render(room);
+function ticketBracketPanel(room,pending){
+ const shared=window.BXHSharedTicketBracket?.render(room.phase==='waiting'&&!room.drawId?{...room,bracket:[]}:room,pending);
  return (room.drawReady===false?'<div class="banner warn">正取名單已變更，請重新抽籤。</div>':'')+
   (shared||'<div class="empty-state">對戰資料尚未取得，請重新整理房間。</div>');
 }
@@ -780,6 +779,7 @@ function ticketSettingsPage(c,room,pending,delegate,status){
   <button type="button" class="btn btn-ghost" disabled>更新並重新發布</button></div></section>`;
 }
 function ticketHostManagementPanel(c,room,pending,tab){
+ if(tab==='bracket')return notices(c)+ticketBracketPanel(room,pending);
  const now=Date.now(),status=room.phase!=='waiting'?'報名已關閉':room.registrationEnabled===false?'已關閉':room.registrationOpenAt>now?'尚未開放':room.registrationCloseAt<=now?'報名已截止':'報名中';
  const roster=ticketRosterRows(room);
  const count=ticketOccupiedCount(room),capacity=Number(room.capacity||0);
@@ -802,9 +802,10 @@ function ticketHostManagementPanel(c,room,pending,tab){
  const drawPanel=`<div class="panel"><div class="panel-title">抽籤與開賽</div><p class="hint">可出賽 ${Number(room.eligibleCount||0)} 人｜${room.drawId?(room.drawReady===false?'名單已變更，請重新抽籤':'已抽籤'):'尚未抽籤'}</p>${room.ticketStatus==='consumed'?'<div class="banner">啟動券已扣用。</div>':room.ticketStatus==='reserved'?'<div class="banner">啟動券已綁定，正式開賽時扣用。</div>':''}${room.phase==='waiting'?`<div class="btn-row"><button class="btn btn-ghost" data-action="commerce-ticket-draw" ${pending||room.eligibleCount<2?'disabled':''}>${room.drawId?'重新抽籤':'抽籤'}</button><button class="btn btn-primary" data-action="commerce-ticket-start" ${pending||!room.drawId||room.drawReady===false||room.eligibleCount<2?'disabled':''}>正式開賽並扣券</button></div>`:'<p class="hint">此賽事已離開候賽階段。</p>'}${ticketForfeitPanel(room,pending)}</div>`;
  const delegate=room.canAssignDelegate?`<div class="panel"><div class="panel-title">房間代理人（最多一名）</div><p>目前代理人：${room.delegateUid?`${esc(room.delegateName||'未設定姓名')}（${esc(room.delegateGameId||'未設定遊戲 ID')}）`:'尚未指定'}</p><form data-commerce-form="ticket-delegate-search">${input('query','搜尋本名或遊戲 ID','','text','minlength="2" maxlength="80" required')}<button class="btn btn-primary" ${pending?'disabled':''}>搜尋帳號</button></form>${c.delegateSearch?.code===room.code?`<p>搜尋「${esc(c.delegateSearch.query)}」：${c.delegateSearch.players.length} 筆結果</p><ul>${c.delegateSearch.players.map((player,i)=>`<li>${esc(player.name)}（${esc(player.gameId||'未設定遊戲 ID')}） <button type="button" class="btn btn-ghost" data-action="commerce-ticket-select-delegate" data-id="${i}" ${pending?'disabled':''}>選為代理人</button></li>`).join('')}</ul>`:''}${room.delegateUid?`<button class="btn btn-ghost" data-action="commerce-ticket-revoke-delegate" ${pending?'disabled':''}>撤銷代理權</button>`:''}</div>`:room.delegateUid?`<div class="panel"><div class="panel-title">房間代理人</div><p>${esc(room.delegateName||'未設定姓名')}（${esc(room.delegateGameId||'未設定遊戲 ID')}）</p></div>`:'';
  const operations=`<div class="panel"><div class="panel-title">賽事操作</div><p class="hint">合作積分賽由系統在所有對戰與名次確認後自動結算。請於「對戰表」確認賽果，並在房間結束後核對積分入帳。</p>${room.phase==='live'&&room.championName?'<div class="banner warn">冠軍已產生，正在等待自動結算；請重新整理房間確認狀態。</div>':''}</div>`;
- const content=tab==='settings'?ticketSettingsPage(c,room,pending,delegate,status):tab==='people'?ticketPeoplePanel(c,room,pending,drawPanel,delegate):tab==='registrations'?`${waiting?registrationPanel:'<div class="banner warn"><span>報名管理已鎖定，名單僅供查看。</span></div>'}${rosterPanel}${waiting?drawPanel:ticketForfeitPanel(room,pending)}`:tab==='bracket'?ticketBracketPanel(room):tab==='live'?ticketLivePanel(room):tab==='referee'?ticketRefereePanel(room,pending):operations;
- const roomNavigation=`<div class="panel-title${tab==='referee'&&ticketFinalStage(room)?' ptn-finish-nav':''}"><button type="button" class="btn btn-ghost" data-action="commerce-ticket-back">← 返回賽事管理／切換房間</button><button class="btn btn-ghost btn-sm" data-action="commerce-ticket-refresh" ${c.loading?'disabled':''}>重新整理房間</button></div>`;
- return `<section class="commerce commerce-ptn-management">${tab==='settings'?'':roomNavigation}${notices(tab==='referee'&&ticketFinalStage(room)?{...c,success:''}:c)}${c.loading?'<p role="status">正在讀取房間資料……</p>':''}${content}${tab==='settings'?roomNavigation:''}</section>`;
+ const content=tab==='settings'?ticketSettingsPage(c,room,pending,delegate,status):tab==='people'?ticketPeoplePanel(c,room,pending,drawPanel,delegate):tab==='registrations'?`${waiting?registrationPanel:'<div class="banner warn"><span>報名管理已鎖定，名單僅供查看。</span></div>'}${rosterPanel}${waiting?drawPanel:ticketForfeitPanel(room,pending)}`:tab==='live'?ticketLivePanel(room):tab==='referee'?ticketRefereePanel(room,pending):operations;
+ const retry=c.error&&tab!=='live'?'<button class="btn btn-ghost btn-sm" data-action="commerce-ticket-refresh">重新整理房間</button>':'';
+ const quickNav=tab==='referee'?window.BXHSharedTicketBracket?.backToBracket?.()||'':'';
+ return quickNav+`<section class="commerce commerce-ptn-management">${notices(tab==='referee'&&ticketFinalStage(room)?{...c,success:''}:c)}${retry}${c.loading?'<p role="status">正在讀取房間資料……</p>':''}${content}</section>`;
 }
 function syncTicketHostSeatListener(c,room,tab){
  const watch=room.refereeSeatControl?.version===1||room.phase==='live'||ticketFinalStage(room);

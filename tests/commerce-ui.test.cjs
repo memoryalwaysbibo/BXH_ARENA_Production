@@ -464,7 +464,7 @@ test('partner can leave a PTN management tab and select an earlier bound room',a
  await t.ui.handle('commerce-open-owned-ptn');
  assert.equal(t.sandbox.activeTab,'registrations');
  t.sandbox.activeTab='people';
- assert.match(t.ui.ticketManagedTab('people'),/data-action="commerce-ticket-back"/);
+ assert.doesNotMatch(t.ui.ticketManagedTab('people'),/data-action="commerce-ticket-back"/);
  await t.ui.handle('commerce-ticket-back');
  assert.equal(t.sandbox.activeTab,'management');
  assert.equal(t.ui.ticketManagementContext(),null);
@@ -581,7 +581,7 @@ test('PTN takeover replaces stale legacy header only after server owner verifica
  assert.match(t.ui.ticketManagedTab('live'),/正式開賽後顯示即時戰況/);
  const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
  assert.match(core,/ticketManagementContext\?\.\(\)/);
- assert.match(core,/票券賽事 \$\{esc\(ticket\.code\)\}/);
+ assert.match(core,/const roomCode=ticket\?ticket\.code:state\.cloudCode/);
  assert.match(core,/ticketManagedTab\?\.\('registrations'\)/);
  assert.match(core,/ticketManagedTab\?\.\('settings'\)/);
  t.setUid('another-owner');

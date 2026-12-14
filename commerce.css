@@ -174,10 +174,6 @@
 .ptn-finish dl>div:first-child dd{font-size:24px;color:#ffda82}
 .ptn-finish dl>div:first-child dt{font-weight:800;color:#ffda82}
 .ptn-finish p{margin:0;padding:13px 18px;background:#ffffff06;color:#c1c6d0;font-size:14px;line-height:1.6}
-@media(max-width:520px){
-  .commerce-ptn-management>.ptn-finish-nav{gap:6px}
-  .commerce-ptn-management>.ptn-finish-nav .btn{padding:8px;font-size:13px;min-height:44px}
-}
 .ptn-finish [data-podium]{display:block;width:calc(100% - 36px);margin:0 18px 16px}
 dialog.ptn-podium{border:0;margin:0;padding:0;width:100%;height:100%;max-width:none;max-height:none;background:var(--obsidian);color:var(--ivory)}
 body:has(dialog.ptn-podium[open]){overflow:hidden}
