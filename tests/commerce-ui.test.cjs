@@ -19,6 +19,8 @@ function setup({partner=false}={}){
   extract('function courtAtmosphereStyle(', 'function renderCourtCard('),sandbox);
  vm.runInContext(extract('function registrationMobileCard(', 'function renderAdminRegistrationsTab(')+
   extract('let singleBracketPathSelection=', 'function singleBracketPlayerHistory(')+core.match(/function refereeBracketRoundtripNav\([\s\S]*?\n}/)[0],sandbox);
+ Object.assign(sandbox,{POINT_LABELS:{spin:'旋轉勝利＋1分',knockout:'擊飛勝利＋2分',burst:'爆裂勝利＋2分',extreme:'極限勝利＋3分'},refereeSwapControl:()=>'<button disabled>⇄</button>'});
+ vm.runInContext(extract('function refereeWorkstationHeader(','function renderQuickDecisionPanel(')+extract('function renderRefereeScorePanel(','function renderSkippedMatches(')+extract('function renderWaitingRefereeCourt(','function canUseRefereeSyncRecovery(')+extract('function refereeGridClass(','function renderReferee(){'),sandbox);
  sandbox.appPhase='app';
  sandbox.activeMode=partner?'partner_organizer':'admin';
  sandbox.hasAdminAccess=()=>partner||admin;
@@ -605,7 +607,7 @@ test('PTN live takeover shows bracket and scores only its verified room',async()
  assert.match(t.ui.ticketManagedTab('bracket'),/class="nm">甲<\/span>.*class="sc">3<\/span>/);
  t.sandbox.activeTab='referee';
  const panel=t.ui.ticketManagedTab('referee');
- assert.match(panel,/court-grid court-grid-1 commerce-ptn-courts/);
+ assert.match(panel,/court-grid court-grid-1/);
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/referee-seats.js'),'utf8'),t.sandbox);
  const withSeats=t.ui.ticketManagedTab('referee');
  assert.equal((withSeats.match(/class="ref-seat-button" aria-disabled="true" disabled>/g)||[]).length,3);
@@ -924,7 +926,7 @@ test('PTN accepted referee opens a scoped session and scoring uses the exact cur
  t.sandbox.window.cloudSync={subscribePublic(c,fn){assert.equal(c,code);onPublic=fn;return()=>{unsub++;};}};
  t.sandbox.window.engagementService.ticketRoomOperation=async p=>{calls.push({...p});if(p.action==='ticket-room-score'){room.bracket[0].scoreA+=1;room.bracket[0].updatedAt++;room.updatedAt++;return {ok:true};}return JSON.parse(JSON.stringify(room));};
  await t.ui.openTicketRefereeSession(code,2);
- assert.equal(calls[0].seatAction,'view');assert.match(t.ui.ticketRefereeSessionView(),/2 號台/);assert.doesNotMatch(t.ui.ticketRefereeSessionView(),/管理房間|調整台數|1 號台/);
+ assert.equal(calls[0].seatAction,'view');assert.match(t.ui.ticketRefereeSessionView(),/data-ptn-station="2"/);assert.doesNotMatch(t.ui.ticketRefereeSessionView(),/管理房間|調整台數|data-ptn-station="1"/);
  assert.equal(t.ui.verifiedBracketRoom(),null);
  await t.ui.handle('commerce-ticket-score',{dataset:{id:'m2',command:'score',side:'A',finish:'spin'}});
  assert.deepEqual(calls.find(x=>x.action==='ticket-room-score'),{action:'ticket-room-score',code,roomId:room.roomId,matchId:'m2',matchUpdatedAt:12,station:2,expectedCourtRevision:7,command:'score',side:'A',finish:'spin',operationId:'same-operation'});

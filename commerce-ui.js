@@ -360,7 +360,7 @@ function ticketCourtMaintenance(room,pending){
   const correct=previous?`<form class="ref-previous-correction" data-commerce-form="ticket-court-correct" data-station="${Number(c.station)}" data-match-id="${esc(previous.id)}"><p>${Number(c.station)} 號台上一場｜${caption(previous)}｜${Number(previous.scoreA||0)}：${Number(previous.scoreB||0)}</p><select name="mode" aria-label="上一場修正方式"><option value="edit">保留比分，修正結果</option><option value="reset">撤回結果，重新計分</option></select><button class="btn btn-ghost" ${pending?'disabled':''}>修正上一場</button></form>`:'';
   return swap+correct;
  }).join('');
- return `<section class="panel ref-court-maintenance"><details ${control.detached.length||deferred||room.stations!==control.targetCount?'open':''}><summary>更多操作・裁判台退場</summary><p class="hint">目標 ${Number(control.targetCount)} 台，目前 ${Number(room.stations)} 台；已指派的對戰保留到完成或退場。</p>${courts}${detached?'<h3>待接管對戰</h3>'+detached:''}${deferred?'<h3>PASS 待回補對戰</h3>'+deferred:''}${routing?'<h3>換場／上一場修正</h3>'+routing:''}</details></section>`;
+ return `<section class="panel ref-court-maintenance"><details ${control.detached.length||deferred?'open':''}><summary>更多操作・裁判台退場</summary><p class="hint">目標 ${Number(control.targetCount)} 台，目前 ${Number(room.stations)} 台；已指派的對戰保留到完成或退場。</p>${courts}${detached?'<h3>待接管對戰</h3>'+detached:''}${deferred?'<h3>PASS 待回補對戰</h3>'+deferred:''}${routing?'<h3>換場／上一場修正</h3>'+routing:''}</details></section>`;
 }
 function verifiedTicketRoom(){const c=context();return ticketManagementView(c)&&c.ticketRoom?.ok&&c.ticketRoom.code===ticketRoomCode(c)?c.ticketRoom:null;}
 function ticketInviteHostRoom(){const r=currentTicketSeatRoom();return r?.refereeSeatControl?.canInvite===true?r:null;}
@@ -430,6 +430,7 @@ async function scopedTicketMutation(data){
 function renderTicketSeatGrid(station,room){
  const control=room?.refereeSeatControl,court=control?.courts?.[station],c=context(),actor=currentAuthUid();
  if(control?.version!==1||!court||!window.BXHRefereeSeats?.renderSeatGrid)return '';
+ if(ticketFinalStage(room))return '<div class="ref-seat-section">'+window.BXHRefereeSeats.renderSeatGrid(station,court,{projectionOnly:true,emptyCaption:'空席'})+'</div>';
  const pending=(room.scoped?c.refereeSession?.busy||!!c.refereeSession?.pending:c.busy||c.loading||!!c.pending)||court.closed;
  const base=window.BXHRefereeSeats.renderSeatGrid(station,court,{actorUid:actor,busy:pending,canInvite:control.canInvite,canJoin:control.canJoin,invitationMode:true,ticket:true});
  const requests=(control.requests||[]).filter(r=>r.station===station).map(r=>{
@@ -603,16 +604,47 @@ function ticketFinalStage(room){
   !!room.championName||(!room.scoped&&room.bracket?.length>0&&room.bracket.every(m=>m.completed||m.isBye)&&
    room.bracket.some(m=>m.bracket==='SE'&&!m.isBye&&m.completed))));
 }
+function ticketCourtKey(room){
+ return JSON.stringify([room.code,room.roomId,!!room.scoped]);
+}
+function ticketCourtStations(room,control){
+ if(room.phase==="waiting"&&(!Number.isInteger(room.stations)||room.stations<1||room.stations>12))return [];
+ const seats=Object.keys(room.refereeSeatControl?.courts||{}).map(Number);
+ const configured=room.scoped?seats:control?control.courts.map(c=>Number(c.station)):
+  Number.isInteger(room.stations)&&room.stations>0&&room.stations<=12?Array.from({length:room.stations},(_,i)=>i+1):
+  [...seats,...(room.bracket||[]).map(m=>Number(m.station))];
+ return [...new Set(configured.filter(n=>Number.isInteger(n)&&n>=1&&n<=12))].sort((a,b)=>a-b);
+}
+function ticketIdleTools(room,control,n,pending){
+ const court=control?.courts.find(c=>c.station===n);
+ if(room.scoped||court?.closed||court?.draining)return '';
+ if(room.phase==='done')return window.BXHPassReturnUI?.idlePanel(0,'')||'';
+ if(!court||court.currentMatchId)return '';
+ const candidates=[...control.detached,...(control.deferred||[])].map(id=>room.bracket?.find(m=>m.id===id&&!m.completed)).filter(Boolean);
+ const rows=candidates.slice(0,12).map(m=>{
+  const pass=control.deferred?.includes(m.id);
+  return `<form class="pass-return-row" data-commerce-form="${pass?'ticket-court-pass-claim':'ticket-court-claim'}" data-match-id="${esc(m.id)}">
+   <input type="hidden" name="station" value="${n}"><strong>${esc(m.a?.name||'選手 A')} vs ${esc(m.b?.name||'選手 B')}</strong>
+   <button type="submit" class="btn btn-ghost btn-sm" ${pending?'disabled':''}>${pass?'安排 PASS 回補':'接管對戰'}</button></form>`;
+ }).join('');
+ return window.BXHPassReturnUI?.idlePanel(candidates.length,rows)||'';
+}
 function ticketRefereePanel(room,pending){
- if(ticketFinalStage(room))return ticketResultPanel(room);
- if(room.phase==='waiting')return window.BXHSharedTicketWaitingCourts?.render(room)||'<p>賽事尚未開賽；尚未取得裁判台配置，請重新整理房間。</p>';
- if(room.phase!=='live')return '<p>賽事已停止計分。</p>';
+ const final=ticketFinalStage(room),result=final?ticketResultPanel(room):'';
+ if(final&&(room.phase!=='done'||room.scoped))return result;
+ if(!['live','waiting','done'].includes(room.phase))return '<p>賽事已停止計分。</p>';
  const control=ticketCourtControl(room);
  // A court is a workstation, not a list of scoreable bracket nodes. Only
  // the authoritative current assignment is displayed when that readback exists.
- const matches=(room.bracket||[]).filter(match=>match.a&&match.b&&!match.completed&&(room.scoped||control?true:match.canScore)&&
+ const matches=room.phase!=='live'?[]:(room.bracket||[]).filter(match=>match.a&&match.b&&!match.completed&&(room.scoped||control?true:match.canScore)&&
   (!control||control.courts.some(c=>!c.closed&&c.station===Number(match.station)&&c.currentMatchId===match.id)));
- const header=(match,station)=>window.BXHSharedTicketWaitingCourts?.header?.(match,station,room)||`<div class="commerce-ptn-court-header"><strong>${station} 號台${match?'｜第 '+(Number(match.round||0)+1)+' 輪・第 '+(Number(match.seq||0)+1)+' 場':''}</strong><span>${match?(Math.max(Number(match.scoreA||0),Number(match.scoreB||0))>=4?'待確認賽果':'進行中'):'等待安排場次'}</span></div>${window.BXHRefereeSeats?.renderPendingTicketSeats?.(station,room)||''}`;
+ const shared=window.BXHSharedTicketWaitingCourts;
+ const stations=ticketCourtStations(room,control);
+ if(!stations.length)return result||(room.phase==='waiting'?'<p>賽事尚未開賽；尚未取得裁判台配置，請重新整理房間。</p>':'<p>目前沒有可記分的對戰；可至對戰表查看進度。</p>');
+ const focus=context().ticketCourtFocus;
+ const selected=focus?.key===ticketCourtKey(room)&&stations.includes(focus.station)&&stations.length>1?focus.station:0;
+ const visible=selected?[selected]:stations,roomId=room.roomId||room.code;
+ const selector=renderRefereeCourtSelector(stations.length,selected,{stations,roomId});
  const courtInfo=n=>room.refereeSeatControl?.courts?.[n]||control?.courts?.find(c=>c.station===n);
  const nextPreview=n=>{const next=courtInfo(n)?.nextMatch;return next?`<div class="ref-next-match"><span class="hint">下一場・第 ${Number(next.seq||0)+1} 場</span><strong>${esc(next.a?.name||'選手 A')} vs ${esc(next.b?.name||'選手 B')}</strong></div>`:'';};
  const finishes=[['spin','旋轉勝利＋1分'],['knockout','擊飛勝利＋2分'],['burst','爆裂勝利＋2分'],['extreme','極限勝利＋3分']];
@@ -620,19 +652,30 @@ function ticketRefereePanel(room,pending){
   const viewKey=room.code+':'+room.roomId+':'+match.id,swapped=context().ticketSwappedViews?.has(viewKey);
   const scoreA=Number(match.scoreA),scoreB=Number(match.scoreB),ready=Math.max(scoreA,scoreB)>=4&&scoreA!==scoreB,readOnly=!match.canScore,standard=match.standardControls===true,faults=Array.isArray(match.faultActions)?match.faultActions:[];
   const commandAttrs=command=>`data-action="commerce-ticket-score" data-id="${esc(match.id)}" data-command="${command}"`;
-  const pauseButton=standard&&['in_progress','paused'].includes(match.status)?`<div class="match-status-controls ref-match-toolbar"><span class="msc-label">場次狀態：${match.status==='paused'?'已暫停':'進行中'}</span><button type="button" class="btn btn-ghost btn-sm" ${commandAttrs(match.status==='paused'?'resume':'pause')} ${pending||readOnly?'disabled':''}>${match.status==='paused'?'恢復比賽':'暫停比賽'}</button>${match.canSkip?`<button type="button" class="btn btn-ghost btn-sm" ${commandAttrs('skip')} ${pending||readOnly?'disabled':''}>跳過（PASS）</button>`:''}</div>`:'';
-  const sidePanel=side=>{
-   const player=match[side.toLowerCase()],score=side==='A'?scoreA:scoreB;
-   return `<div class="side-panel ${ready&&score>=(side==='A'?scoreB:scoreA)?'leading':''}"><div class="side-name">${esc(player.name)}</div><div class="side-score">${score}</div><div class="score-btns">${finishes.map(([finish,label])=>`<button type="button" data-action="commerce-ticket-score" data-id="${esc(match.id)}" data-command="score" data-side="${side}" data-finish="${finish}" data-type="${finish}" ${pending||ready||readOnly?'disabled':''}>${label}</button>`).join('')}${standard?`<button type="button" class="fault-btn ${faults.some(f=>f.side===side)?'has-fault':''}" ${commandAttrs('fault')} data-side="${side}" data-type="fault" ${pending||ready||readOnly?'disabled':''}>失誤 ${faults.filter(f=>f.side===side).length}/2</button>`:''}</div></div>`;
-  };
+  const status=ready?'待確認賽果':match.status==='paused'?'已暫停':'進行中';
+  const controls=standard&&['in_progress','paused'].includes(match.status)?`<button type="button" class="btn btn-ghost btn-sm" ${commandAttrs(match.status==='paused'?'resume':'pause')} ${pending||readOnly?'disabled':''}>${match.status==='paused'?'恢復比賽':'暫停比賽'}</button>${match.canSkip?`<button type="button" class="btn btn-ghost btn-sm" ${commandAttrs('skip')} ${pending||readOnly?'disabled':''}>跳過（PASS）</button>`:''}`:'';
+  const scoreBtn=(side,finish)=>`<button type="button" ${commandAttrs('score')} data-side="${side}" data-finish="${finish}" data-type="${finish}" ${pending||ready||readOnly?'disabled':''}>${labels[finish]}</button>`;
+  const faultBtn=side=>standard?`<button type="button" class="fault-btn ${faults.some(f=>f.side===side)?'has-fault':''}" ${commandAttrs('fault')} data-side="${side}" data-type="fault" ${pending||ready||readOnly?'disabled':''}>失誤 ${faults.filter(f=>f.side===side).length}/2</button>`:'';
   const center=standard?`<div class="ref-vs-mark"><button type="button" class="btn btn-ghost ref-swap" data-action="commerce-ticket-swap-view" data-id="${esc(match.id)}" aria-label="交換玩家位置" title="交換左右顯示位置">⇄</button></div>`:'<div class="ref-vs-mark" aria-hidden="true">VS</div>';
   const labels=Object.fromEntries(finishes);labels.fault='失誤得分＋1分';
   const log=standard?`<div class="score-log">${(match.scoreLog||[]).map(l=>`<span>${esc(l.side==='A'?match.a.name:match.b.name)} ${esc(labels[l.type]||'得分')}</span>`).join('')||'<span>尚無得分紀錄</span>'}</div>`:'';
-  return `<article class="panel court-card referee-workstation commerce-ptn-court" data-ptn-station="${Number(match.station)}">${header(match,Number(match.station))}${nextPreview(Number(match.station))}${pauseButton}<div class="ref-vs-arena standard${swapped?' swapped':''}">${sidePanel('A')}${center}${sidePanel('B')}</div>${log}<div class="btn-row ref-result-actions"><button type="button" class="btn btn-ghost ref-undo-score" data-action="commerce-ticket-score" data-id="${esc(match.id)}" data-command="undo" ${pending||readOnly||scoreA+scoreB===0&&!faults.length?'disabled':''}>${faults.length?'撤銷上一筆失誤':'撤回上一筆得分'}</button>${standard?`<button type="button" class="btn btn-ghost ref-rematch" ${commandAttrs('rematch')} ${pending||readOnly?'disabled':''}>本局重賽</button>`:''}<button type="button" class="btn btn-primary ref-confirm-result" data-action="commerce-ticket-score" data-id="${esc(match.id)}" data-command="confirm" ${pending||readOnly||!ready?'disabled':''}>確認比賽結果${ready?`（建議：${esc(scoreA>scoreB?match.a.name:match.b.name)} 勝）`:''}</button></div></article>`;
+  const actions=`<button type="button" class="btn btn-ghost ref-undo-score" data-action="commerce-ticket-score" data-id="${esc(match.id)}" data-command="undo" ${pending||readOnly||scoreA+scoreB===0&&!faults.length?'disabled':''}>${faults.length?'撤銷上一筆失誤':'撤回上一筆得分'}</button>${standard?`<button type="button" class="btn btn-ghost ref-rematch" ${commandAttrs('rematch')} ${pending||readOnly?'disabled':''}>本局重賽</button>`:''}<button type="button" class="btn btn-primary ref-confirm-result" data-action="commerce-ticket-score" data-id="${esc(match.id)}" data-command="confirm" ${pending||readOnly||!ready?'disabled':''}>確認比賽結果${ready?`（建議：${esc(scoreA>scoreB?match.a.name:match.b.name)} 勝）`:''}</button>`;
+  const desk=renderStandardRefereeDesk({status,controls,aName:match.a.name,bName:match.b.name,scoreA,scoreB,
+   winSide:ready?(scoreA>scoreB?'A':'B'):null,scoreBtn,faultBtn,viewClass:swapped?' swapped':'',swap:center,history:log,actions});
+  const n=Number(match.station);
+  return `<div class="panel court-card referee-workstation" id="court-card-${n}" style="${courtAtmosphereStyle(n,roomId)}" data-ptn-station="${n}">${shared.header(match,n,room)}${nextPreview(n)}${desk}</div>`;
  };
- const configured=room.scoped?Object.keys(room.refereeSeatControl?.courts||{}).map(Number):control?control.courts.map(c=>c.station):Object.keys(room.refereeSeatControl?.courts||{}).map(Number);
- const emptyCourts=configured.filter(n=>!matches.some(m=>Number(m.station)===n)).map(n=>`<article class="panel court-card referee-workstation" data-ptn-station="${n}">${header(null,n)}${nextPreview(n)}</article>`).join('');
- return `<h3>合作賽事裁判台</h3>${ticketCourtMaintenance(room,pending)}<p>${room.scoped?'主裁可計分；備裁經交接後接手。':'房主、房間代理人或最高管理員可記分；每場確認賽果後自動晉級。'}</p>${matches.length||emptyCourts?`<div class="court-grid court-grid-1 commerce-ptn-courts">${matches.map(card).join('')}${emptyCourts}</div>`:'<p>目前沒有可記分的對戰；可至對戰表查看進度。</p>'}`;
+ const cards=visible.map(n=>{
+  const match=matches.find(m=>Number(m.station)===n);
+  if(match)return card(match);
+  if(room.phase==='waiting')return shared.idle(n,room);
+  const court=control?.courts.find(c=>c.station===n);
+  const label=court?.closed||courtInfo(n)?.closed?'本台已退場':final?'本台賽程已完成':
+   court?.currentMatchId?'等待對戰資料':(room.bracket||[]).some(m=>!m.completed&&!m.isBye&&Number(m.station)===n)?'等待晉級結果':'本台目前沒有對戰';
+  const idle=nextPreview(n)+`<div class="empty-state"><div class="big">${label}</div></div>`+ticketIdleTools(room,control,n,pending);
+  return shared.idle(n,room,idle);
+ }).join('');
+ return result+selector+`<div class="${refereeGridClass(visible.length)}">${cards}</div>`+ticketCourtMaintenance(room,pending);
 }
 function roomExpansionPanel(c,room,pending){
  if(!expansionAvailable(room))return '';
@@ -1108,6 +1151,11 @@ async function handle(action,target){
  const c=context(),adminMode=typeof activeTab!=='undefined'&&activeTab==='commerce-admin'&&isSuperAdmin();
  if(c.busy||c.loading)return;
  const id=target?.dataset?.id;
+ if(action==='commerce-ticket-select-court'){
+  const room=c.refereeSession?.room||verifiedTicketRoom(),station=Number(target.dataset.court);
+  if(!room||station!==0&&!ticketCourtStations(room,ticketCourtControl(room)).includes(station))return;
+  c.ticketCourtFocus={key:ticketCourtKey(room),station};render();return;
+ }
  if(action==='commerce-ticket-people-section'&&ticketManagementView(c)&&c.roomManageOpen){
   if(['confirmed','pending','waitlist','tools','staff','bracket'].includes(id)){
    c.peopleSection=id;render();
