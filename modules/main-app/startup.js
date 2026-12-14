@@ -131,7 +131,7 @@ window.BXHStartup=(()=>{
    if(s===session&&document.querySelector('.hunter-card')&&document.querySelector('[data-lobby-root]'))t.paint=performance.now();
   }));
  }
- register('diagnostics',['modules/main-app/card-diagnostics.js?v=184'],()=>!!window.BXHCardDiagnostics);
+ register('diagnostics',['modules/main-app/card-diagnostics.js?v=20261214.13'],()=>!!window.BXHCardDiagnostics);
  async function report(){
   if(!isSuperAdmin()||!currentAuthUid())return;
   const s=current();
