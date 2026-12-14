@@ -47,6 +47,7 @@ async function installRoom(role) {
   window.scoreRequests = [];
   window.engagementService = {...window.engagementService, async ticketRoomOperation(p) {
     if (p.action !== 'ticket-room-score') {
+      if(invited&&match.completed)throw Error('room-read-only');
       if(!invited&&match.completed&&++completedReads>=2){
         room.phase='done';room.championName=match.a.name;
       }
@@ -64,7 +65,12 @@ async function installRoom(role) {
     }
     return {ok: true, matchId: match.id, scoreA: match.scoreA, scoreB: match.scoreB, completed: !!match.completed};
   }};
-  if (invited) return BXHCommerce.openTicketRefereeSession(room.code, 1);
+  if (invited) {
+    window.cloudSync={...window.cloudSync,subscribePublic(code,callback){
+      window.sendResult=callback;return ()=>{window.sendResult=null;};
+    }};
+    return BXHCommerce.openTicketRefereeSession(room.code,1);
+  }
   Object.assign(BXHCommerce.context(), {
     view: 'ticket-manage', ownedPtn: {code: room.code},
     roomManageOpen: true, ticketRoomOpen: true, ticketRoom: structuredClone(room)
@@ -189,8 +195,38 @@ async function verify(browser, role, width) {
       await page.locator('.ptn-finish strong').filter({hasText:'結算成功'}).waitFor({timeout:8000});
       assert.deepEqual(await page.locator('.ptn-finish dd').allTextContents(),['測試甲','測試乙']);
       assert.equal(await page.evaluate(()=>scoreRequests.filter(p=>p.command==='confirm').length),1);
+      const podium=page.getByRole('dialog',{name:'王者榮耀・賽事最終排名'});
+      await podium.waitFor({timeout:3500});
+      assert.equal(await podium.locator('.hoc-champion-name').innerText(),'測試甲');
+      assert.equal(await podium.locator('.hoc-rank-silver .hoc-rank-name').innerText(),'測試乙');
+      assert.equal(await podium.locator('.hoc-rank-bronze').count(),0);
+      await page.evaluate(()=>Object.defineProperty(navigator,'share',{value:async obj=>{window.shared=obj;}}));
+      await podium.getByLabel('分享賽事').click();
+      assert.equal(await page.evaluate(()=>window.shared.url),'https://arena.test/?code=PTN-TST001&entry=result');
+      await podium.getByText('查看賽事紀錄').click();
+      assert.match(await podium.locator('ol').innerText(),/4 : 1/);
+      await podium.getByText('再次播放慶祝動畫').click();
+      await podium.locator('.celebration-fx > *').first().waitFor({state:'attached'});
+      await podium.getByText('關閉排名畫面').click();
+      await podium.waitFor({state:'hidden'});
+      await page.evaluate(()=>render());
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+      assert.equal(await podium.count(),0);
+      await page.getByText('查看王者榮耀').click();
+      await podium.getByText('查看完整對戰表').click();
+      await page.waitForFunction(()=>activeTab==='bracket');
       await verifyCompletedRoom(page,width);
       await verifyLiveBracketRowSizes(page);
+    }else{
+      await page.getByText('計分已關閉，等待公開賽果。').waitFor({timeout:4000});
+      await page.evaluate(()=>window.sendResult({id:'fixture-id',cloudCode:'PTN-TST001',archiveStatus:'completed',
+        settlementPhase:'completed',championId:'a',players:[{id:'a',name:'甲'},{id:'b',name:'乙'}],
+        matches:[{bracket:'SE',round:0,completed:true,a:{playerId:'a'},b:{playerId:'b'},winnerId:'a',scoreA:4,scoreB:1}]},15));
+      await page.locator('.ptn-podium .hoc-champion-name').waitFor({timeout:4000});
+      assert.equal(await page.locator('.ptn-podium .hoc-champion-name').innerText(),'甲');
+      await page.keyboard.press('Escape');
+      await page.locator('.ptn-podium').waitFor({state:'detached'});
+      assert.equal(await page.locator('[data-command="score"]').count(),0);
     }
     console.log('PASS PTN score acknowledgement and confirmation', role, width + 'px');
   } finally {

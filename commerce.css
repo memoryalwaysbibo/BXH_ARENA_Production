@@ -178,3 +178,14 @@
   .commerce-ptn-management>.ptn-finish-nav{gap:6px}
   .commerce-ptn-management>.ptn-finish-nav .btn{padding:8px;font-size:13px;min-height:44px}
 }
+.ptn-finish [data-podium]{display:block;width:calc(100% - 36px);margin:0 18px 16px}
+dialog.ptn-podium{border:0;margin:0;padding:0;width:100%;height:100%;max-width:none;max-height:none;background:var(--obsidian);color:var(--ivory)}
+body:has(dialog.ptn-podium[open]){overflow:hidden}
+.ptn-podium .celebration-overlay{overscroll-behavior:contain;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.ptn-podium .hoc-rank-name,.ptn-podium .hoc-champion-name{white-space:normal;overflow-wrap:anywhere;word-break:normal}
+.ptn-podium [data-close]{flex-basis:100%;max-width:none}
+.ptn-podium ol{flex-basis:100%;padding:0;margin:0}
+.ptn-podium li{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;padding:12px;border-bottom:1px solid #ffffff26;overflow-wrap:anywhere}
+.ptn-podium li b{color:var(--champagne-gold)}
+.ptn-podium li span:first-child{text-align:right}
+.ptn-podium li span:last-child{text-align:left}

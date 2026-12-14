@@ -14990,8 +14990,7 @@ function medalSvg(rankColor){
   </svg>`;
 }
 
-function renderCelebrationOverlay(){
-  const d = celebrationData;
+function renderCelebrationOverlay(d=celebrationData,ticketActions=""){
   if(!d) return "";
   const hasAnyRank = d.championId || d.runnerUpId || d.thirdId || d.fourthId || d.thirdLabel;
   if(!hasAnyRank){
@@ -15023,7 +15022,7 @@ function renderCelebrationOverlay(){
     thirdCard = rankCard("hoc-rank-bronze", "季軍", "THIRD", d.thirdName, "#8A6428");
   } else if(d.thirdLabel){
     thirdCard = rankCard("hoc-rank-bronze", "並列季軍", "THIRD", d.thirdLabel, "#8A6428");
-  } else {
+  } else if(!ticketActions){
     thirdCard = rankCard("hoc-rank-bronze", "季軍", "THIRD", "尚未產生名次", "#8A6428");
   }
   const runnerCard = rankCard("hoc-rank-silver", "亞軍", "RUNNER-UP", d.runnerUpName || "尚未產生名次", "#D7DCE3");
@@ -15043,7 +15042,7 @@ function renderCelebrationOverlay(){
         <div class="celeb-title">王者榮耀・賽事最終排名</div>
         <div class="celeb-event-name" style="display:flex;align-items:center;justify-content:center;gap:10px;">
           <span title="${esc(d.name)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60vw;">${esc(d.name)}</span>
-          <button class="share-btn" data-action="open-share-modal" title="分享賽事" aria-label="分享賽事" style="width:36px;height:36px;">${SHARE_ICON_SVG}</button>
+          <button class="share-btn" ${ticketActions?'data-share':'data-action="open-share-modal"'} title="分享賽事" aria-label="分享賽事" style="width:36px;height:36px;">${SHARE_ICON_SVG}</button>
         </div>
       </div>
 
@@ -15063,16 +15062,75 @@ function renderCelebrationOverlay(){
         ${fourthCard}
       </div>
 
-      <div class="hoc-actions">
+      <div class="hoc-actions">${ticketActions||`
         <button class="hoc-btn hoc-btn-primary" data-action="celeb-view-bracket">查看完整對戰表</button>
         <button class="hoc-btn hoc-btn-secondary" data-action="celeb-view-history">查看賽事紀錄</button>
         <button class="hoc-btn hoc-btn-secondary" data-action="celeb-view-bracket">查看積分排行</button>
         <button class="hoc-btn hoc-btn-secondary" data-action="replay-fireworks">再次播放慶祝動畫</button>
         <button class="hoc-btn hoc-btn-secondary" data-action="close-celebration">關閉排名畫面</button>
-      </div>
+      `}</div>
     </div>
   </div>`;
 }
+
+// Use the official podium without switching the active tournament or its history.
+window.BXHTicketCelebration = {
+  show(d,room,trigger){
+    if(document.getElementById('celebration-overlay')||!trigger.isConnected)return;
+    const dialog=document.createElement('dialog');
+    dialog.className='ptn-podium';
+    dialog.setAttribute('aria-label','王者榮耀・賽事最終排名');
+    const games=room.bracket.filter(m=>m.completed&&!m.isBye&&m.a&&m.b);
+    const records=games.map(m=>`<li><span>${esc(m.a.name)}</span><b>${esc(m.scoreA)} : ${esc(m.scoreB)}</b><span>${esc(m.b.name)}</span></li>`).join('');
+    dialog.innerHTML=renderCelebrationOverlay(d,`
+      ${room.scoped?`<a class="hoc-btn hoc-btn-primary" href="${esc(buildTournamentEntryUrl(room.code,'bracket'))}" target="_blank" rel="noopener">查看完整對戰表</a>`:
+      '<button class="hoc-btn hoc-btn-primary" data-action="switch-tab" data-tab="bracket">查看完整對戰表</button>'}
+      <button class="hoc-btn hoc-btn-secondary" data-records aria-expanded="false">查看賽事紀錄</button>
+      ${room.scoped?'':'<button class="hoc-btn hoc-btn-secondary" data-action="switch-tab" data-tab="ladder">查看積分排行</button>'}
+      <button class="hoc-btn hoc-btn-secondary" data-replay>再次播放慶祝動畫</button>
+      <button class="hoc-btn hoc-btn-secondary" data-close>關閉排名畫面</button>
+      <ol hidden>${records}</ol>`);
+    const overlay=dialog.querySelector('.celebration-overlay');
+    const actor=currentAuthUid(),key=trigger.dataset.podium;
+    const source=()=>document.querySelector('.ptn-finish [data-podium]');
+    const observer=new MutationObserver(()=>{
+      if(source()?.dataset.podium!==key||currentAuthUid()!==actor)dialog.close();
+    });
+    dialog.addEventListener('close',()=>{
+      observer.disconnect();
+      clearFireworks();
+      dialog.remove();
+      if(source()?.dataset.podium===key)source().focus({preventScroll:true});
+    },{once:true});
+    dialog.addEventListener('click',async event=>{
+      const button=event.target.closest('button');
+      if(!button)return;
+      if(button.matches('[data-close],[data-tab]'))dialog.close();
+      if(button.matches('[data-replay]')){overlay.scrollTop=0;playFireworks();}
+      if(button.matches('[data-records]')){
+        const list=dialog.querySelector('ol');
+        list.hidden=!list.hidden;
+        button.setAttribute('aria-expanded',String(!list.hidden));
+        button.textContent=list.hidden?'查看賽事紀錄':'收合賽事紀錄';
+        if(!list.hidden)list.scrollIntoView({block:'nearest'});
+      }
+      if(button.matches('[data-share]')){
+        const url=buildTournamentEntryUrl(room.code,'result');
+        if(!url)return;
+        try{
+          if(navigator.share)await navigator.share({title:d.name,url});
+          else{await navigator.clipboard.writeText(url);button.textContent='已複製';}
+        }catch(e){if(e.name!=='AbortError')window.prompt('複製賽果連結',url);}
+      }
+    });
+    document.body.append(dialog);
+    observer.observe(document.getElementById('app'),{subtree:true,childList:true});
+    dialog.showModal();
+    overlay.scrollTop=0;
+    playFireworks();
+    return true;
+  }
+};
 
 /* ==== auth screens ==== */
 function authShellOpen(subtitle, contentClass="", shellClass=""){

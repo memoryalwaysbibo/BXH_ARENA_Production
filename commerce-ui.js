@@ -382,12 +382,12 @@ async function openTicketRefereeSession(code,station){
  if(c!==context()||c.refereeOpenAttempt!==attempt||actor!==currentAuthUid())throw Error('permission-denied');
  if(room.code!==code||!room.roomId||room.refereeSeatControl?.version!==1||!Object.keys(room.refereeSeatControl.courts||{}).length||station&&!room.refereeSeatControl.courts[station])throw Error('referee-room-unavailable');
  c.refereeSession?.unsubscribe?.();c.refereeHostListener?.unsubscribe?.();c.refereeHostListener=null;
- const session=c.refereeSession={code,actor,roomId:room.roomId,room:{...room,scoped:true},busy:false,error:'',pending:null,lastVersion:Number(room.updatedAt||0)};
+ const session=c.refereeSession={code,actor,name:room.name,roomId:room.roomId,room:{...room,scoped:true},busy:false,error:'',pending:null,lastVersion:Number(room.updatedAt||0)};
  session.unsubscribe=window.cloudSync?.subscribePublic?.(code,(_public,version)=>{
   if(c!==context()||c.refereeSession!==session||!Number.isFinite(Number(version))||Number(version)<session.lastVersion)return;
   const result=publicTicketResult(session,_public);
-  if(result){session.result=result;session.lastVersion=Number(version);session.error='';render();return;}
-  if(Number(version)===session.lastVersion)return;
+  if(result){session.result={...result,code:session.code,roomId:session.roomId,name:session.name,scoped:true};session.lastVersion=Number(version);session.error='';render();return;}
+  if(session.result||session.awaitingSettlement||Number(version)===session.lastVersion)return;
   session.pendingVersion=Math.max(session.pendingVersion||0,Number(version));
   drainTicketRefereeRefresh(session);
  });render();
@@ -401,8 +401,20 @@ async function refreshTicketRefereeSession(session){
  const c=context();if(c.refereeSession!==session||session.actor!==currentAuthUid())return;
  try{
   const room=await ticketInviteCommand({action:'view',code:session.code,operationId:crypto.randomUUID()});
-  if(c===context()&&c.refereeSession===session){if(room.code!==session.code||room.roomId!==session.roomId||room.refereeSeatControl?.version!==1)throw Error('ticket-binding-invalid');session.room={...room,scoped:true};session.lastVersion=Math.max(session.lastVersion,Number(room.updatedAt||0));session.error='';}
- }catch(e){if(c===context()&&c.refereeSession===session){if(session.result)return;session.room=null;session.error='裁判台讀取失敗，請重新整理或返回。';if(/permission-denied|not-event-staff|room-read-only|ticket-binding-invalid/.test(String(e?.message||e)))session.unsubscribe?.();}}
+  if(c===context()&&c.refereeSession===session){if(room.code!==session.code||room.roomId!==session.roomId||room.refereeSeatControl?.version!==1)throw Error('ticket-binding-invalid');session.awaitingSettlement=false;session.room={...room,scoped:true};session.lastVersion=Math.max(session.lastVersion,Number(room.updatedAt||0));session.error='';}
+ }catch(e){
+  if(c!==context()||c.refereeSession!==session||session.result)return;
+  session.room=null;
+  // The scoring grant closes as soon as a champion exists. Keep the public
+  // result subscription until settlement, without restoring any seat controls.
+  if(/room-read-only/.test(String(e?.message||e))){
+   session.awaitingSettlement=true;
+   session.error='計分已關閉，等待公開賽果。';
+   return;
+  }
+  session.error='裁判台讀取失敗，請重新整理或返回。';
+  if(/permission-denied|not-event-staff|ticket-binding-invalid/.test(String(e?.message||e)))session.unsubscribe?.();
+ }
 }
 async function scopedTicketMutation(data){
  const c=context(),session=c.refereeSession;if(!session||session.actor!==currentAuthUid()||session.busy)return;
@@ -523,6 +535,24 @@ function publicTicketResult(room,state){
    winnerId:m.winnerId,scoreA:m.scoreA,scoreB:m.scoreB,forfeit:m.forfeit
   }))};
 }
+function ticketPodiumButton(room,data){
+ if(!isPtnCode(room.code)||!room.roomId||room.phase!=='done'||!data.championId||!window.BXHTicketCelebration)return '';
+ const c=context(),key=JSON.stringify([room.code,room.roomId]);
+ const storage='bxh.ptn.podium:'+currentAuthUid()+':'+key;
+ requestAnimationFrame(()=>{
+  const button=document.querySelector('.ptn-finish [data-podium]');
+  if(c!==context()||button?.dataset.podium!==key)return;
+  const show=()=>window.BXHTicketCelebration.show(data,room,button);
+  button.onclick=show;
+  if(c.loading||c.busy||c.pending||c.refereeSession?.busy||c.refereeSession?.pending||document.querySelector('dialog[open]'))return;
+  if(c.lastPodium===key)return;
+  try{if(sessionStorage.getItem(storage))return;}catch{}
+  if(!show())return;
+  c.lastPodium=key;
+  try{sessionStorage.setItem(storage,'1');}catch{}
+ });
+ return `<button type="button" class="btn btn-primary" data-podium="${esc(key)}">查看王者榮耀</button>`;
+}
 function ticketResultPanel(room){
  const done=room.phase==='done';
  const matches=Array.isArray(room.bracket)?room.bracket:[];
@@ -536,19 +566,27 @@ function ticketResultPanel(room){
   return null;
  }
  const result=outcome(final);
+ const podiumData={name:room.name||room.code};
  const ranks=[];
  const add=(label,players)=>{if(players.length)ranks.push(`<div><dt>${label}</dt><dd>${players.map(p=>esc(p.name)).join('、')}</dd></div>`);};
  let score='';
  if(result&&(!room.championName||room.championName===result[0].name)){
   const [winner,runner,a,b]=result;
+  Object.assign(podiumData,{championId:winner.id,championName:winner.name,runnerUpId:runner.id,runnerUpName:runner.name});
   add('冠軍',[winner]);add('亞軍',[runner]);
   if(!final.forfeit&&Number.isInteger(a)&&Number.isInteger(b)&&a!==b)score=`<span>決賽 <b>${a} : ${b}</b></span>`;
   const bronze=matches.find(m=>m.bracket==='BZ'),podium=outcome(bronze);
-  if(podium){add('季軍',[podium[0]]);add('殿軍',[podium[1]]);}
+  if(podium){
+   Object.assign(podiumData,{thirdId:podium[0].id,thirdName:podium[0].name,fourthId:podium[1].id,fourthName:podium[1].name});
+   add('季軍',[podium[0]]);add('殿軍',[podium[1]]);}
   for(let round=last-1;round>=0;round--){
    if(bronze&&round===last-1)continue;
    const eliminated=rounds.filter(m=>m.round===round).map(m=>outcome(m)?.[1]).filter(Boolean);
-   add(round===last-1?'四強':(2**(last-round+1))+' 強',eliminated);
+   if(round===last-1){
+    if(eliminated.length===1)Object.assign(podiumData,{thirdId:eliminated[0].id,thirdName:eliminated[0].name});
+    else podiumData.thirdLabel=eliminated.map(p=>p.name).join('、');
+    add(eliminated.length===1?'季軍':'並列季軍',eliminated);
+   }else add((2**(last-round+1))+' 強',eliminated);
   }
  }else if(room.championName)add('冠軍',[{name:room.championName}]);
  const points=room.ladderSettlementStatus==='not-awarded'?
@@ -557,6 +595,7 @@ function ticketResultPanel(room){
   <header role="status"><strong><i aria-hidden="true">${done?'✓':'…'}</i>${done?'結算成功':'結算中'}</strong>${score}</header>
   <h3>${done?'最終排名':'目前賽果'}</h3>
   ${ranks.length?`<dl>${ranks.join('')}</dl>`:''}
+  ${ticketPodiumButton(room,podiumData)}
   ${!done?'<p>正在等待系統確認結算，完成後會自動更新。</p>':ranks.length<2?'<p>完整名次尚未取得，請重新整理。</p>':points?`<p>${points}</p>`:''}
  </section>`;
 }
