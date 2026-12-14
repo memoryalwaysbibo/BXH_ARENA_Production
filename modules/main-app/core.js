@@ -5549,7 +5549,7 @@ function lobbyNodeKey(node){
   if(node.hasAttribute("data-lobby-section"))return "section:"+node.getAttribute("data-lobby-section");
   if(node.id)return "id:"+node.id;
   if(node.hasAttribute("data-lobby-root"))return "lobby";
-  if(node.hasAttribute("data-action"))return "action:"+[node.getAttribute("data-action"),node.getAttribute("data-code"),node.getAttribute("data-id"),node.getAttribute("data-player-id"),node.getAttribute("data-section"),node.getAttribute("data-tab"),node.getAttribute("data-value")].join(":");
+  if(node.hasAttribute("data-action"))return "action:"+[node.getAttribute("data-action"),node.getAttribute("data-code"),node.getAttribute("data-id"),node.getAttribute("data-player-id"),node.getAttribute("data-section"),node.getAttribute("data-tab")||node.getAttribute("data-card-route"),node.getAttribute("data-value")].join(":");
   return "";
 }
 function rememberLobbyTemplate(node,template=node){
@@ -24935,7 +24935,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="player-switch-tab"){
     accountMenuOpen=false;
     mailboxContext().open=false;
-    let newTab = target.getAttribute("data-tab");
+    let newTab = target.getAttribute("data-tab") || target.getAttribute("data-card-route");
     if(newTab==="clash"&&!hunterClashEntry?.visible())return;
     if(newTab==="team-preview"&&!window.BXHTeamAdminPreview?.visible?.())return;
     if(newTab==="find") newTab="home"; // legacy v13.23.x cached/action compatibility

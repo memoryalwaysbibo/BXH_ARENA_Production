@@ -84,7 +84,7 @@ window.BXHPlayerCard=(()=>{
   if(!window.BXHTeamAdminPreview?.visible?.())return '<span class="hc-side">戰隊</span>';
   const t=teamOwner===currentAuthUid()?team:undefined;
   const emblem=/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]*={0,2}$/.test(t?.emblemSource||'')?'<img alt="" src="'+esc(t.emblemSource)+'">':t?window.BXHTeamEmblemPresets?.render(t.preset)||'':'';
-  return '<button class="hc-side" data-action="player-switch-tab" data-tab="team-preview" data-card-team><span>'+emblem+'</span><span>'+esc(t?.name||(t===null?'未加入':'戰隊'))+'</span></button>';
+  return '<button class="hc-side" data-action="player-switch-tab" data-card-route="team-preview" data-card-team><span>'+emblem+'</span><span>'+esc(t?.name||(t===null?'未加入':'戰隊'))+'</span></button>';
  }
  function updateTeam(uid,t){
   if(!uid||uid!==currentAuthUid())return;
@@ -106,10 +106,10 @@ window.BXHPlayerCard=(()=>{
   const avatar=p.avatarUrl?'<img alt="" src="'+esc(p.avatarUrl)+'">':ROLE_ICON_PLAYER;
   return `<div class="hunter-card">
    <button data-action="hc-avatar" aria-label="頭像與頭像框"><span class="hc-face ${frame==='ice'?'ice':frame==='none'?'plain':''}">${avatar}</span></button>
-   <button data-action="player-switch-tab" data-tab="profile" data-card-title aria-label="我的稱號">${title&&earnedTitleIds().has(title.id)?art(titleArtworkPath(title.name,titleTierClass(title)),titleDisplayName(title.name)):'我的稱號'}</button>
-   <button class="hc-side" data-action="player-switch-tab" data-tab="ladder" aria-label="天梯排行"><span>${r?art('assets/rank-badges/rank-'+r.b+'.webp',''):'◇'}</span><span>${r?'NO.'+esc(String(r.n)):'排行'}</span></button>
+   <button data-action="player-switch-tab" data-card-route="profile" data-card-title aria-label="我的稱號">${title&&earnedTitleIds().has(title.id)?art(titleArtworkPath(title.name,titleTierClass(title)),titleDisplayName(title.name)):'我的稱號'}</button>
+   <button class="hc-side" data-action="player-switch-tab" data-card-route="ladder" aria-label="天梯排行"><span>${r?art('assets/rank-badges/rank-'+r.b+'.webp',''):'◇'}</span><span>${r?'NO.'+esc(String(r.n)):'排行'}</span></button>
    ${account}
-   <button data-action="player-switch-tab" data-tab="stats" data-card-grade aria-label="獵人執照">${g?art('assets/hunter-ranks/license-v911/'+g.tier+'.png',g.label):'獵人執照'}</button>
+   <button data-action="player-switch-tab" data-card-route="stats" data-card-grade aria-label="獵人執照">${g?art('assets/hunter-ranks/license-v911/'+g.tier+'.png',g.label):'獵人執照'}</button>
    ${teamHtml()}
   </div>`;
  }
