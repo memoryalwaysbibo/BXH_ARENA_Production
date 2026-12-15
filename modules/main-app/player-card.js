@@ -100,10 +100,8 @@ window.BXHPlayerCard=(()=>{
   const content=url?'<img alt="'+esc(label)+'" src="'+esc(url)+'">':text;
   return '<span class="hc-art" data-hc="'+esc(path)+'">'+content+'</span>';
  }
- function hydrate(){
-  const card=document.querySelector('.hunter-card');
-  if(!card)return;
-  mountedTeam=card.querySelector('[data-card-team]');
+ function hydrateArt(card){
+
   for(const el of card.querySelectorAll('.hc-art[data-hc]')){
    const path=el.dataset.hc,hash=window.BXHCardArt?.[path];
    if(!hash||el.querySelector('img'))continue;
@@ -119,6 +117,105 @@ window.BXHPlayerCard=(()=>{
     if(!url||!el.isConnected||el.dataset.hc!==path||el.querySelector('img'))return;
     const img=new Image();img.alt=el.textContent;img.src=url;el.replaceChildren(img);window.BXHStartup?.visual?.();
    });
+  }
+ }
+ function hydrate(){
+  const card=document.querySelector('.hunter-card');
+  if(!card)return;
+  mountedTeam=card.querySelector('[data-card-team]');
+  hydrateArt(card);
+  const button=card.nextElementSibling?.querySelector('[data-honor-refresh]');
+  if(!button||!honor||honor.uid!==currentAuthUid())return;
+  button.onclick=()=>refreshHonor(honor,true);
+  showStatus(card,honor);
+  checkHonor();
+ }
+ const day=ms=>Math.floor((ms+10800000)/86400000);
+ const gradeNames={ungraded:'未分級',e:'E 級獵人',d:'D 級獵人',c:'C 級獵人',b:'B 級獵人',a:'A 級獵人',s:'S 級獵人',national:'國家級獵人',pending:'對手資料待核對'};
+ let honor=null,timer;
+ function validC(c){
+  return c&&Number.isSafeInteger(c.at)&&c.at>0&&
+   (c.grade===null||Object.hasOwn(gradeNames,c.grade))&&
+   (c.rank===null||(Number.isSafeInteger(c.rank?.n)&&c.rank.n>0&&/^(bronze|silver|gold|platinum|diamond|master|grandmaster|legend)$/.test(c.rank.b)))&&
+   (c.team===null||(typeof c.team?.id==='string'&&typeof c.team.name==='string'))&&
+   (c.title===null||(typeof c.title?.id==='string'&&typeof c.title.name==='string'));
+ }
+ function context(uid,p){
+  if(!uid||typeof window.cloudSync?.readPlayerHonorC!=='function'){honor=null;clearTimeout(timer);return null}
+  if(honor?.uid!==uid){
+   clearTimeout(timer);
+   const stored=local('honor-C1');
+   honor={uid,c:validC(stored)?stored:null,next:0,busy:false,error:false};
+  }
+  honor.profile=p;
+  return honor;
+ }
+ function titleC(c,p){
+  const t=c.title;
+  if(!t||p.titleDisplayEnabled===false||p.equippedTitleId!==t.id)return '我的稱號';
+  if(engagementSnapshot&&engagementSnapshotUid===currentAuthUid()&&!earnedTitleIds().has(t.id))return '我的稱號';
+  const name=titleDisplayName(t.name);
+  return art(titleArtworkPath(name,titleTierClass(t)),name);
+ }
+ function rankC(r){
+  return '<span>'+(r?art('assets/rank-badges/rank-'+r.b+'.webp',''):'◇')+'</span><span>'+(r?'NO.'+esc(String(r.n)):'未上榜')+'</span>';
+ }
+ function gradeC(g){
+  return g?art('assets/hunter-ranks/license-v911/'+g+'.png',gradeNames[g]):'獵人執照';
+ }
+ function teamC(t){
+  return '<span>'+(teamOwner===currentAuthUid()&&t&&team?.id===t.id?team.emblem||'':'')+'</span><span>'+esc(t?t.name:'未加入')+'</span>';
+ }
+ function showStatus(card,state){
+  const bar=card?.nextElementSibling;
+  const button=bar?.querySelector('[data-honor-refresh]');
+  if(!button)return;
+  button.disabled=state.busy;
+  const status=bar.querySelector('[data-honor-status]');
+  status.textContent=state.busy?'更新中…':state.error?'更新失敗，可重試':state.c?'更新於 '+new Date(state.c.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+ }
+ function currentCard(state){
+  if(honor!==state||currentAuthUid()!==state.uid)return null;
+  const card=document.querySelector('.hunter-card');
+  return card?.dataset.honorUid===state.uid?card:null;
+ }
+ function scheduleHonor(state){
+  clearTimeout(timer);
+  const next=(day(Date.now())+1)*86400000-10800000;
+  timer=setTimeout(checkHonor,Math.max(50,(state.error&&(!state.c||day(state.c.at)!==day(Date.now()))?Math.min(next,state.next):next)-Date.now()+20));
+ }
+ function checkHonor(){
+  const state=honor;
+  if(!state||!currentCard(state)||document.hidden||state.busy)return;
+  if((!state.c||day(state.c.at)!==day(Date.now()))&&Date.now()>=state.next)void refreshHonor(state,false);
+  else scheduleHonor(state);
+ }
+ document.addEventListener('visibilitychange',checkHonor);
+ async function refreshHonor(state,force){
+  const card=currentCard(state);
+  if(!card||state.busy)return;
+  state.busy=true;state.error=false;showStatus(card,state);
+  try{
+   const c=await window.cloudSync.readPlayerHonorC(force);
+   if(!validC(c))throw Error('invalid-honor');
+   if(honor!==state||currentAuthUid()!==state.uid)return;
+   state.c=c;local('honor-C1',c);
+   const active=currentCard(state);
+   if(active){
+    active.querySelector('[data-card-title]').innerHTML=titleC(c,state.profile);
+    active.querySelector('[data-card-route="ladder"]').innerHTML=rankC(c.rank);
+    active.querySelector('[data-card-grade]').innerHTML=gradeC(c.grade);
+    const cell=active.querySelector('[data-card-team]');
+    if(cell)cell.innerHTML=teamC(c.team);
+    hydrateArt(active);
+   }
+  }catch{state.error=true;state.next=Date.now()+60000}
+  finally{
+   state.busy=false;
+   if(honor===state&&currentAuthUid()===state.uid){
+    showStatus(currentCard(state),state);
+    scheduleHonor(state);
+   }
   }
  }
  function equipped(p,uid){
@@ -160,6 +257,7 @@ window.BXHPlayerCard=(()=>{
   if(previous!==undefined&&previous?.name===next?.name&&previous?.emblem===next?.emblem)return;
   const el=document.querySelector('[data-card-team]');
   if(el&&el===mountedTeam&&window.BXHTeamAdminPreview?.visible?.()){
+   if(honor?.uid===currentAuthUid()&&honor.c){el.innerHTML=teamC(honor.c.team);return}
    el.firstElementChild.innerHTML=next?.emblem||'';
    el.lastElementChild.textContent=next?.name||(next===null?'未加入':'戰隊');
    window.BXHStartup?.visual?.();
@@ -233,6 +331,7 @@ window.BXHPlayerCard=(()=>{
   const uid=currentAuthUid();
   restoreTeam(uid);
   if(team&&!team.emblem)team.emblem=window.BXHTeamEmblemPresets?.render(team.preset)||'';
+  if(honor?.uid===uid&&honor.c)return '<button class="hc-side" data-action="player-switch-tab" data-card-route="team-preview" data-card-team>'+teamC(honor.c.team)+'</button>';
   return '<button class="hc-side" data-action="player-switch-tab" data-card-route="team-preview" data-card-team><span>'+ (team?.emblem||'')+'</span><span>'+esc(team?.name||(team===null?'未加入':'戰隊'))+'</span></button>';
  }
  async function updateTeam(uid,t,readEmblem){
@@ -298,23 +397,24 @@ window.BXHPlayerCard=(()=>{
  let rankedSource,rankedUid,rank;
  function html(p,account){
   const uid=currentAuthUid();
-  if(rankedSource!==ladderPublicData.players||uid!==rankedUid){
+  const state=context(uid,p),c=state?.c;
+  if(!c&&(rankedSource!==ladderPublicData.players||uid!==rankedUid)){
    rankedSource=ladderPublicData.players;rankedUid=uid;
    rank=rankedSource?.length?rankLadderRows(rankedSource.filter(r=>r.seasonPoints>0)).find(r=>r.uid===uid):null;
    if(ladderPublicLoaded)local('rank',rank?{n:rank.__rank,b:ladderDisplayTier(rank)==='BXH 傳說'?'legend':['unranked','bronze','silver','gold','platinum','diamond','master','grandmaster'][LADDER_TIER_INDEX[ladderTierFromPoints(rank.seasonPoints)]]}:null);
   }
   const r=local('rank'),g=local('grade');
-  const title=equipped(p,uid);
+  const title=c?titleC(c,p):equipped(p,uid);
   const frame=local('frame');
   const avatar=p.avatarUrl?'<img alt="" src="'+esc(p.avatarUrl)+'">':ROLE_ICON_PLAYER;
-  return `<div class="hunter-card">
+  return `<div class="hunter-card" data-honor-uid="${esc(uid||'')}">
    <button data-action="hc-avatar" aria-label="頭像與頭像框"><span class="hc-face ${frame==='ice'?'ice':frame==='none'?'plain':''}">${avatar}</span></button>
    <button data-action="player-switch-tab" data-card-route="profile" data-card-title aria-label="我的稱號">${title}</button>
-   <button class="hc-side" data-action="player-switch-tab" data-card-route="ladder" aria-label="天梯排行"><span>${r?art('assets/rank-badges/rank-'+r.b+'.webp',''):'◇'}</span><span>${r?'NO.'+esc(String(r.n)):'排行'}</span></button>
+   <button class="hc-side" data-action="player-switch-tab" data-card-route="ladder" aria-label="天梯排行">${c?rankC(c.rank):`<span>${r?art('assets/rank-badges/rank-'+r.b+'.webp',''):'◇'}</span><span>${r?'NO.'+esc(String(r.n)):'排行'}</span>`}</button>
    ${account}
-   <button data-action="player-switch-tab" data-card-route="stats" data-card-grade aria-label="獵人執照">${g?art('assets/hunter-ranks/license-v911/'+g.tier+'.png',g.label):'獵人執照'}</button>
+   <button data-action="player-switch-tab" data-card-route="stats" data-card-grade aria-label="獵人執照">${c?gradeC(c.grade):g?art('assets/hunter-ranks/license-v911/'+g.tier+'.png',g.label):'獵人執照'}</button>
    ${teamHtml()}
-  </div>`;
+  </div>${state?'<div class="hc-refresh"><small data-honor-status role="status"></small> <button type="button" data-honor-refresh class="btn btn-ghost btn-sm">刷新榮譽</button></div>':''}`;
  }
  function avatar(){
   const d=document.createElement('dialog');
