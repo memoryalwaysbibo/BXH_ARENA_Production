@@ -1,4 +1,6 @@
 'use strict';
+const General=require('./ticket-general.cjs');
+
 
 const {createHash,randomBytes}=require('node:crypto');
 const {signature}=require('../../modules/main-app/bracket-commit.js');
@@ -37,13 +39,13 @@ async function readReservedTicket({db,tx,room,pub,state,roomId,code,uid,grant,no
  if(!access||access.version!==1||access.ownerUid!==uid||access.roomId!==roomId||
     typeof access.ticketId!=='string'||!/^BXH-SO-[A-Z0-9]{24}$/.test(access.ticketId)||
     pub.ticketRoomVersion!==1||state.meta?.eventAuthority!=='ticket'||
-    [room.ladderMode,pub.ladderMode,state.meta?.ladderMode].some(mode=>mode!=='ranked'))throw Error('ticket-binding-invalid');
+    !General.boundMode(code,room,pub,state,JSON.parse(pub.bracketView)))throw Error('ticket-binding-invalid');
  const ref=db.doc('commerceTickets/'+access.ticketId);
  const settings=db.doc(ticketLifecyclePath(code));
  const [ticketSnap,releaseSnap]=await tx.getAll(ref,settings);
  const release=await resolveTicketGate(db,code,tx,releaseSnap.data()),ticket=ticketSnap.data();
  if(release?.enabled!==true||release.roomCode!==code||release.roomId!==roomId||release.ownerUid!==uid)throw Error('ticket-lifecycle-disabled');
- if(![1,2].includes(ticket?.version)||
+ if((ticket?.ptnLadderMode || 'ranked')!==room.ladderMode || ![1,2].includes(ticket?.version)||
     (room.ptnSettlementVersion===1)!==(ticket.version===2)||
     ticket.id!==access.ticketId||ticket.orderId!==access.ticketId||ticket.status!=='reserved'||
     ticket.ownerUid!==uid||ticket.boundRoomCode!==code||ticket.boundRoomId!==roomId||ticket.usedAt||
@@ -316,7 +318,7 @@ function createTicketForfeitHandler({db,enabled=async()=>false,clock=Date.now}){
    }
    if(gate.enabled!==true||!registrationQueueOwnsRoom(room)||!await enabled(code,tx))throw Error('ticket-lifecycle-disabled');
    if(room.tournamentPhase!=='live'||pub.tournamentPhase!=='live'||!state.startedAt||!state.rosterLocked||
-      state.championId||[room,pub,state].some(doc=>doc.systemClosed||doc.eventCancelled||doc.deletionStatus||
+      (state.championId&&!General.awaitingLastMatch(state))||[room,pub,state].some(doc=>doc.systemClosed||doc.eventCancelled||doc.deletionStatus||
        ['completed','archived'].includes(doc.archiveStatus)||'scoreStorage' in doc||'scoreBucketProjection' in doc)||
       state.meta?.eventCancelled||state.meta?.eventAuthority!=='ticket'||state.meta?.formatType!=='single')throw Error('forfeit-room-not-live');
    const match=state.matches.find(candidate=>candidate.id===matchId);
@@ -345,8 +347,9 @@ function createTicketForfeitHandler({db,enabled=async()=>false,clock=Date.now}){
    projectTicketMatchChanges(state,mirror,updatedAt);
    const fence=room.qrCheckinManaged===true?advanceQrCheckinFence(room,state):{};
    const courtFields=projectTicketCourtState(room,state,mirror,authority.ownerUid,previousStations,now);
-   tx.update(roomRef,{...fence,...courtFields,updatedAt,data:JSON.stringify(state)});
-   tx.update(publicRef,{...fence,updatedAt,bracketView:JSON.stringify(mirror)});
+   const closure=await General.finishGeneral({db,tx,code,room,pub,state,mirror,now:updatedAt,operation,confirmed:action==='ticket-room-forfeit'||input.command==='confirm'});
+   tx.update(roomRef,{...fence,...courtFields,...closure,updatedAt,data:JSON.stringify(state)});
+   tx.update(publicRef,{...fence,...closure,updatedAt,bracketView:JSON.stringify(mirror)});
    const result={ok:true,matchId,winnerId:decision.winnerId,loserId:decision.loserId};
    tx.create(operation,{requestHash,result,actorUid:uid,at:now,partialScore});
    return result;
@@ -383,6 +386,13 @@ function createTicketScoreHandler({db,enabled=async()=>false,clock=Date.now}){
    if(!scoped)authority=await authorizeTicketManager(tx,db,{uid,user,room,gate,code,now});
    if(!room||!pub||!gate)throw Error('ticket-binding-invalid');
    const state=JSON.parse(room.data),mirror=JSON.parse(pub.bracketView);
+   if(scoped && prior.exists && room.ladderMode==='general' && room.tournamentPhase==='done' &&
+      pub.tournamentPhase==='done' && room.ticketAccessV1?.roomId===roomId && state.id===roomId &&
+      mirror.id===roomId && gate.roomId===roomId && prior.data().actorUid===uid && user?.active!==false &&
+      room.refereeSeatsV1?.courts?.[station]?.main?.uid===uid){
+    if(prior.data().requestHash!==requestHash)throw Error('operation-conflict');
+    return {...prior.data().result,replayed:true};
+   }
    if(scoped){
     if(!ticketSeatReleaseEnabled((await tx.get(db.doc('systemConfig/refereeSeatsV1'))).data()))throw Error('ticket-invite-unavailable');
     authority=await resolveTicketRefereeAuthority({db,enabled,tx,room,publicRoom:pub,state,user,code,now});
@@ -402,7 +412,7 @@ function createTicketScoreHandler({db,enabled=async()=>false,clock=Date.now}){
    if(ticket?.status!=='consumed'||ticket.ownerUid!==authority.ownerUid||
       ticket.boundRoomCode!==code||ticket.boundRoomId!==roomId)throw Error('ticket-binding-invalid');
    if(room.tournamentPhase!=='live'||pub.tournamentPhase!=='live'||!state.startedAt||!state.rosterLocked||
-      state.championId||[room,pub,state].some(doc=>doc.systemClosed||doc.eventCancelled||doc.deletionStatus||
+      (state.championId&&!General.awaitingLastMatch(state))||[room,pub,state].some(doc=>doc.systemClosed||doc.eventCancelled||doc.deletionStatus||
        ['completed','archived'].includes(doc.archiveStatus)||'scoreStorage' in doc||'scoreBucketProjection' in doc)||
       state.meta?.eventCancelled||state.meta?.eventAuthority!=='ticket'||state.meta?.formatType!=='single'||
       state.meta?.battleMode!=='individual'||!Array.isArray(state.matches)||!Array.isArray(mirror.matches))throw Error('score-room-not-live');
@@ -459,8 +469,9 @@ function createTicketScoreHandler({db,enabled=async()=>false,clock=Date.now}){
    projectTicketMatchChanges(state,mirror,updatedAt);
    const fence=room.qrCheckinManaged===true?advanceQrCheckinFence(room,state):{};
    const courtFields=projectTicketCourtState(room,state,mirror,authority.ownerUid,previousStations,now);
-   tx.update(roomRef,{...fence,...courtFields,updatedAt,data:JSON.stringify(state)});
-   tx.update(publicRef,{...fence,updatedAt,bracketView:JSON.stringify(mirror)});
+   const closure=await General.finishGeneral({db,tx,code,room,pub,state,mirror,now:updatedAt,operation,confirmed:action==='ticket-room-forfeit'||input.command==='confirm'});
+   tx.update(roomRef,{...fence,...courtFields,...closure,updatedAt,data:JSON.stringify(state)});
+   tx.update(publicRef,{...fence,...closure,updatedAt,bracketView:JSON.stringify(mirror)});
    const result={ok:true,matchId,scoreA:Number(match.scoreA||0),scoreB:Number(match.scoreB||0),
     completed:!!match.completed,winnerId:match.winnerId||null,faultActions:Fault.snapshot(match),status:match.status};
    tx.create(operation,{requestHash,result,actorUid:uid,at:now});

@@ -600,7 +600,7 @@ function ticketResultPanel(room){
 }
 function ticketFinalStage(room){
  return room.phase==='done'||room.phase==='settling'||(room.phase==='live'&&(
-  !!room.championName||(!room.scoped&&room.bracket?.length>0&&room.bracket.every(m=>m.completed||m.isBye)&&
+  (!!room.championName&&!(room.ladderMode==='general'&&room.bracket?.some(m=>!m.completed&&!m.isBye)))||(!room.scoped&&room.bracket?.length>0&&room.bracket.every(m=>m.completed||m.isBye)&&
    room.bracket.some(m=>m.bracket==='SE'&&!m.isBye&&m.completed))));
 }
 function ticketCourtKey(room){
@@ -785,7 +785,7 @@ function ticketSettingsPage(c,room,pending,delegate,status){
   return `<form data-commerce-form="ticket-lobby-listing"><input type="hidden" name="lobbyListed" value="${listed}"><button class="btn btn-sm ${selected?'btn-primary':'btn-ghost'}" aria-pressed="${selected}" ${!lobbyEditable||pending?'disabled':''}>${listed?'ON':'OFF'}</button></form>`;
  }).join('')}</div></div>`;
  const start=localTime('startAt');
- const basic=`${lobby}${lockedChoices('賽事類型',['一般賽事','積分賽事'],'積分賽事')}
+ const basic=`${lobby}${lockedChoices('賽事類型',['一般賽事','積分賽事'],room.ladderMode==='general'?'一般賽事':'積分賽事')}
   <div class="settings-basic-stack">${locked('賽事名稱',room.name)}
   ${timeField('startDate','活動日期','date',start.slice(0,10))}
   <div class="review-two-col ptn-time-pair">${timeField('startTime','開賽時間','time',start.slice(11))}<label class="field">報到時間<span class="review-native-picker"><input type="text" disabled value="免報到"></span></label></div>
@@ -919,13 +919,16 @@ async function openPtnManagement(code,manual=false,archive=false){
  const room=await load('ticket-room-state');
  return room?.ok===true&&room.code===code;
 }
+function ticketModeField(mode){
+ return `<label>賽事類型<select name="ladderMode"><option value="ranked" ${mode!=='general'?'selected':''}>積分賽事</option><option value="general" ${mode==='general'?'selected':''}>一般賽事（不派天梯積分）</option></select></label>`;
+}
 function ticketRoomPanel(c){
  const back=`<button class="btn btn-ghost" data-action="commerce-ticket-back">${ticketManagementView(c)?'返回賽事管理':ticketCreationView(c)?'返回選券':'返回我的啟動券'}</button>`;
  const pending=c.loading||c.busy||!!c.pending;
  if(c.ticketDraft){
   const {ticket,...v}=c.ticketDraft;
   const time=(key,label)=>input(key,label,v[key],'datetime-local','data-minute-precision="true" required');
-  return `<section class="panel commerce">${back}<h2>選券建房</h2>${notices(c)}<p>${ptnCreation(c)?'建立時自動產生 PTN 房號':'房號 '+esc(pilotCode())}｜正取上限 ${Number(ticket.capacity)} 人</p><form data-commerce-form="ticket-room">${input('name','賽事名稱',v.name,'text','maxlength="80" required')}${input('location','場地',v.location,'text','maxlength="160"')}${input('stations','裁判台數',v.stations||1,'number','min="1" max="12" step="1" required')}${time('registrationOpenAt','報名開放（台灣時間）')}${time('registrationCloseAt','報名截止（台灣時間）')}${time('startAt','預定開賽（台灣時間）')}${window.BXH_LOBBY_LISTING_V1===true?`<label>大廳顯示<select name="lobbyListed"><option value="true" ${v.lobbyListed!=='false'?'selected':''}>ON</option><option value="false" ${v.lobbyListed==='false'?'selected':''}>OFF</option></select></label><p class="hint">只影響大廳顯示，不改變報名或房號查詢。</p>`:''}<button class="btn btn-primary" ${pending?'disabled':''}>建立房間並綁券</button></form></section>`;
+  return `<section class="panel commerce">${back}<h2>選券建房</h2>${notices(c)}<p>${ptnCreation(c)?'建立時自動產生 PTN 房號':'房號 '+esc(pilotCode())}｜正取上限 ${Number(ticket.capacity)} 人</p><form data-commerce-form="ticket-room">${ptnCreation(c)&&ticketSaleMode()?ticketModeField(v.ladderMode):''}${input('name','賽事名稱',v.name,'text','maxlength="80" required')}${input('location','場地',v.location,'text','maxlength="160"')}${input('stations','裁判台數',v.stations||1,'number','min="1" max="12" step="1" required')}${time('registrationOpenAt','報名開放（台灣時間）')}${time('registrationCloseAt','報名截止（台灣時間）')}${time('startAt','預定開賽（台灣時間）')}${window.BXH_LOBBY_LISTING_V1===true?`<label>大廳顯示<select name="lobbyListed"><option value="true" ${v.lobbyListed!=='false'?'selected':''}>ON</option><option value="false" ${v.lobbyListed==='false'?'selected':''}>OFF</option></select></label><p class="hint">只影響大廳顯示，不改變報名或房號查詢。</p>`:''}<button class="btn btn-primary" ${pending?'disabled':''}>建立房間並綁券</button></form></section>`;
  }
  const room=c.ticketRoom;
  if(room&&ticketManagementView(c)&&c.roomManageOpen)return ticketHostManagementPanel(c,room,pending,'registrations');
@@ -1050,6 +1053,7 @@ function ticketCreationPage(){
    ${notices(c)}${settingsCategoryNav()}
    <form data-commerce-form="ptn-create-details">
     ${block('basic','01','活動資訊','名稱、日期、時間與場地',`<div class="settings-basic-stack">
+      ${ticketModeField(v.ladderMode)}
       ${window.BXH_LOBBY_LISTING_V1===true?`<label>大廳顯示<select name="lobbyListed"><option value="true" ${v.lobbyListed!=='false'?'selected':''}>ON</option><option value="false" ${v.lobbyListed==='false'?'selected':''}>OFF</option></select></label>`:''}
       ${input('name','賽事名稱',v.name,'text','maxlength="80" required')}${time('startAt','預定開賽（台灣時間）')}${input('location','場地',v.location,'text','maxlength="160"')}</div>`)}
     ${block('battle','02','對戰架構','對戰形式、賽制與裁判台',`<p class="hint">個人戰｜單淘汰賽｜免報到</p><div class="field settings-station-highlight review-station-compact">${input('stations','裁判台數',v.stations||1,'number','min="1" max="12" step="1" required')}</div>`)}
@@ -1074,7 +1078,7 @@ function ticketCreationPage(){
   const status=c.tickets===null?'尚未取得持有狀態':available.length?`可用 ${available.length} 張`:'無可用票券';
   return `<button class="panel commerce-category btn ${enabled?'btn-primary':'btn-ghost'}" data-action="commerce-ticket-bind" data-id="${esc(first?.id||'')}" ${enabled?'':'disabled'}><strong>${capacity} 人</strong><span>${status}</span></button>`;
  }).join('');
- return `<section class="commerce"><div class="panel-title"><h2>新增賽事｜選券建房</h2>${ticketSaleMode()&&c.ptnCreateFormReady?'<p class="hint">建立積分賽需要一張符合人數的啟動券，請選擇持有的票券。</p><button class="btn btn-ghost" data-action="commerce-ptn-edit-details">返回賽事資料</button>':''}<button class="btn btn-ghost" data-action="commerce-close-ticket-create">返回賽事管理</button></div>${notices(c)}${c.loading?'<p role="status">正在讀取啟動券……</p>':''}<div class="commerce-grid">${options}</div>${bound?`<p>${ptn?'最近建立的 PTN 房間｜'+esc(ticketRoomCode(c)):'此試點房已建立'}。</p><button class="btn btn-primary" data-action="commerce-ticket-room" ${locked?'disabled':''}>管理已建立的賽事</button>`:''}<button class="btn btn-ghost" data-action="commerce-refresh-tickets" ${locked?'disabled':''}>重新整理票券</button></section>`;
+ return `<section class="commerce"><div class="panel-title"><h2>新增賽事｜選券建房</h2>${ticketSaleMode()&&c.ptnCreateFormReady?`<p class="hint">建立${c.ptnCreateForm?.ladderMode==='general'?'一般賽':'積分賽'}需要一張符合人數的啟動券，請選擇持有的票券。</p><button class="btn btn-ghost" data-action="commerce-ptn-edit-details">返回賽事資料</button>`:''}<button class="btn btn-ghost" data-action="commerce-close-ticket-create">返回賽事管理</button></div>${notices(c)}${c.loading?'<p role="status">正在讀取啟動券……</p>':''}<div class="commerce-grid">${options}</div>${bound?`<p>${ptn?'最近建立的 PTN 房間｜'+esc(ticketRoomCode(c)):'此試點房已建立'}。</p><button class="btn btn-primary" data-action="commerce-ticket-room" ${locked?'disabled':''}>管理已建立的賽事</button>`:''}<button class="btn btn-ghost" data-action="commerce-refresh-tickets" ${locked?'disabled':''}>重新整理票券</button></section>`;
 }
 
 function shop(){
@@ -1490,6 +1494,7 @@ document.addEventListener('submit',async e=>{
   const times=['registrationOpenAt','registrationCloseAt','startAt'].map(time);
   if(!times.every(at=>Number.isSafeInteger(at)&&at>0)||!(times[0]<times[1]&&times[1]<=times[2])){Object.assign(c.ticketDraft,values);c.error='請確認報名時間：報名開放須早於截止，報名截止不得晚於預定開賽。';c.success='';render();return;}
   payload={action:'create-ticket-room',...(ptnCreation(c)?{}:{code:pilotCode()}),ticketId:c.ticketDraft.ticket.id,name:values.name,
+   ...(ptnCreation(c)&&ticketSaleMode()&&values.ladderMode==='general'?{ladderMode:'general'}:{}),
    location:values.location,stations:Number(values.stations),...(window.BXH_LOBBY_LISTING_V1===true&&values.lobbyListed==='false'?{lobbyListed:false}:{}),registrationOpenAt:time('registrationOpenAt'),
    registrationCloseAt:time('registrationCloseAt'),startAt:time('startAt')};
  }else if(type==='report')payload={action:'report-payment',orderId:c.order?.id,report:{lastFive:values.lastFive,transferredAt:Date.parse(values.transferredAt+':00+08:00'),note:values.note}};

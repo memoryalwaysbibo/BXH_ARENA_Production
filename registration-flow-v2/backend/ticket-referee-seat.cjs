@@ -22,7 +22,7 @@ async function resolveTicketRefereeAuthority({db,enabled,tx,room,publicRoom,stat
   const ticket=(await tx.get(db.doc('commerceTickets/'+ticketId))).data();
   let mirror;try{mirror=JSON.parse(publicRoom.bracketView);}catch{throw Error('ticket-binding-invalid');}
   const phase=room.tournamentPhase;
-  if(!['waiting','live'].includes(phase)||publicRoom.tournamentPhase!==phase||state.championId||state.completedAt||
+  if(!['waiting','live'].includes(phase)||publicRoom.tournamentPhase!==phase||(state.championId&&!require('./ticket-general.cjs').awaitingLastMatch(state))||state.completedAt||
      [room,publicRoom,state].some(d=>d.eventCancelled||d.systemClosed||d.deletionStatus||['completed','archived'].includes(d.archiveStatus)||'scoreStorage' in d||'scoreBucketProjection' in d)||
      state.meta?.eventCancelled||state.meta?.eventAuthority!=='ticket'||state.meta?.formatType!=='single'||state.meta?.battleMode!=='individual'||
      (phase==='waiting'?(state.startedAt||mirror.startedAt):(!state.startedAt||!mirror.startedAt||!state.rosterLocked)))throw Error('room-read-only');

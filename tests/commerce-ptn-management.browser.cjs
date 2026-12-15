@@ -118,7 +118,34 @@ async function verify(browser, width) {
     await page.locator('.auth-error').first().waitFor();
     assert.equal(await cards.count(),0);
     await page.locator('[data-action="commerce-open-ticket-create"]').click();
-    await page.locator('[data-commerce-form="ptn-create-details"]').waitFor();
+    const details=page.locator('[data-commerce-form="ptn-create-details"]');
+    await details.waitFor();
+    const mode=details.locator('[name=ladderMode]');
+    assert.equal(await mode.inputValue(),'ranked');
+    await page.evaluate(()=>{
+      const c=BXHCommerce.context();
+      c.ptnStatus={ok:true,canCreate:true};
+      c.tickets=[{id:'BXH-SO-'+'D'.repeat(24),status:'available',capacity:32,expiresAt:null}];
+      const original=engagementService.ticketRoomOperation;
+      engagementService.ticketRoomOperation=async data=>{
+        if(data.action!=='create-ticket-room')return original(data);
+        window.generalCreateRequest=data;
+        return {ok:true,code:'PTN-UI0001',roomId:'ui-room-generation'};
+      };
+    });
+    await details.evaluate(form=>{
+      form.querySelectorAll('details').forEach(section=>section.open=true);
+      Object.assign(form.elements.name,{value:'一般房驗證'});
+      for(const [key,time] of Object.entries({registrationOpenAt:'10:00',registrationCloseAt:'12:00',startAt:'13:00'}))
+        form.elements[key].value='2027-01-01T'+time;
+    });
+    await mode.selectOption('general');
+    await details.getByRole('button',{name:'下一步｜確認啟動券'}).click();
+    await page.locator('[data-action="commerce-ticket-bind"]:enabled').first().click();
+    const confirmation=page.locator('[data-commerce-form="ticket-room"]');
+    assert.equal(await confirmation.locator('[name=ladderMode]').inputValue(),'general');
+    await confirmation.getByRole('button',{name:'建立房間並綁券'}).click();
+    await page.waitForFunction(()=>window.generalCreateRequest?.ladderMode==='general');
   } catch(error){console.error((await page.locator('body').innerText()).slice(0,500));throw error;}
   finally{await page.close();}
 }
