@@ -1,0 +1,28 @@
+.w26-banner,.w26{box-sizing:border-box;color:#fff4de;border:1px solid #927144;border-radius:14px}
+.w26-banner{display:block;width:100%;text-align:left;background:linear-gradient(90deg,#210610ee,transparent),url(assets/winter26/banner.webp) 84% center/cover;padding:16px;margin:12px 0;font-size:13px;text-shadow:0 2px 4px #21040f;cursor:pointer}
+.w26-banner strong{display:block;color:#ffdc91;font-size:24px;margin:6px 0}
+dialog.w26{background:linear-gradient(145deg,#261c2d,#0d0d14);width:min(94vw,440px);padding:14px;max-height:90dvh;text-align:center;overflow:auto}
+.w26::backdrop{background:#000b}
+.w26 header{display:flex;justify-content:space-between;align-items:center;font-size:19px}
+.w26 button{min-height:44px;background:#17151f;color:inherit;border:1px solid #796042;border-radius:9px;padding:4px;cursor:pointer}
+.w26 header button{width:44px;font-size:23px}
+.w26-preview{background:radial-gradient(ellipse,#37524955,transparent 70%);padding-bottom:12px}
+.w26-face{position:relative;display:block;margin:auto;width:min(155px,35vw);aspect-ratio:1}
+.w26-face img{position:absolute;inset:14%;width:72%;height:72%;border-radius:50%;object-fit:cover}
+.w26-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.w26-grid button{padding:4px 0;font-size:clamp(11px,3.3vw,14px)}
+.w26-grid .w26-face{width:95%}
+.w26-grid small{display:block;color:#f4d599}
+.w26-grid button[aria-pressed=true]{border-color:#ffdb87;background:#392b20}
+.w26 button.w26-main{background:#e9c275;color:#201309;font-weight:bold;width:100%;margin-bottom:6px}
+.w26 button:disabled{opacity:.6;cursor:default}
+.w26 footer,.w26 p{font-size:14px;margin:10px 0}
+.w26 footer img{display:block;margin:auto;width:68%;mix-blend-mode:screen}
+.hunter-card .hc-face.w26-active{position:relative;border:0;overflow:visible;box-shadow:none}
+.hunter-card .hc-face.w26-active>img{width:72%;height:72%;border-radius:50%}
+.w26-ring{display:block;position:absolute;inset:0;pointer-events:none;background:url(assets/winter26/glory.webp) center/contain no-repeat}
+.hc-art[data-hc="assets/title-limited-winter26.webp"],img[src$="title-limited-winter26.webp"]{mix-blend-mode:screen}
+.w26-1,.w26-2,.w26-3{background-image:url(assets/winter26/winter.webp);background-size:300% 100%}
+.w26-1{background-position:0 0;transform:translateX(-2%);mask-image:radial-gradient(circle at 52% 50%,transparent 42%,#000 45%,#000 62%,transparent 73%),linear-gradient(#000,#000);mask-composite:intersect}
+.w26-2{background-position:50% 0;mask-image:radial-gradient(transparent 43%,#000 45%,#000 65%,transparent 72%)}
+.w26-3{background-position:100% 0;transform:translateX(3%);mask-image:radial-gradient(circle at 47% 49%,transparent 39%,#000 42%,#000 70%,transparent 79%)}

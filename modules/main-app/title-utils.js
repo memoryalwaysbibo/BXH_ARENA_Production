@@ -8,6 +8,7 @@ function titleArtworkPath(name,rarity){
     '裁決者':'assets/title-eternal-adjudicator.webp',
     '審判者':'assets/title-eternal-adjudicator.webp',
     '開拓者':'assets/title-limited-pioneer.webp',
+    '聖夜典藏者':'assets/title-limited-winter26.webp',
     '諸神典藏者':'assets/title-limited-gods-collector.webp',
     '諸神收藏家':'assets/title-limited-gods-collector.webp',
     'S2總冠軍':'assets/title-limited-s2-champion.webp',
