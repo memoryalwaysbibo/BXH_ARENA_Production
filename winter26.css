@@ -26,3 +26,13 @@ dialog.w26{background:linear-gradient(145deg,#261c2d,#0d0d14);width:min(94vw,440
 .w26-1{background-position:0 0;transform:translateX(-2%);mask-image:radial-gradient(circle at 52% 50%,transparent 42%,#000 45%,#000 62%,transparent 73%),linear-gradient(#000,#000);mask-composite:intersect}
 .w26-2{background-position:50% 0;mask-image:radial-gradient(transparent 43%,#000 45%,#000 65%,transparent 72%)}
 .w26-3{background-position:100% 0;transform:translateX(3%);mask-image:radial-gradient(circle at 47% 49%,transparent 39%,#000 42%,#000 70%,transparent 79%)}
+/* The 2:1 winter artwork is letterboxed inside a 3:1 ladder slot.
+   Use only the existing vertical gutter and keep the team line clear. */
+.ladder-player-block .title-art-chip img[src$="title-limited-winter26.webp"]{
+  position:relative;
+  height:min(144%,calc(100% + 16px));
+  max-height:77.5px;
+  top:50%;
+  transform:translateY(calc(-50% + 1px));
+  mask-image:radial-gradient(ellipse 55% 47%,#000 68%,transparent 100%);
+}
