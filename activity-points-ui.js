@@ -21,6 +21,18 @@
   const response=await activityCallable(payload);
   return response?.data||{ok:false};
  }
+ let winterRevision=0;
+ window.BXHWinterPoints=async(uid,epoch,frame)=>{
+  const same=()=>uid&&uid===currentAuthUid()&&epoch===engagementSessionEpoch;
+  if(!same())throw Error('session');
+  const data=await api(frame?{action:'winter26Redeem',frame,expectedUid:uid}:{action:'winter26Status'});
+  if(!same()||data?.uid!==uid||!Number.isSafeInteger(data.balance)||data.balance<0)throw Error('invalid response');
+  winterRevision++;
+  if(state.snapshot)state.snapshot.wallet={...state.snapshot.wallet,balance:data.balance};
+  writeCachedBalance(data.balance);
+  summary();
+  return data;
+ };
  function playerId(){const p=runtime()?.profile||{};return p.playerId||p.gameId||"尚未設定玩家 ID"}
  function activityCacheKey(){const id=playerId();return id&&id!=="尚未設定玩家 ID"?"bxh:activity-points:balance:"+id:""}
  function readCachedBalance(){try{const k=activityCacheKey();if(!k)return null;const raw=localStorage.getItem(k);if(raw===null)return null;const n=Number(raw);return Number.isFinite(n)?n:null}catch(e){return null}}
@@ -53,7 +65,7 @@
   return row;
  }
  function date(ms){try{return new Date(Number(ms)||Date.now()).toLocaleString("zh-TW",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})}catch(e){return "—"}}
- async function snapshot(){if(state.loading)return;state.loading=true;state.error="";paint();try{const r=await api({action:"snapshot"});if(!r?.ok)throw Error();state.snapshot=r;writeCachedBalance(r?.wallet?.balance);state.snapshotFailures=0;state.nextSnapshotAt=0;}catch(e){state.snapshotFailures=Math.min(state.snapshotFailures+1,5);state.nextSnapshotAt=Date.now()+Math.min(300000,15000*(2**(state.snapshotFailures-1)));const code=String(e?.code||e?.message||"unknown").replace(/^functions\//,"");state.error="活躍積分載入失敗（"+code+"）";console.error("[activityPoints snapshot]",e)}finally{state.loading=false;paint();summary()}}
+ async function snapshot(){if(state.loading)return;state.loading=true;state.error="";paint();try{const rev=winterRevision,r=await api({action:"snapshot"});if(rev!==winterRevision)return;if(!r?.ok)throw Error();state.snapshot=r;writeCachedBalance(r?.wallet?.balance);state.snapshotFailures=0;state.nextSnapshotAt=0;}catch(e){state.snapshotFailures=Math.min(state.snapshotFailures+1,5);state.nextSnapshotAt=Date.now()+Math.min(300000,15000*(2**(state.snapshotFailures-1)));const code=String(e?.code||e?.message||"unknown").replace(/^functions\//,"");state.error="活躍積分載入失敗（"+code+"）";console.error("[activityPoints snapshot]",e)}finally{state.loading=false;paint();summary()}}
  async function board(mode){if(state.loading)return;state.mode=mode;state.visible[mode]=10;state.loading=true;state.error="";paint();try{const r=await api({action:"leaderboard",mode});state.rows=r?.rows||[]}catch(e){const code=String(e?.code||e?.message||"unknown").replace(/^functions\//,"");state.error="活躍榜載入失敗（"+code+"）";console.error("[activityPoints leaderboard]",e)}finally{state.loading=false;paint()}}
  function task(name,key,max,note){const n=Math.max(0,Number(state.snapshot?.today?.bySource?.[key]||0)),limited=Number.isFinite(Number(max))&&Number(max)>0;return `<div class="ap-task"><div><b>${name}</b><small>${limited?`${n}／${Number(max)} 分`:`${n} 分`}</small></div>${limited?`<div class="ap-bar"><i style="width:${Math.min(100,n/Number(max)*100)}%"></i></div>`:""}<span>${note}</span></div>`}
  function paint(){

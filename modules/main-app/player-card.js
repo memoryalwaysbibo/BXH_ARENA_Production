@@ -151,6 +151,7 @@ window.BXHPlayerCard=(()=>{
   return honor;
  }
  function titleC(c,p){
+  if(p.equippedTitleId==='winter26_collector'&&engagementSnapshot&&engagementSnapshotUid===currentAuthUid())return equipped(p,currentAuthUid());
   const t=c.title;
   if(!t||p.titleDisplayEnabled===false||p.equippedTitleId!==t.id)return '我的稱號';
   if(engagementSnapshot&&engagementSnapshotUid===currentAuthUid()&&!earnedTitleIds().has(t.id))return '我的稱號';
@@ -415,10 +416,10 @@ window.BXHPlayerCard=(()=>{
   }
   const r=local('rank'),g=local('grade');
   const title=c?titleC(c,p):equipped(p,uid);
-  const frame=local('frame');
+  const frame=local('frame'),ring=window.BXHWinter?.ring(frame)||'';
   const avatar=p.avatarUrl?'<img alt="" src="'+esc(p.avatarUrl)+'">':ROLE_ICON_PLAYER;
   return `<div class="hunter-card" data-honor-uid="${esc(uid||'')}">
-   <button data-action="hc-avatar" aria-label="頭像與頭像框"><span class="hc-face ${frame==='ice'?'ice':frame==='none'?'plain':''}">${avatar}</span></button>
+   <button data-action="hc-avatar" aria-label="頭像與頭像框"><span class="hc-face ${ring?'w26-active':frame==='ice'?'ice':frame==='none'?'plain':''}">${avatar}${ring}</span></button>
    <button data-action="player-switch-tab" data-card-route="profile" data-card-title aria-label="我的稱號">${title}</button>
    <button class="hc-side" data-action="player-switch-tab" data-card-route="ladder" aria-label="天梯排行">${c?rankC(c.rank):`<span>${r?art('assets/rank-badges/rank-'+r.b+'.webp',''):'◇'}</span><span>${r?'NO.'+esc(String(r.n)):'排行'}</span>`}</button>
    ${account}
@@ -429,10 +430,11 @@ window.BXHPlayerCard=(()=>{
  function avatar(){
   const d=document.createElement('dialog');
   d.className='hc-dialog';
-  d.innerHTML='<h3>頭像與頭像框</h3><button data-action="player-select-avatar">更換頭像</button><p>頭像框 · 僅套用於此裝置</p><button data-frame="gold">曜金框</button><button data-frame="ice">冰藍框</button><button data-frame="none">無框</button><button data-close>關閉</button>';
+  d.innerHTML='<h3>頭像與頭像框</h3><button data-action="player-select-avatar">更換頭像</button><p>頭像框 · 僅套用於此裝置</p><button data-winter>我的聖誕頭像框</button><button data-frame="gold">曜金框</button><button data-frame="ice">冰藍框</button><button data-frame="none">無框</button><button data-close>關閉</button>';
   const owner=currentAuthUid();
   d.onclick=e=>{
    if(e.target.tagName!=='BUTTON')return;
+   if(e.target.hasAttribute('data-winter')&&owner===currentAuthUid()){d.close();window.BXHWinter?.open();return}
    const f=e.target.dataset.frame;
    if(f&&owner===currentAuthUid()){local('frame',f);renderPreservingScroll()}
    d.close();

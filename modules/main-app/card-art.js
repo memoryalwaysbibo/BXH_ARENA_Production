@@ -1,4 +1,5 @@
 window.BXHCardArt={
+  "assets/title-limited-winter26.webp": "8a6bee82d9ecb61616756d19e0c89a6af0e4b07f4ae56860d8eb736eb5f7f3dc",
   "assets/title-common-debut-zhulu-v2.webp": "5bd3616b8d66b4138d4ee192e459d1d4686bb9438d3bc50c79b2fd62669ee9e5",
   "assets/title-common-first-checkin-v1.webp": "f83c36358bf6217fd3fccbbe74e5aa889bb5767d8dff77fec30b6e12f6315b3d",
   "assets/title-common-home-later-v1.webp": "aab950e2bac5c38bf3868ff7aabe06f72cec60ea447c7b42dec913df4f061516",
