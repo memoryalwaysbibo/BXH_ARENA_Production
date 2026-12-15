@@ -45,6 +45,17 @@ for(const width of [390,1280])test('team display, compact absence and saved swit
   await image.evaluate(img=>img.decode());
   assert.ok(await image.isVisible());
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const measure=()=>image.evaluate(img=>{
+    const row=img.closest('.ladder-rank-row-v2').getBoundingClientRect();
+    const box=img.getBoundingClientRect();
+    return {rowHeight:row.height,artWidth:Math.min(box.width,box.height*img.naturalWidth/img.naturalHeight),bottom:row.bottom-box.bottom};
+  });
+  const before=await measure();
+  await page.addStyleTag({path:path.join(root,'winter26.css')});
+  const after=await measure();
+  assert.equal(after.rowHeight,before.rowHeight);
+  assert.ok(after.bottom>=-0.5);
+  assert.ok(after.artWidth>=before.artWidth*(width===390?1.25:1));
   await image.evaluate(img=>{img.src='assets/missing-test.webp';});
   await page.locator('#ladder-my-row .title-chip:not(.title-art-chip)',{hasText:'聖夜典藏者'}).waitFor();
   assert.deepEqual(errors,[]);
