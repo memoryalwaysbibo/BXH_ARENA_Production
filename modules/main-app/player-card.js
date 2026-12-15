@@ -175,7 +175,7 @@ window.BXHPlayerCard=(()=>{
   status.textContent=state.busy?'更新中…':state.error?'更新失敗，可重試':state.c?'更新於 '+new Date(state.c.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
  }
  function currentCard(state){
-  if(honor!==state||currentAuthUid()!==state.uid)return null;
+  if(!state||honor!==state||currentAuthUid()!==state.uid)return null;
   const card=document.querySelector('.hunter-card');
   return card?.dataset.honorUid===state.uid?card:null;
  }
@@ -199,7 +199,7 @@ window.BXHPlayerCard=(()=>{
    const c=await window.cloudSync.readPlayerHonorC(force);
    if(!validC(c))throw Error('invalid-honor');
    if(honor!==state||currentAuthUid()!==state.uid)return;
-   state.c=c;local('honor-C1',c);
+   state.c=c;state.next=Date.now()+60000;local('honor-C1',c);
    const active=currentCard(state);
    if(active){
     active.querySelector('[data-card-title]').innerHTML=titleC(c,state.profile);
@@ -318,6 +318,16 @@ window.BXHPlayerCard=(()=>{
  }
  function prewarm(uid){
   if(!uid||uid!==currentAuthUid())return;
+  const c=local('honor-C1');
+  if(validC(c)){
+   const t=c.title;
+   return Promise.allSettled([
+    t&&warmArt(titleArtworkPath(titleDisplayName(t.name),titleTierClass(t))),
+    c.grade&&warmArt('assets/hunter-ranks/license-v911/'+c.grade+'.png'),
+    c.rank&&warmArt('assets/rank-badges/rank-'+c.rank.b+'.webp'),
+    restoreTeam(uid)
+   ]);
+  }
   const title=local('title'),grade=local('grade'),rank=local('rank');
   return Promise.allSettled([
    typeof title?.path==='string'&&warmArt(title.path),
