@@ -64,7 +64,7 @@ function titleArtworkPath(name,rarity){
     '資深主辦':'assets/title-rare-host-20.webp',
     '競技場主':'assets/title-rare-host-30.webp'
   };
-  return map[key]||'';
+  return Object.prototype.hasOwnProperty.call(map,key)?map[key]:'';
 }
 function titleDisplayName(name){return name==='審判者'?'裁決者':name;}
 function onlineTimeArtworkPreviewHtml(canPreview){
