@@ -13,10 +13,10 @@ window.BXHStartup=(()=>{
  function register(key,paths,check){
   groups.set(key,{paths,check});
  }
- function template(key,check){
+ function template(key,check,eager=!returning){
   const paths=Array.from(document.querySelector('#startup-'+key).content.querySelectorAll('script'),s=>s.src);
   register(key,paths,check);
-  if(!returning)load(key).catch(()=>{});
+  if(eager)load(key).catch(()=>{});
  }
  function load(key){
   const group=groups.get(key);
@@ -38,7 +38,7 @@ window.BXHStartup=(()=>{
   })().catch(error=>{group.failed=true;group.job=null;throw error});
   return group.job;
  }
- const labels={shop:'商城與訂單',team:'戰隊',ladder:'排行榜',history:'版本更新'};
+ const labels={shop:'商城與訂單',team:'戰隊',ladder:'排行榜','team-board':'戰隊榜','hunter-board':'獵人榜',history:'版本更新'};
  function pending(key){
   const group=groups.get(key);
   if(!group||group.check())return '';
