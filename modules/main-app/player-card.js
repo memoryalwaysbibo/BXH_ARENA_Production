@@ -104,7 +104,6 @@ window.BXHPlayerCard=(()=>{
   const card=document.querySelector('.hunter-card');
   if(!card)return;
   mountedTeam=card.querySelector('[data-card-team]');
-  const pending=[];
   for(const el of card.querySelectorAll('.hc-art[data-hc]')){
    const path=el.dataset.hc,hash=window.BXHCardArt?.[path];
    if(!hash||el.querySelector('img'))continue;
@@ -116,15 +115,7 @@ window.BXHPlayerCard=(()=>{
     });
     jobs.set(path,job);
    }
-   pending.push({el,path,job:jobs.get(path)});
-  }
-  if(!pending.length)return;
-  // Commit hot images together. A network miss must not hold up cached siblings.
-  let timer;
-  const deadline=new Promise(resolve=>{timer=setTimeout(resolve,80)});
-  const batch=Promise.race([Promise.all(pending.map(x=>x.job)),deadline]).then(()=>clearTimeout(timer));
-  for(const {el,path,job} of pending){
-   Promise.all([job,batch]).then(([url])=>{
+   jobs.get(path).then(url=>{
     if(!url||!el.isConnected||el.dataset.hc!==path||el.querySelector('img'))return;
     const img=new Image();img.alt=el.textContent;img.src=url;el.replaceChildren(img);window.BXHStartup?.visual?.();
    });

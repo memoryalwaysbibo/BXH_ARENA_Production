@@ -27,8 +27,21 @@ test('pagination stays on one generation and retries the same failed page withou
 test('loader rejects wrong rule versions, malformed rows and mixed generations',()=>{
  const V=setup();for(const extra of [{promotionPolicy:'old'},{rows:[{...row(),score:NaN}]},{rows:[{...row(),rank:0}]},{total:-1},{rows:[{...row(),matchCount:-1}]},{rows:[{...row(),matchCount:1.5}]}])assert.equal(V.validPage(page(1,extra),1),false);
  assert.equal(V.validPage(page(),1,'different-generation'),false);
- const html=fs.readFileSync('index.html','utf8');assert(html.indexOf('hunter-leaderboard.js')<html.indexOf('modules/main-app/core.js'));
  const core=fs.readFileSync('modules/main-app/hunter-leaderboard-integration.js','utf8');assert(core.includes("view==='hunter'"));assert(core.includes("data-action=\"ranking-board\""));
+});
+
+test('home registers ranking features without requesting their scripts',()=>{
+ const html=fs.readFileSync('index.html','utf8');
+ const eager=html.replace(/<template\b[\s\S]*?<\/template>/g,'');
+ assert.doesNotMatch(eager,/<script\b[^>]*\bsrc="[^"]*(?:ladder-secondary-ui|(?:hunter|team)-leaderboard(?:-integration)?)\.js/);
+ const calls=[];
+ const BXHStartup={register:key=>calls.push([key]),template:(key,check,eager)=>calls.push([key,eager])};
+ for(const [,source] of eager.matchAll(/<script>([^<]*?)<\/script>/g)){
+  if(/BXHStartup\.(?:register\('(?:hunter|team)-board'|template\('ladder')/.test(source)){
+   vm.runInNewContext(source,{BXHStartup});
+  }
+ }
+ assert.deepEqual(calls,[['team-board'],['hunter-board'],['ladder',false]]);
 });
 
 test('legacy snapshots show unavailable match counts instead of inventing zero',async()=>{
