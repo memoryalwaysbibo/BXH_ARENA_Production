@@ -14,7 +14,7 @@ const {registrationQueueOwnsRoom}=require('./legacy-writer.cjs');
 const {advance:advanceQrCheckinFence}=require('../../qr-checkin/backend/qr-checkin-fence.cjs');
 
 const fields=new Set(['action','code','ticketId','operationId','name','location','stations',
- 'registrationOpenAt','registrationCloseAt','startAt','lobbyListed']);
+ 'registrationOpenAt','registrationCloseAt','startAt','lobbyListed','ladderMode']);
 const roomIdPattern=/^[A-Za-z0-9_-]{8,100}$/;
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const ptnReleasePath='systemSettings/commerceTicketPtnPilotV1';
@@ -28,25 +28,26 @@ function requestData(input){
     typeof input.ticketId!=='string'||!/^BXH-SO-[A-Z0-9]{24}$/.test(input.ticketId)||
     typeof input.operationId!=='string'||!roomIdPattern.test(input.operationId))throw Error('invalid-operation');
  const {code,ticketId,operationId,stations,registrationOpenAt,registrationCloseAt,startAt}=input;
+ if(input.ladderMode!==undefined&&(!['ranked','general'].includes(input.ladderMode)||code!==undefined))throw Error('invalid-operation');
  const name=typeof input.name==='string'?input.name.trim():'';
  const location=typeof input.location==='string'?input.location.trim():'';
  if((input.lobbyListed!==undefined&&typeof input.lobbyListed!=='boolean')||!name||name.length>80||location.length>160||(input.location!=null&&typeof input.location!=='string')||
     !Number.isInteger(stations)||stations<1||stations>12||
     ![registrationOpenAt,registrationCloseAt,startAt].every(at=>Number.isSafeInteger(at)&&at>0)||
     !(registrationOpenAt<registrationCloseAt&&registrationCloseAt<=startAt))throw Error('invalid-operation');
- return {code,ticketId,operationId,name,location,stations,registrationOpenAt,registrationCloseAt,startAt,...(input.lobbyListed===false?{lobbyListed:false}:{})};
+ return {code,ticketId,operationId,name,location,stations,registrationOpenAt,registrationCloseAt,startAt,...(input.ladderMode==='general'?{ladderMode:'general'}:{}),...(input.lobbyListed===false?{lobbyListed:false}:{})};
 }
 
 function roomDocuments({input,capacity,owner,grant,roomId,now}){
  const {code,ticketId,name,location,stations,registrationOpenAt,registrationCloseAt,startAt}=input;
- const common={name,location,capacity,eventAuthority:'ticket',ladderMode:'ranked',formatType:'single',
+ const common={name,location,capacity,eventAuthority:'ticket',ladderMode:input.ladderMode||'ranked',formatType:'single',
   battleMode:'individual',tournamentPhase:'waiting',archiveStatus:'ongoing',createdByRole:'partner_organizer',
   visibility:'public',registrationVisibility:'public',...(input.lobbyListed===false?{lobbyListed:false}:{}),publishedAt:now,registrationEnabled:true,
   registrationOpenAt,registrationCloseAt,cancellationDeadline:registrationCloseAt,startAt,
   registrationStatus:registrationOpenAt<=now?'open':'upcoming',
   confirmedCount:0,waitlistEnabled:false,waitlistCount:0,waitlistCapacity:0,updatedAt:now,bracketSize:0};
  if(isPartnerRoomCode(code))common.hostName=grant.organizationName||'合作主辦';
- const meta={name,location,stations,eventAuthority:'ticket',ladderMode:'ranked',formatType:'single',
+ const meta={name,location,stations,eventAuthority:'ticket',ladderMode:input.ladderMode||'ranked',formatType:'single',
   battleMode:'individual',registrationCapacity:capacity,registrationEnabled:true,registrationOpenAt,
   registrationCloseAt,startAt,registrationStatus:common.registrationStatus,checkinRequired:false};
  const state={id:roomId,cloudCode:code,meta,updatedAt:now,archiveStatus:'ongoing',
@@ -134,7 +135,7 @@ function createSaleTicketRoomHandler({db,clock,newPartnerCode}){
    tx.create(room,{...privateRoom,ptnSettlementVersion:1});
    tx.create(pub,{...publicRoom,ptnSettlementVersion:1});
    tx.create(gateRef,{enabled:true,bindingEnabled:true,ownerUid:uid,roomCode:code,roomId,ticketId,createdAt:now});
-   tx.update(ticketRef,{status:'reserved',boundRoomCode:code,boundRoomId:roomId,updatedAt:now});
+   tx.update(ticketRef,{status:'reserved',boundRoomCode:code,boundRoomId:roomId,updatedAt:now,...(input.ladderMode==='general'?{ptnLadderMode:'general'}:{})});
    tx.set(indexRef,{ownerUid:uid,latestRoomCode:code,updatedAt:now},{merge:true});
    tx.create(operationRef,{ownerUid:uid,ticketId,requestHash,code,roomId,at:now});
    tx.create(receipt,{requestHash,roomId});
@@ -160,6 +161,7 @@ function createTicketRoomHandler({db,clock=Date.now,newPartnerCode=()=>`PTN-${ra
    const held=(await ticket.get()).data();
    if(held?.version===2||(!held&&(await order.get()).data()?.ticketPurchaseVersion===3))return saleCreate(request);
   }
+  if(input.ladderMode==='general')throw Error('ticket-binding-invalid');
   const release=db.doc(auto?ptnReleasePath:ticketLifecyclePath(input.code));
   const requestHash=digest(input);
   const createOperation=auto?db.doc('commerceTicketRoomCreateOps/'+digest([uid,operationId])):null;
@@ -299,7 +301,7 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
    // The committed draw can be previewed by an authorized manager before start.
    const bracketVisible=['live','settling','done'].includes(room.tournamentPhase)||
     room.tournamentPhase==='waiting'&&!!state.bracketDraw?.id;
-   const matches=room.tournamentPhase==='live'&&!state.championId&&gate.enabled===true
+   const matches=room.tournamentPhase==='live'&&(!state.championId||require('./ticket-general.cjs').awaitingLastMatch(state))&&gate.enabled===true
     ?state.matches.filter(match=>forfeitMatchAvailable(match)&&ticketMatchCourtAvailable(state,match)).map(match=>({id:match.id,seq:match.seq,round:match.round,
      a:{id:match.a.playerId,name:names.get(match.a.playerId)||'選手 A'},
      b:{id:match.b.playerId,name:names.get(match.b.playerId)||'選手 B'},updatedAt:match.updatedAt||0})):[];
@@ -311,7 +313,7 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
     scoreA:Number(match.scoreA||0),scoreB:Number(match.scoreB||0),winnerId:match.winnerId||null,
     faultActions:Fault.snapshot(match),standardControls:true,canSkip:ticketCanSkip(state,match),scoreLog:(match.log||[]).map(l=>({side:l.side,type:l.type,points:l.points})),
     updatedAt:match.updatedAt||0,
-    canScore:room.tournamentPhase==='live'&&gate.enabled===true&&!state.championId&&forfeitMatchAvailable(match)&&ticketMatchCourtAvailable(state,match)&&
+    canScore:room.tournamentPhase==='live'&&gate.enabled===true&&(!state.championId||require('./ticket-general.cjs').awaitingLastMatch(state))&&forfeitMatchAvailable(match)&&ticketMatchCourtAvailable(state,match)&&
      !['quick'].includes(match.scoringMode)&&!['quick'].includes(state.meta.scoringMode)&&
      !ticketRoundBlocked(match,state.matches,state.meta)&&
      !ticketBronzeBlocked(match,state.matches,state.meta)
@@ -319,7 +321,7 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
    // A capability advertised only by the matching live backend. Older backend
    // responses keep the frontend's original read-only live settings.
    const courtControl=isPartnerRoomCode(code)&&room.tournamentPhase==='live'&&ticketStatus==='consumed'&&gate.enabled===true&&
-    state.startedAt&&state.rosterLocked&&!state.championId&&!state.meta?.eventCancelled&&
+    state.startedAt&&state.rosterLocked&&(!state.championId||require('./ticket-general.cjs').awaitingLastMatch(state))&&!state.meta?.eventCancelled&&
     ![room,state].some(doc=>doc.systemClosed||doc.eventCancelled||doc.deletionStatus||['completed','archived'].includes(doc.archiveStatus)||'scoreStorage' in doc||'scoreBucketProjection' in doc)&&
     state.meta?.formatType==='single'&&state.meta?.battleMode==='individual'&&Number.isInteger(state.meta.stations)&&state.meta.stations>=1&&state.meta.stations<=12&&await enabled(code,tx)
     ?{version:1,targetCount:R.target(state),courts:Array.from({length:state.meta.stations},(_,i)=>{
@@ -328,7 +330,7 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
     }),detached:state.matches.filter(m=>!m.completed&&m.forceDetached&&Number(m.station)===0).map(m=>m.id),
     deferred:state.matches.filter(m=>PassReturn.supported(state)&&PassReturn.readiness(state,m,{manual:true}).ok&&!m.resumeQueuedAt&&!ticketRoundBlocked(m,state.matches,state.meta)&&!ticketBronzeBlocked(m,state.matches,state.meta)).map(m=>m.id)}:null;
    let refereeSeatControl=null;
-   if(isPartnerRoomCode(code)&&['waiting','live'].includes(room.tournamentPhase)&&!state.championId&&gate.enabled===true&&await enabled(code,tx)&&
+   if(isPartnerRoomCode(code)&&['waiting','live'].includes(room.tournamentPhase)&&(!state.championId||require('./ticket-general.cjs').awaitingLastMatch(state))&&gate.enabled===true&&await enabled(code,tx)&&
     ticketSeatReleaseEnabled((await tx.get(db.doc('systemConfig/refereeSeatsV1'))).data())){
     const publicRoom=(await tx.get(db.doc('publicTournaments/'+code))).data();
     try{
@@ -337,7 +339,7 @@ function createTicketRoomStateHandler({db,enabled=async()=>false,clock=Date.now}
     }catch(error){if(!['room-read-only','permission-denied','ticket-binding-invalid'].includes(error.message))throw error;}
    }
    const delegate=room.ptnDelegateUid?(await tx.get(db.doc('users/'+room.ptnDelegateUid))).data():null;
-   return {ok:true,code,roomId:state.id,name:room.name,location:room.location,
+   return {ok:true,code,roomId:state.id,name:room.name,location:room.location,...(room.ladderMode==='general'?{ladderMode:'general',ladderSettlementStatus:state.ladderSettlementStatus||null}:{}),
     ...(isPartnerRoomCode(code)?{delegateUid:room.ptnDelegateUid||null,
      delegateName:delegate?String(delegate.realName||delegate.displayName||'未設定姓名').slice(0,80):null,
      delegateGameId:delegate?String(delegate.gameId||'').slice(0,80):null,
