@@ -1,4 +1,5 @@
 'use strict';
+const ladderRow=require('./helpers/ladder-title-row.cjs');
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.join(__dirname,'..'),ctx={window:{}};vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(root,'modules/main-app/title-utils.js'),'utf8'),ctx);
@@ -15,14 +16,13 @@ test('preview is explicitly authorized and cannot impersonate an earned title',(
 test('all six approved artworks retain mapping, tier, size, lossless alpha and PNG fallback',()=>{
   const titles=[['微光初現',1,'common'],['星光漸明',10,'common'],['流光刻痕',50,'rare'],['百時星軌',100,'rare'],['歲月銘刻',500,'epic'],['千載流光',1000,'legendary']];
   const html=api.onlineTimeArtworkPreviewHtml(true);
-  const ladder=fs.readFileSync(path.join(root,'ladder-secondary-ui.js'),'utf8');
   for(const [name,hours,tier] of titles){
     const p=api.titleArtworkPath(name,tier);assert.equal(p,`assets/title-${tier}-online-time-${hours}h-v1.webp`);
     const webp=fs.readFileSync(path.join(root,p)),png=fs.readFileSync(path.join(root,p.replace('.webp','.png')));
     assert.equal(webp.toString('ascii',0,4),'RIFF');assert.equal(webp.toString('ascii',12,16),'VP8L');
     assert.equal(webp.readUInt32LE(4)+8,webp.length);assert.equal((webp.readUInt32LE(21)>>>28)&1,1);
     assert.equal(png.readUInt32BE(16),768);assert.equal(png.readUInt32BE(20),270);assert.equal(png[25],6);
-    assert(ladder.includes('"'+name+'":"'+p+'"'));assert(html.includes(`src="${p}"`));
+    assert(ladderRow(name).includes('<img src="'+p+'"'), name+' ladder rendering');assert(html.includes(`src="${p}"`));
     assert(html.includes(`data-online-title="online_time_${hours}h"`));
   }
   assert.equal((html.match(/<details /g)||[]).length,5);assert.doesNotMatch(html,/<details[^>]*\bopen/);

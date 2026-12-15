@@ -157,71 +157,22 @@
   function ladderRankingRowHtml(p,adminMode,scoreKey,myUid){
       var rank=Number(p.__rank||0);
       var topClass=rank>=1&&rank<=3?" ladder-rank-top-"+rank:"";
-      var titleName=p.equippedBadge&&p.equippedBadge.name==="審判者"?"裁決者":p.equippedBadge&&p.equippedBadge.name||"";
-      var titleArtMap={
-        "創世者":"assets/title-eternal-creator.webp",
-        "裁決者":"assets/title-eternal-adjudicator.webp",
-        "審判者":"assets/title-eternal-adjudicator.webp",
-        "開拓者":"assets/title-limited-pioneer.webp",
-        "諸神典藏者":"assets/title-limited-gods-collector.webp",
-        "諸神收藏家":"assets/title-limited-gods-collector.webp",
-        "S2總冠軍":"assets/title-limited-s2-champion.webp",
-        "S3總冠軍":"assets/title-limited-s3-champion.webp",'一戰成名':'assets/title-limited-one-battle-fame-20261121.webp',
-        "新銳獵人":"assets/title-common-rookie-hunter-v1.webp",
-        "戰場熟面孔":"assets/title-rare-familiar-face-v1.webp",
-        "初來乍到":"assets/title-common-first-checkin-v1.webp",
-        "微光初現":"assets/title-common-online-time-1h-v1.webp",
-  "星光漸明":"assets/title-common-online-time-10h-v1.webp",
-  "流光刻痕":"assets/title-rare-online-time-50h-v1.webp",
-  "百時星軌":"assets/title-rare-online-time-100h-v1.webp",
-  "歲月銘刻":"assets/title-epic-online-time-500h-v1.webp",
-  "千載流光":"assets/title-legendary-online-time-1000h-v1.webp",
-        "月度獵人":"assets/title-rare-monthly-hunter-moon-phases-v2.webp",
-        "七日常客":"assets/title-common-seven-day-guest-v1.webp",
-        "三冠王":"assets/title-legendary-triple-crown-v3.webp",
-        "二當家":"assets/title-limited-co-leader.webp",
-        "三當家":"assets/title-limited-third-leader.webp",
-        "BXH 工作人員":"assets/title-limited-bxh-staff.webp",
-        "封測先鋒":"assets/title-limited-closed-beta.webp",
-        "百戰磨練":"assets/title-milestone-100.webp",
-        "雙生修羅":"assets/title-milestone-200.webp",
-        "三途橫渡":"assets/title-milestone-300.webp",
-        "四神俱滅":"assets/title-milestone-400.webp",
-        "五嶽崩摧":"assets/title-milestone-500.webp",
-        "六道輪迴":"assets/title-milestone-600.webp",
-        "七星隕落":"assets/title-milestone-700.webp",
-        "八荒血帝":"assets/title-milestone-800.webp",
-        "九天終焉":"assets/title-milestone-900.webp",
-        "千古不滅":"assets/title-milestone-1000.webp",
-        "四強霸主":"assets/title-epic-top4-overlord.webp",
-        "冠軍獵人":"assets/title-epic-champion-hunter.webp",
-        "百日戰士":"assets/title-epic-hundred-day-warrior.webp",
-        "準時回家":"assets/title-common-home-on-time-v2.webp",
-        "開場即結束":"assets/title-rare-over-at-start-v2.webp",
-        "誰能比我慘":"assets/title-epic-unluckiest-heartbreak-v5.webp",
-        "晚點回家":"assets/title-common-home-later-v1.webp",
-        "連勝之刃":"assets/title-rare-winning-blade-kai-v3.webp",
-        "勢如破竹":"assets/title-epic-unstoppable-bamboo-v1.webp",
-        "不敗傳說":"assets/title-legendary-undefeated-kai-v2.webp",
-        "S1 賽季王者":"assets/title-legendary-season-king-s1-kai-v2.webp",
-        "S1賽季王者":"assets/title-legendary-season-king-s1-kai-v2.webp",
-        "初代戰士":"assets/title-epic-first-generation-warrior-v1.webp",
-    "四方征戰":"assets/title-epic-four-venues-v1.webp",
-        "八強逐鹿":"assets/title-rare-top8-zhulu-v1.webp",
-        "初入鋒芒":"assets/title-rare-top16-first-edge-v2.webp",
-        "八強壁壘":"assets/title-epic-top8-bastion-v2.webp",
-    "初次開局":"assets/title-rare-first-match.webp",
-        "整裝待發":"assets/title-common-ready-zhulu-v2.webp",
-        "初次上陣":"assets/title-common-debut-zhulu-v2.webp",
-        "對戰召集人":"assets/title-rare-host-3.webp",
-        "賽事推手":"assets/title-rare-host-10.webp",
-        "資深主辦":"assets/title-rare-host-20.webp",
-        "競技場主":"assets/title-rare-host-30.webp"
-      };
-      var art=p.equippedBadge?titleArtMap[titleName]||"":"";
-      var title=p&&p.equippedBadge
-        ?'<span class="title-chip rarity-'+escLocal(p.equippedBadge.rarity||"common")+(art?' title-art-chip':'')+'" title="'+escLocal(titleName)+'">'+(art?'<img src="'+art+'" alt="'+escLocal(titleName)+'" decoding="async" onerror="this.onerror=null;this.src=this.src.slice(0,-5)+String.fromCharCode(46,112,110,103)">':escLocal(titleName))+'</span>'
-        :"";
+      var badge=p.equippedBadge;
+      var utils=window.BXHTitleUtils;
+      var title="";
+      if(badge){
+        var name=badge.name||"";
+        var titleName=utils?.titleDisplayName(name)||name;
+        var art=utils?.titleArtworkPath(titleName,badge.rarity);
+        var label=escLocal(titleName);
+        var content=label;
+        if(art){
+          // Try the legacy PNG once, then restore the compact text style.
+          var fallback="this.onerror=()=>{const chip=this.parentElement;if(chip){chip.classList.remove('title-art-chip');chip.textContent=this.alt}};this.src=this.src.slice(0,-5)+'.png'";
+          content='<img src="'+escLocal(art)+'" alt="'+label+'" decoding="async" onerror="'+fallback+'">';
+        }
+        title='<span class="title-chip rarity-'+escLocal(badge.rarity||"common")+(art?' title-art-chip':'')+'" title="'+label+'">'+content+'</span>';
+      }
       var adminActions=adminMode
         ?'<div class="ladder-rank-admin-actions">'+
           '<button class="btn btn-ghost btn-sm" data-action="ladder-player-history" data-uid="'+escLocal(p.uid||"")+'">賽季歷史</button>'+
