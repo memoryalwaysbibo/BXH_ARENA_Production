@@ -57,3 +57,60 @@ html body .pm-overlay .account-menu .account-theme-panel button.nw-shop{
 }
 .pm-overlay .nw-shop b{font-size:16px}
 .pm-overlay .nw-shop small{font-size:12px}
+
+/* Christmas lobby. The message track keeps its native press-to-pause behavior. */
+:root[data-bxh-theme=noel] .mood-station .mood-window {
+  background:linear-gradient(112deg,#571427 0%,#822039 52%,#591227 100%);
+  color:#fff8e1;
+  box-shadow:inset 0 0 0 1px #ebc47d99,inset 0 1px 7px #ffce951c;
+  text-shadow:0 1px 2px #420b18;
+}
+:root[data-bxh-theme=noel] .mood-window .mood-item b,
+:root[data-bxh-theme=noel] .mood-window .mood-result {color:#ffdf95}
+:root[data-bxh-theme=noel] .mood-window .mood-result b {color:#fff5d6}
+.noel-flurry{display:none}
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-bxh-theme=noel] .topbar:has(>.noel-flurry),
+  :root[data-bxh-theme=noel] .player-main:has(>.noel-flurry) {
+    position:relative;
+    isolation:isolate;
+  }
+  :root[data-bxh-theme=noel] .noel-flurry {
+    display:block;position:absolute;inset:0;overflow:hidden;
+    z-index:-1;pointer-events:none;user-select:none;
+    max-height:100svh;
+  }
+  :root[data-bxh-theme=noel] .noel-flurry::before,
+  :root[data-bxh-theme=noel] .noel-flurry::after {
+    content:"";position:absolute;inset:-264px -16px 0;
+    background-size:256px 264px;
+    background-image:
+      radial-gradient(circle at 8% 12%,#fff 0.7px,transparent 1.6px),
+      radial-gradient(circle at 37% 5%,#fff9de 0.9px,transparent 2px),
+      radial-gradient(circle at 73% 19%,#fff 0.8px,transparent 1.5px),
+      radial-gradient(circle at 20% 41%,#fff 1px,transparent 2px),
+      radial-gradient(circle at 54% 32%,#fff 0.6px,transparent 1.6px),
+      radial-gradient(circle at 90% 51%,#fffcf0 1px,transparent 1.9px),
+      radial-gradient(circle at 43% 63%,#fff 0.8px,transparent 1.4px),
+      radial-gradient(circle at 12% 83%,#fffff5 0.9px,transparent 1.9px),
+      radial-gradient(circle at 65% 77%,#fff 1px,transparent 2px),
+      radial-gradient(circle at 85% 91%,#fff 0.7px,transparent 1.4px);
+    opacity:.72;animation:noel-snowfall 6s linear infinite;
+  }
+  :root[data-bxh-theme=noel] .noel-flurry::before {
+    background-position:43px 117px;background-size:179px 264px;
+    animation-duration:12s;animation-delay:-4s;opacity:.45;
+  }
+  :root[data-bxh-theme=noel] .player-main>.noel-flurry{
+    max-height:var(--scene,100svh);
+    mask-image:linear-gradient(black 75%,transparent);
+    -webkit-mask-image:linear-gradient(black 75%,transparent);
+  }
+}
+@keyframes noel-snowfall {
+  0%{transform:translate(0,0)}
+  25%{transform:translate(8px,66px)}
+  50%{transform:translate(2px,132px)}
+  75%{transform:translate(-7px,198px)}
+  100%{transform:translate(0,264px)}
+}

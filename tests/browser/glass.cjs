@@ -66,6 +66,23 @@ assert(after[2]>before[2])
 assert.equal(after[3],width)
 await page.evaluate(()=>window.scrollTo(0,0))
 await screen('lobby')
+if(width===390){
+ const layers=()=>page.evaluate(()=>[...document.querySelectorAll('.noel-flurry')].map(el=>{
+  const css=getComputedStyle(el,'::after')
+  return [css.animationName,css.animationIterationCount,getComputedStyle(el).pointerEvents,el.clientHeight>0]
+ }))
+ const layer=['noel-snowfall','infinite','none',true]
+ assert.deepEqual(await layers(),[layer,layer])
+ const bg=()=>page.locator('.mood-window').evaluate(el=>getComputedStyle(el).backgroundImage)
+ assert((await bg()).includes('rgb(130, 32, 57)'))
+ await page.emulateMedia({reducedMotion:'reduce'})
+ assert((await layers()).every(([animation])=>animation==='none'))
+ await page.emulateMedia({reducedMotion:'no-preference'})
+ await page.evaluate(()=>applyInterfaceTheme('blue',false))
+ assert((await layers()).every(([animation])=>animation==='none'))
+ assert(!(await bg()).includes('rgb(130, 32, 57)'))
+ await page.evaluate(()=>applyInterfaceTheme('gold',false))
+}
 await menu()
 assert.equal(await slider.inputValue(),'50')
 const qr=()=>page.locator('.player-qr-checkin-button').first().evaluate(el=>getComputedStyle(el).background)

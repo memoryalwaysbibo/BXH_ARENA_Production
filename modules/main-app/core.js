@@ -14427,6 +14427,7 @@ function renderPlayerCenterLoggedIn(){
     ${accountMenuOverlayHtml()}
     <main class="player-main player-main-with-checkin">
       ${content}
+      ${playerActiveTab==="home"?'<span class="noel-flurry" aria-hidden="true"></span>':''}
     </main>
     <nav class="player-tabs player-tabs-bottom" ${typeof personalSource==="function"&&personalSource()?"hidden":""}>
       ${playerVisibleTabs().map(([key,label])=>`<button class="player-tab-btn ${playerActiveTab===key?'active':''}" data-action="player-switch-tab" data-tab="${key}">${esc(label)}</button>`).join("")}
@@ -19102,6 +19103,7 @@ function interfacePickerHtml(){
 function personalHeader(){
   const p=userProfile;
   return `<header class="topbar">
+      <span class="noel-flurry" aria-hidden="true"></span>
       <button type="button" class="logo-wrap logo-refresh-button" data-action="header-refresh" aria-label="重新整理並讀取最新資訊" title="重新整理並讀取最新資訊"><div class="logo-glow"></div><img class="logo" src="${LOGO_SRC}" alt="BXH"></button>
       <div class="brandtext"><span class="t1"><span class="w-bxh">BXH</span><span class="w-arena">ARENA</span></span><span class="t2">戰鬥陀螺賽事系統</span>${topbarConnectionRailHtml()}</div>
       <div class="spacer"></div><span class="three-gods-puzzle-layer" aria-hidden="true"></span><span class="hunter-license-layer" aria-hidden="true"></span><span class="akatsuki-red-cloud-layer" aria-hidden="true"></span><span class="clow-seal-layer" aria-hidden="true"></span><span class="zeon-emblem-layer" aria-hidden="true"></span><span class="gundam-haro-layer" aria-hidden="true"></span><img class="directive-warning-layer" src="./assets/ui/bxh-directive-warning.webp?v=20260927-2325" alt="" aria-hidden="true">
