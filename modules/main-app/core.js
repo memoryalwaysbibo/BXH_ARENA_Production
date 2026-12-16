@@ -19018,11 +19018,11 @@ function canUseGundamTheme(){
 }
 function syncInterfaceThemeVisibility(){
   const originalTheme=!firebaseUser?(canUseGundamTheme()?"gundam":canUseZeonTheme()?"zeon":canUseClowTheme()?"clow":canUseAkatsukiTheme()?"akatsuki":canUseHunterTheme()?"hunter":canUseThreeGodsTheme()?"three-gods":canUseDirectiveTheme()?"directive":"gold"):((interfaceTheme==="directive" && !canUseDirectiveTheme()) || (interfaceTheme==="three-gods" && !canUseThreeGodsTheme()) || (interfaceTheme==="hunter" && !canUseHunterTheme()) || (interfaceTheme==="akatsuki" && !canUseAkatsukiTheme()) || (interfaceTheme==="clow" && !canUseClowTheme()) || (interfaceTheme==="zeon" && !canUseZeonTheme()) || (interfaceTheme==="gundam" && !canUseGundamTheme())?"gold":interfaceTheme);
-  const visibleTheme=window.Wishes?.resolve(originalTheme,firebaseUser?.uid,interfaceTheme,entranceThemeAccountUid)??originalTheme;
+  const visibleTheme=globalThis.Wishes?.resolve(originalTheme,firebaseUser?.uid,interfaceTheme,entranceThemeAccountUid)??originalTheme;
   if(document.documentElement.getAttribute("data-bxh-theme")!==visibleTheme){
     document.documentElement.setAttribute("data-bxh-theme",visibleTheme);
-    const greeting=document.querySelector('.bxh-lobby-welcome');
-    if(greeting)window.BXHNoelWelcome?.(greeting);
+    const greeting=globalThis.BXHNoelWelcome && document.querySelector('.bxh-lobby-welcome');
+    if(greeting)globalThis.BXHNoelWelcome?.(greeting);
   }
 }
 function applyInterfaceTheme(value,persist=true){
@@ -19034,7 +19034,7 @@ function applyInterfaceTheme(value,persist=true){
   if(nextTheme==="clow" && !canUseClowTheme())return;
   if(nextTheme==="zeon" && !canUseZeonTheme())return;
   if(nextTheme==="gundam" && !canUseGundamTheme())return;
-  if(persist)window.Wishes?.standard(firebaseUser?.uid);
+  if(persist)globalThis.Wishes?.standard(firebaseUser?.uid);
   interfaceTheme=nextTheme;
   syncInterfaceThemeVisibility();
   if(persist){
@@ -19056,7 +19056,7 @@ function applyInterfaceTheme(value,persist=true){
 function themePickerHtml(){
   const visibleThemes=BXH_INTERFACE_THEME_OPTIONS.filter(item=>(item.id!=="directive" || canUseDirectiveTheme()) && (item.id!=="three-gods" || canUseThreeGodsTheme()) && (item.id!=="hunter" || canUseHunterTheme()) && (item.id!=="akatsuki" || canUseAkatsukiTheme()) && (item.id!=="clow" || canUseClowTheme()) && (item.id!=="zeon" || canUseZeonTheme()) && (item.id!=="gundam" || canUseGundamTheme()));
   const visibleTheme=(interfaceTheme==="directive" && !canUseDirectiveTheme()) || (interfaceTheme==="three-gods" && !canUseThreeGodsTheme()) || (interfaceTheme==="hunter" && !canUseHunterTheme()) || (interfaceTheme==="akatsuki" && !canUseAkatsukiTheme()) || (interfaceTheme==="clow" && !canUseClowTheme()) || (interfaceTheme==="zeon" && !canUseZeonTheme()) || (interfaceTheme==="gundam" && !canUseGundamTheme())?"gold":interfaceTheme;
-  const activeTheme=document.documentElement.dataset.bxhTheme==="noel"?{id:"noel",label:"聖夜星願",color:"#dbb469"}:visibleThemes.find(item=>item.id===visibleTheme)||visibleThemes[0];
+  const activeTheme=document.documentElement.getAttribute("data-bxh-theme")==="noel"?{id:"noel",label:"聖夜星願",color:"#dbb469"}:visibleThemes.find(item=>item.id===visibleTheme)||visibleThemes[0];
   return `<div class="account-theme-entry ${accountThemeOpen?"open":""}">
     <button type="button" class="account-theme-trigger" data-action="toggle-account-theme" aria-expanded="${accountThemeOpen?"true":"false"}">
       <span class="account-theme-trigger-copy">
@@ -19071,7 +19071,7 @@ function themePickerHtml(){
     </button>
     ${accountThemeOpen?`<div class="account-theme-panel">
       <div class="account-theme-panel-head"><strong>主題風格</strong><span>選擇你偏好的系統配色</span></div>
-      ${window.Wishes?.entry(true)||""}
+      ${globalThis.Wishes?.entry(true)||""}
       <div class="account-theme-grid">
         ${visibleThemes.map(item=>`<button type="button" class="account-theme-card ${activeTheme.id===item.id?"is-active":""}" data-action="set-interface-theme" data-theme="${item.id}" style="--theme-dot:${item.color}">
           <span class="account-theme-preview" aria-hidden="true"></span>
