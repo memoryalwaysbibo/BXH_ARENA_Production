@@ -77,6 +77,37 @@ await page.evaluate(()=>{
 fixture('boss','super_admin',false);currentRole='admin';activeMode='admin';appPhase='app';activeTab='live';accountMenuOpen=false;
 const d=accountDirectoryContext();d.summary={};d.summaryAt=Date.now();render()
 })
+// Exercise the shipped picker, including restricted skins on the synthetic owner.
+if(width===390){
+ await click('.account-badge')
+ const themes=await page.evaluate(()=>BXH_INTERFACE_THEME_OPTIONS.map(t=>t.id))
+ let size
+ for(const theme of [...themes,themes[0]]){
+  await click('[data-action=toggle-account-theme]')
+  await click('.account-theme-card[data-theme="'+theme+'"]')
+  await page.waitForFunction(id=>document.documentElement.dataset.bxhTheme===id,theme)
+  const menu=await page.evaluate(()=>{
+   const css=sel=>getComputedStyle(document.querySelector(sel))
+   const accent=css('html').getPropertyValue('--accent-rgb').replace(/\s/g,'').split(',').join(', ')
+   const dialog=css('.pm-overlay .account-menu')
+   return {accent,border:dialog.borderColor,background:dialog.backgroundImage,
+     grid:css('.pm-grid button').borderColor,mode:css('.pm-switch').borderColor,
+     icon:css('.pm-grid svg').color,sync:css('.pm-sync button').color,
+     size:[dialog.width,dialog.height]}
+  })
+  console.log(theme,menu.accent,menu.border,menu.icon,menu.size)
+  for(const key of ['border','background','grid','mode'])assert(menu[key].includes(menu.accent),theme+' '+key+' '+menu[key])
+  assert.equal(menu.icon,menu.sync)
+  size??=menu.size
+  assert.deepEqual(menu.size,size)
+  if(process.env.CAPTURE)await page.screenshot({path:'/tmp/menu-'+theme+'.png',scale:'css'})
+  await click('[data-action=open-account-management]')
+  const colors=await page.evaluate(()=>['.account-overview-grid','#ac-create','[data-partner-review-panel]'].map(sel=>getComputedStyle(document.querySelector(sel)).borderColor))
+  colors.forEach(color=>assert(color.includes(menu.accent),theme+' '+color))
+  await click('.ac-home')
+ }
+ await click('.pm-name button')
+}
 await click('.account-badge');await click('[data-action=open-account-management]');await check('accounts')
 await click('[data-action=account-create-open]')
 await page.fill('#mgmt-new-displayname','測試')
