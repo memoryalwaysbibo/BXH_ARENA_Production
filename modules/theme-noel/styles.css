@@ -49,15 +49,10 @@ html:root[data-bxh-theme=noel] body .lobby-tool-btn{background:#03201dea!importa
 .nw-dialog::backdrop{background:#000b}.nw-dialog>button{display:block;width:100%;min-height:46px;margin-top:8px;background:#132e30;border:1px solid #caab74aa;color:#ffda94;border-radius:8px;cursor:pointer}
 .nw-dialog>button:first-of-type{background:#881e33;color:white}.nw-dialog>button:disabled{opacity:.55}
 
-html body .pm-overlay .account-menu .account-theme-panel button.nw-shop{
- min-height:54px!important;margin:6px 0 10px!important;padding:8px 12px!important;
- flex-direction:row;justify-content:space-between!important;align-items:center!important;
- border:1px solid var(--accent-border)!important;background:linear-gradient(110deg,#082c24,#071d1a 58%,#502024)!important;
- color:#ffe4a8!important
+.account-theme-card[data-theme="noel"] .account-theme-preview{
+ background:linear-gradient(135deg,#165245,#0a2824 52%,#8a2338);
+ border-color:#dbb46988;
 }
-.pm-overlay .nw-shop b{font-size:16px}
-.pm-overlay .nw-shop small{font-size:12px}
-
 /* Christmas lobby. The message track keeps its native press-to-pause behavior. */
 :root[data-bxh-theme=noel] .mood-station .mood-window {
   background:linear-gradient(112deg,#571427 0%,#822039 52%,#591227 100%);

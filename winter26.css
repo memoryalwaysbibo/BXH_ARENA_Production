@@ -21,7 +21,9 @@ dialog.w26{background:linear-gradient(145deg,#261c2d,#0d0d14);width:min(94vw,440
 .hunter-card .hc-face.w26-active{position:relative;border:0;overflow:visible;box-shadow:none}
 .hunter-card .hc-face.w26-active>img{width:72%;height:72%;border-radius:50%}
 .w26-ring{display:block;position:absolute;inset:0;pointer-events:none;background:url(assets/winter26/glory.webp) center/contain no-repeat}
-.hc-art[data-hc="assets/title-limited-winter26.webp"],img[src$="title-limited-winter26.webp"]{mix-blend-mode:screen}
+/* Remove the black matte even on isolated or translucent surfaces and cached blob URLs. */
+.hc-art[data-hc="assets/title-limited-winter26.webp"] > img,
+img[src$="title-limited-winter26.webp"]{filter:url(#winter26-title-alpha)}
 .w26-1,.w26-2,.w26-3{background-image:url(assets/winter26/winter.webp);background-size:300% 100%}
 .w26-1{background-position:0 0;transform:translateX(-2%);mask-image:radial-gradient(circle at 52% 50%,transparent 42%,#000 45%,#000 62%,transparent 73%),linear-gradient(#000,#000);mask-composite:intersect}
 .w26-2{background-position:50% 0;mask-image:radial-gradient(transparent 43%,#000 45%,#000 65%,transparent 72%)}

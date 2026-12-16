@@ -25,10 +25,9 @@ function resolve(original,uid,preference,entranceUid){
  }
  return trial()&&(pick==='auto'||(!pick&&original==='gold'&&preference==='gold'))?'noel':original;
 }
-function entry(menu){
- if(!menu&&Date.now()>=stop)return '';
- const selected=menu&&document.documentElement.dataset.bxhTheme==='noel';
- return '<button type="button" class="nw-shop" data-nw><b>聖夜星願</b><small>'+(menu?(selected?'✓ 使用中':'節慶與永久外觀'):'聖誕限定 ・ '+price+' 活躍點數 ・ 永久')+'</small></button>';
+function entry(){
+ if(Date.now()>=stop)return '';
+ return '<button type="button" class="nw-shop" data-nw><b>聖夜星願</b><small>聖誕限定 ・ '+price+' 活躍點數 ・ 永久</small></button>';
 }
 async function open(){
  const uid=currentAuthUid(),epoch=engagementSessionEpoch;

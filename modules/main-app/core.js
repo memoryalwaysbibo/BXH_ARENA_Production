@@ -19058,7 +19058,10 @@ function applyInterfaceTheme(value,persist=true){
 function themePickerHtml(){
   const visibleThemes=BXH_INTERFACE_THEME_OPTIONS.filter(item=>(item.id!=="directive" || canUseDirectiveTheme()) && (item.id!=="three-gods" || canUseThreeGodsTheme()) && (item.id!=="hunter" || canUseHunterTheme()) && (item.id!=="akatsuki" || canUseAkatsukiTheme()) && (item.id!=="clow" || canUseClowTheme()) && (item.id!=="zeon" || canUseZeonTheme()) && (item.id!=="gundam" || canUseGundamTheme()));
   const visibleTheme=(interfaceTheme==="directive" && !canUseDirectiveTheme()) || (interfaceTheme==="three-gods" && !canUseThreeGodsTheme()) || (interfaceTheme==="hunter" && !canUseHunterTheme()) || (interfaceTheme==="akatsuki" && !canUseAkatsukiTheme()) || (interfaceTheme==="clow" && !canUseClowTheme()) || (interfaceTheme==="zeon" && !canUseZeonTheme()) || (interfaceTheme==="gundam" && !canUseGundamTheme())?"gold":interfaceTheme;
-  const activeTheme=document.documentElement.getAttribute("data-bxh-theme")==="noel"?{id:"noel",label:"聖夜星願",color:"#dbb469"}:visibleThemes.find(item=>item.id===visibleTheme)||visibleThemes[0];
+  // Noel uses the seasonal ownership dialog, never the standard profile write.
+  if(globalThis.Wishes)visibleThemes.unshift({id:"noel",label:"聖夜星願",english:"Christmas Wishes",color:"#dbb469"});
+  const selected=document.documentElement.getAttribute("data-bxh-theme")==="noel"?"noel":visibleTheme;
+  const activeTheme=visibleThemes.find(item=>item.id===selected)||visibleThemes.find(item=>item.id==="gold");
   return `<div class="account-theme-entry ${accountThemeOpen?"open":""}">
     <button type="button" class="account-theme-trigger" data-action="toggle-account-theme" aria-expanded="${accountThemeOpen?"true":"false"}">
       <span class="account-theme-trigger-copy">
@@ -19074,9 +19077,8 @@ function themePickerHtml(){
     ${accountThemeOpen?`<div class="account-theme-panel">
       ${globalThis.BXHGlass?.controls()||""}
       <div class="account-theme-panel-head"><strong>主題風格</strong><span>選擇你偏好的系統配色</span></div>
-      ${globalThis.Wishes?.entry(true)||""}
       <div class="account-theme-grid">
-        ${visibleThemes.map(item=>`<button type="button" class="account-theme-card ${activeTheme.id===item.id?"is-active":""}" data-action="set-interface-theme" data-theme="${item.id}" style="--theme-dot:${item.color}">
+        ${visibleThemes.map(item=>`<button type="button" class="account-theme-card ${activeTheme.id===item.id?"is-active":""}" ${item.id==="noel"?'data-nw aria-haspopup="dialog"':'data-action="set-interface-theme"'} aria-pressed="${activeTheme.id===item.id}" data-theme="${item.id}" style="--theme-dot:${item.color}">
           <span class="account-theme-preview" aria-hidden="true"></span>
           <span class="account-theme-card-copy"><strong>${esc(item.label)}</strong><small>${esc(item.english)}</small></span>
           <span class="account-theme-check" aria-hidden="true">✓</span>
