@@ -1,7 +1,7 @@
 // Public artwork and account-scoped team previews. Both versions and the active pointer share one atomic IDB write.
 window.BXHPlayerCard=(()=>{
  const jobs=new Map(),ready=new Map();
- let database,teamOwner,team;
+ let database,teamOwner,team,liveMembership;
  function open(){
   return database??=new Promise((resolve,reject)=>{
    const req=indexedDB.open('bxh-card-art-v1',1);
@@ -173,8 +173,27 @@ window.BXHPlayerCard=(()=>{
  function gradeC(g){
   return g?art('assets/hunter-ranks/license-v911/'+g+'.png',gradeNames[g]):'獵人執照';
  }
- function teamC(t){
-  return '<span>'+(teamOwner===currentAuthUid()&&t&&team?.id===t.id?team.emblem||'':'')+'</span><span>'+esc(t?t.name:'未加入')+'</span>';
+ function teamC(){
+  const uid=currentAuthUid();
+  const cached=honor&&honor.uid===uid?honor.c:null;
+  const mine=uid&&teamOwner===uid;
+  const t=mine&&liveMembership!==undefined?liveMembership:cached?cached.team:mine?team:undefined;
+  const sameTeam=mine&&team&&t&&(t.id?team.id===t.id:team.id===t.id&&team.name===t.name);
+  const emblem=sameTeam?team.emblem||'':'';
+  return '<span>'+emblem+'</span><span>'+esc(t?.name??(t===null?'未加入':'戰隊'))+'</span>';
+ }
+ function rememberHonor(state){
+  // Keep this account's last confirmed membership on reopen without redating the other honors.
+  const latest=teamOwner===state.uid?liveMembership:undefined;
+  const usable=latest===null||typeof latest?.id==='string';
+  local('honor-C1',usable?{...state.c,team:latest}:state.c);
+ }
+ function repaintTeam(){
+  const el=document.querySelector('[data-card-team]');
+  if(el&&el===mountedTeam&&window.BXHTeamAdminPreview?.visible?.()){
+   el.innerHTML=teamC();
+   window.BXHStartup?.visual?.();
+  }
  }
  function showStatus(card,state){
   const bar=card&&currentCard(state)===card?document.querySelector('.pm-sync'):null;
@@ -209,14 +228,15 @@ window.BXHPlayerCard=(()=>{
    const c=await window.cloudSync.readPlayerHonorC(force);
    if(!validC(c))throw Error('invalid-honor');
    if(honor!==state||currentAuthUid()!==state.uid)return;
-   state.c=c;state.next=Date.now()+60000;local('honor-C1',c);
+   state.c=c;state.next=Date.now()+60000;
+   rememberHonor(state);
    const active=currentCard(state);
    if(active){
     active.querySelector('[data-card-title]').innerHTML=titleC(c,state.profile);
     active.querySelector('[data-card-route="ladder"]').innerHTML=rankC(c.rank);
     active.querySelector('[data-card-grade]').innerHTML=gradeC(c.grade);
     const cell=active.querySelector('[data-card-team]');
-    if(cell)cell.innerHTML=teamC(c.team);
+    if(cell)cell.innerHTML=teamC();
     hydrateArt(active);
    }
   }catch{state.error=true;state.next=Date.now()+60000}
@@ -265,13 +285,7 @@ window.BXHPlayerCard=(()=>{
   const previous=team;
   team=next;
   if(previous!==undefined&&previous?.name===next?.name&&previous?.emblem===next?.emblem)return;
-  const el=document.querySelector('[data-card-team]');
-  if(el&&el===mountedTeam&&window.BXHTeamAdminPreview?.visible?.()){
-   if(honor?.uid===currentAuthUid()&&honor.c){el.innerHTML=teamC(honor.c.team);return}
-   el.firstElementChild.innerHTML=next?.emblem||'';
-   el.lastElementChild.textContent=next?.name||(next===null?'未加入':'戰隊');
-   window.BXHStartup?.visual?.();
-  }
+  repaintTeam();
  }
  async function saveTeam(uid,next,ticket){
   // One atomic record per account. A leave, transfer or preset replaces both slots.
@@ -322,7 +336,7 @@ window.BXHPlayerCard=(()=>{
  }
  function restoreTeam(uid){
   if(teamOwner===uid)return restoring;
-  mountedTeam=null;teamOwner=uid;team=undefined;revision++;
+  mountedTeam=null;teamOwner=uid;team=undefined;liveMembership=undefined;revision++;
   restoring=uid?readTeam(uid,revision):null;
   return restoring;
  }
@@ -351,14 +365,19 @@ window.BXHPlayerCard=(()=>{
   const uid=currentAuthUid();
   restoreTeam(uid);
   if(team&&!team.emblem)team.emblem=window.BXHTeamEmblemPresets?.render(team.preset)||'';
-  if(honor?.uid===uid&&honor.c)return '<button class="hc-side" data-action="player-switch-tab" data-card-route="team-preview" data-card-team>'+teamC(honor.c.team)+'</button>';
-  return '<button class="hc-side" data-action="player-switch-tab" data-card-route="team-preview" data-card-team><span>'+ (team?.emblem||'')+'</span><span>'+esc(team?.name||(team===null?'未加入':'戰隊'))+'</span></button>';
+  return '<button class="hc-side" data-action="player-switch-tab" data-card-route="team-preview" data-card-team>'+teamC()+'</button>';
  }
  async function updateTeam(uid,t,readEmblem){
   if(!uid||uid!==currentAuthUid()||t===undefined)return;
-  if(t&&typeof t.name!=='string')return;
+  if(t!==null&&typeof t?.name!=='string')return;
   const request=++requestNumber;
   const restore=restoreTeam(uid);
+  const changed=liveMembership===undefined||liveMembership?.id!==t?.id||liveMembership?.name!==t?.name;
+  liveMembership=t&&{id:t.id,name:t.name};
+  if(changed){
+   if(honor?.uid===uid&&honor.c)rememberHonor(honor);
+   repaintTeam();
+  }
   const version=versionOf(t?.emblemVersion);
   const custom=t?.id&&t.preset===null&&!t.emblemSource&&typeof readEmblem==='function';
   // A fast membership response can race the IndexedDB read.
