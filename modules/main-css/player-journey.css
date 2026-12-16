@@ -225,3 +225,84 @@ html body .pm-overlay .account-menu .pm-extra button{flex-direction:row!importan
 html body .pm-overlay .account-menu .pm-themes button.account-theme-trigger,.player-tabs[hidden],.checkin-page-back[hidden]{display:none!important}
 .pm-return{margin:0 10px 6px;min-height:38px}
 @media(max-width:355px){.pm-grid span{font-size:10px}.pm-daily small{display:none}.pm-name small{font-size:10px}}
+
+/* Account directory: keep search, filters and rows aligned on small screens. */
+.account-management-stickytop .super-admin-management-tabs{display:grid!important;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:4px;padding:6px 10px}
+.account-management-stickytop .super-admin-management-tabs .super-admin-tab{min-width:0!important;padding:6px 3px!important;min-height:40px;font-size:clamp(11px,3.2vw,15px)}
+.account-management-stickytop .ac-home{color:var(--gold)!important}
+.account-management-main .account-management-panel{padding:clamp(10px,2vw,18px)}
+.account-management-panel .ac-toolbar,.ac-options,.ac-search,.ac-toolbar summary{display:flex;align-items:center;gap:8px;min-width:0}
+.ac-toolbar{position:relative;margin-bottom:12px}
+.ac-toolbar .ac-contracts{flex:1;min-width:0}
+.ac-toolbar summary{cursor:pointer;font-size:14px;font-weight:700;list-style:none;min-height:40px;color:var(--gold)}
+.ac-toolbar [data-contract-count]{border-radius:20px;padding:2px 7px;background:#af89ff22}
+.ac-toolbar [data-partner-review-panel]{position:absolute;top:100%;left:0;right:0;background:var(--panel,#191621);background-color:#191621;border-radius:12px;padding:12px;z-index:4;border:1px solid #9577b9;max-height:45dvh;overflow:auto;overflow-wrap:anywhere}
+.ac-toolbar [data-partner-review-panel] .account-detail-item{flex-wrap:wrap}
+.ac-toolbar [data-partner-review-panel] .panel-title{flex-wrap:wrap}
+.account-management-panel .account-overview-grid{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:6px;margin:0 0 14px}
+.account-management-panel .account-overview-grid .stat-box{padding:10px 2px!important;text-align:center;min-width:0;border-radius:10px}
+.account-overview-grid .stat-box .label{font-size:clamp(11px,3vw,13px)}
+.account-overview-grid .stat-box .value{font-size:clamp(16px,4vw,22px);font-variant-numeric:tabular-nums}
+.ac-search .account-filter-search{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px;flex:1;min-width:0}
+.ac-search input,.ac-options select{min-width:0;width:100%;min-height:42px;font-size:16px}
+.ac-options select{flex:1;min-width:150px}
+.account-management-panel :is(.ac-toolbar,.ac-search) .btn{font-size:13px!important;min-height:40px;padding:6px 10px!important;white-space:nowrap}
+.account-management-panel .account-filter-toolbar{grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+.account-management-panel .account-filter-toolbar[hidden],.account-management-panel .auth-error:empty{display:none!important}
+.account-management-panel .account-user-card>summary,.ac-columns{display:grid;grid-template-columns:24px minmax(0,1.1fr) minmax(0,1.3fr) minmax(145px,.8fr) 100px;gap:10px;align-items:center;padding:10px}
+.ac-columns{color:var(--metal);font-size:12px;border-bottom:1px solid #ffffff1f}
+.ac-columns span:nth-last-child(-n+2),.ac-last{text-align:right}
+.ac-last{white-space:nowrap}
+.ac-last .badge{font-size:11px}
+.account-user-identity,.account-user-email{overflow-wrap:anywhere}
+.account-management-panel .account-user-card>summary>label{display:grid;place-items:center;min-height:36px;cursor:pointer}
+.account-management-panel .account-batch-checkbox{width:17px;height:17px;accent-color:var(--gold)}
+#ac-create{background:#191621;color:#f5f3ff;padding:16px;border:1px solid #9176b6;border-radius:16px;width:min(94vw,560px);max-height:90dvh;box-sizing:border-box;overflow:auto}
+#ac-create::backdrop{background:#03040bd1}
+#ac-create .panel-title{display:flex;justify-content:space-between;align-items:center}
+#ac-create input,#ac-create select{width:100%;min-width:0;font-size:16px}
+@media(max-width:800px){
+ .account-management-panel .ac-search{display:grid;grid-template-columns:minmax(0,1fr)}
+ .account-management-panel .account-filter-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ac-columns{display:none}
+ .account-management-panel .account-user-card>summary{grid-template-columns:22px minmax(0,1fr) minmax(90px,35%);grid-template-rows:auto auto;gap:3px 6px;padding:9px 6px}
+ .account-management-panel .account-user-identity{grid-area:1/2}
+ .account-management-panel .account-user-email{grid-area:2/2;font-size:11px}
+ .account-management-panel .account-user-badges{grid-area:1/3;align-self:center;max-width:none}
+ .account-management-panel .account-user-badges .badge{padding:4px;font-size:10px}
+ .account-management-panel .ac-last{grid-area:2/3}
+ #ac-create .grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:430px){
+ .account-management-panel .ac-toolbar,.ac-toolbar summary{gap:4px}
+ .account-management-panel .ac-toolbar .btn{font-size:11px!important;padding:6px!important}
+ .ac-toolbar summary{font-size:12px}
+}
+.account-filter-toolbar[hidden]+.ac-info{display:none!important}
+html body .account-management-main .account-management-panel{background:none!important;border:0!important;padding:0!important;box-shadow:none!important}
+.account-management-panel .account-overview-grid{gap:0;padding:8px 0;margin-bottom:2px;border:1px solid #bfa0eb33;background:#a188ce12;border-radius:14px}
+html body .account-management-panel .account-overview-grid .stat-box{background:none!important;border:none!important;padding:2px!important}
+html body .account-management-panel .account-overview-grid .stat-box+.stat-box{border-left:1px solid #ffffff15!important}
+html body .account-management-panel .account-overview-grid .stat-box:nth-child(2) .value,.ac-status.on{color:#82e1c1!important}
+.ac-status.off{color:#ffad94}.ac-status:before{content:"● ";font-size:11px}
+.account-management-panel .ac-toolbar{justify-content:space-between;margin-bottom:4px}
+.account-management-panel .ac-contracts{flex:initial}
+html body .account-management-panel .ac-toolbar .btn{background:transparent!important;color:var(--ivory)!important;box-shadow:none!important;border:none!important}
+html body .account-management-panel .account-user-card{border:1px solid #ffffff21!important;background:#ffffff08!important;border-radius:12px!important}
+.account-management-panel .account-user-identity{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.account-management-panel .account-user-identity>*{max-width:100%}
+.account-management-panel .account-user-gameid:empty{display:none}
+.account-management-panel .ac-role{font-size:10px;color:#d8c5ed;background:#af80da26;padding:2px 5px;border-radius:5px}
+.account-management-panel .ac-status,.account-management-panel .ac-last{font-size:12px;font-weight:500}
+.account-management-panel .ac-last{color:#bfb9c9}
+.account-management-panel .account-user-card>summary,.ac-columns{grid-template-columns:24px minmax(0,1.15fr) minmax(0,1fr) 95px 100px}
+.ac-search button[hidden]{display:none!important}
+.ac-search input,.ac-search select{border-radius:9px;padding-left:10px}
+@media(max-width:800px){
+ .account-management-panel .account-user-card>summary{grid-template-columns:22px minmax(0,1fr) 82px;padding:10px 8px;min-height:66px}
+ .account-management-panel .ac-options>*{flex:1}
+ .account-management-panel .ac-options select{min-width:0;font-size:14px}
+ .account-management-panel .account-user-email{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .account-management-panel .account-user-card[open] .account-user-email{white-space:normal}
+ .account-management-panel .account-user-badges{align-self:center}
+}

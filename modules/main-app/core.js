@@ -3638,7 +3638,7 @@ const COMMUNITY_OWNER_ACTIONS = new Set([
 const COMMUNITY_OWNER_TIER_ACTIONS = new Set(["set-round-scoring-mode","correct-quick-result"]);
 const SUPER_ADMIN_ONLY_ACTIONS = new Set([
   "open-account-management","super-admin-page","create-managed-user-submit","set-user-role","toggle-user-active",
-  "account-role-filter","account-search-apply","account-search-clear","account-clear-filters","account-summary-refresh","account-page-prev","account-page-next",
+  "account-filter-toggle","account-create-open","account-create-close","account-role-filter","account-search-apply","account-search-clear","account-clear-filters","account-summary-refresh","account-page-prev","account-page-next",
   "unarchive-current","unarchive-record","preview-cleanup-public-mirrors","run-cleanup-public-mirrors","ladder-new-season",
   "admin-refresh-engagement","admin-seed-initial-titles","admin-save-engagement-settings","admin-grant-title","admin-revoke-title",
   "admin-load-engagement-overview","admin-update-title-definition","admin-backfill-preview","admin-backfill-execute","admin-backfill-restart","admin-engagement-diagnose",
@@ -12809,7 +12809,7 @@ function patchAccountDirectorySummary(c){
   if(!accountDirectoryCurrent(c)||appPhase!=='account-management')return;
   const summary=c.summary||{},metric=value=>value==null?(c.summaryBusy?'…':'—'):String(value);
   document.querySelectorAll('[data-account-stat]').forEach(el=>{el.textContent=metric(summary[el.getAttribute('data-account-stat')]);});
-  document.querySelectorAll('[data-account-role-count]').forEach(el=>{el.textContent=metric(summary.roles?.[el.getAttribute('data-account-role-count')]);});
+  document.querySelectorAll('[data-account-role-count]').forEach(el=>{el.textContent=(el.dataset?.label?el.dataset.label+' · ':'')+metric(summary.roles?.[el.getAttribute('data-account-role-count')]);});
   const error=document.querySelector('[data-account-summary-error]');
   if(error)error.textContent=summary.errors?.length?'部分統計未能讀取，請按「更新統計」重試；查詢仍可使用。':'';
   const refresh=document.querySelector('[data-action="account-summary-refresh"]');if(refresh)refresh.disabled=c.summaryBusy;
@@ -12928,7 +12928,7 @@ function renderAdminChangePasswordScreen(){
 
 function renderSuperAdminManagementTabs(activePage){
   const tabs=[["accounts","帳號管理"],["checkin","簽到管理"],["titles","稱號管理"]];
-  return `<nav class="super-admin-management-tabs" aria-label="最高管理員操作頁切換">${tabs.map(([key,label])=>`<button class="super-admin-tab ${activePage===key?'active':''}" data-action="super-admin-page" data-page="${key}" aria-current="${activePage===key?'page':'false'}">${label}</button>`).join("")}</nav>`;
+  return `<nav class="super-admin-management-tabs" aria-label="最高管理員操作頁切換"><button class="super-admin-tab ac-home" data-action="account-goto-home">‹ 回首頁</button>${tabs.map(([key,label])=>`<button class="super-admin-tab ${activePage===key?'active':''}" data-action="super-admin-page" data-page="${key}" aria-current="${activePage===key?'page':'false'}">${label}</button>`).join("")}</nav>`;
 }
 function renderEngagementAdminConnectionBlock(){
   return `<div class="btn-row"><button class="btn btn-ghost" data-action="admin-engagement-diagnose" ${engagementActionBusy?'disabled':''}>檢查稱號與簽到連線</button><button class="btn btn-ghost" data-action="admin-refresh-engagement" ${engagementActionBusy?'disabled':''}>重新載入</button></div>
@@ -12941,7 +12941,7 @@ function renderCheckInManagementPanel(){
   const ov=engagementAdminOverview;
   const totals=(label,value)=>`<div class="stat-box"><div class="label">${label}</div><div class="value small">${Number(value||0)}</div></div>`;
   return `<section class="panel account-management-panel">
-    <div class="super-admin-page-head"><div><div class="super-admin-page-title">簽到管理</div><div class="super-admin-page-sub">每日簽到功能開關、簽到類稱號判定、簽到統計與異常檢查。</div></div><button class="btn btn-ghost btn-sm" data-action="account-goto-home">返回系統首頁</button></div>
+    <div class="super-admin-page-head"><div><div class="super-admin-page-title">簽到管理</div><div class="super-admin-page-sub">每日簽到功能開關、簽到類稱號判定、簽到統計與異常檢查。</div></div></div>
     ${renderEngagementAdminConnectionBlock()}
     <div class="super-admin-section">
       <div class="panel-title">簽到功能設定</div>
@@ -13005,7 +13005,7 @@ function renderTitleManagementPanel(){
 `;
   else content=(ui.creating?renderTitleEditor(true):'')+renderAdminTitleList();
   return `<section id="title-management-panel" class="panel account-management-panel">
-    <div class="super-admin-page-head"><div><div class="super-admin-page-title">稱號管理</div><div class="super-admin-page-sub">查看與編輯稱號、冊封玩家及管理發放設定。</div></div><button class="btn btn-ghost btn-sm" data-action="account-goto-home">返回系統首頁</button></div>
+    <div class="super-admin-page-head"><div><div class="super-admin-page-title">稱號管理</div><div class="super-admin-page-sub">查看與編輯稱號、冊封玩家及管理發放設定。</div></div></div>
     <nav class="title-management-nav" aria-label="稱號管理功能">${Object.entries({list:'稱號清單',grant:'冊封／撤銷',backfill:'歷史補算',settings:'功能設定'}).map(([key,label])=>`<button type="button" class="btn ${ui.tab===key?'btn-primary':'btn-ghost'}" data-action="title-management-tab" data-tab="${key}" aria-pressed="${ui.tab===key}" ${busy?'disabled':''}>${label}</button>`).join('')}</nav>
     <div class="title-management-content">${content}</div>
   </section>`;
@@ -13083,7 +13083,7 @@ function accountBatchPending(){try{return JSON.parse(sessionStorage.getItem(acco
 function renderAccountBatchPanel(){
  const b=accountBatchContext(),pending=accountBatchPending();
  return `<div class="panel"><div class="panel-title">批次變更帳號</div><p class="hint">選取 ${b.selected.size} 人，每批最多 50 人。篩選改變會清除選取；個別帳號的單筆切換仍可使用。</p>
- <div class="btn-row"><button class="btn btn-ghost" data-action="account-batch-select" ${b.busy?'disabled':''}>選取目前結果（最多50人）</button><button class="btn btn-ghost" data-action="account-batch-clear" ${b.busy?'disabled':''}>取消選取</button></div>
+ <div class="btn-row"><button class="btn btn-ghost" data-action="account-batch-select" ${b.busy?'disabled':''}>選取本頁</button><button class="btn btn-ghost" data-action="account-batch-clear" ${b.busy?'disabled':''}>取消選取</button></div>
  <div class="grid grid-2"><div class="field"><label>角色</label><select id="batch-role"><option value="">保持原狀</option>${['admin','staff','tester','player','viewer'].map(r=>`<option value="${r}">${esc(roleDisplayLabel(r))}</option>`).join('')}</select></div>
  <div class="field"><label>啟用狀態</label><select id="batch-active"><option value="">保持原狀</option><option value="true">啟用</option><option value="false">停用</option></select></div>
  <div class="field"><label>測試身分</label><select id="batch-test"><option value="">保持原狀</option><option value="true">測試帳號</option><option value="false">正式帳號（封測角色須一併變更）</option></select></div>
@@ -13586,49 +13586,62 @@ function renderAccountManagementScreen(){
   const matchedUsers=directory.searched?getVisibleAccountUsers(users):[];
   directory.page=Math.min(directory.page,Math.max(0,Math.ceil(matchedUsers.length/ACCOUNT_PAGE_SIZE)-1));
   const visibleUsers=matchedUsers.slice(directory.page*ACCOUNT_PAGE_SIZE,(directory.page+1)*ACCOUNT_PAGE_SIZE);
-  return `<div class="stickytop account-management-stickytop"><header class="topbar account-management-topbar">
-      <button type="button" class="logo-wrap logo-refresh-button" data-action="header-refresh" aria-label="重新整理並讀取最新資訊" title="重新整理並讀取最新資訊"><div class="logo-glow"></div><img class="logo" src="${LOGO_SRC}" alt="BXH"></button>
-      <div class="brandtext"><span class="t1"><span class="w-bxh">BXH</span><span class="w-arena">ARENA</span></span><span class="t2">戰鬥陀螺賽事系統 <small style="opacity:.55;font-size:9px;">${APP_VERSION}</small></span>${topbarConnectionRailHtml()}</div>
-      <div class="spacer"></div><span class="three-gods-puzzle-layer" aria-hidden="true"></span><span class="hunter-license-layer" aria-hidden="true"></span><span class="akatsuki-red-cloud-layer" aria-hidden="true"></span><span class="clow-seal-layer" aria-hidden="true"></span><span class="zeon-emblem-layer" aria-hidden="true"></span><span class="gundam-haro-layer" aria-hidden="true"></span><img class="directive-warning-layer" src="./assets/ui/bxh-directive-warning.webp?v=20260927-2325" alt="" aria-hidden="true">
-      <div class="header-account-controls">${accountMenuHtml()}</div>
-    </header>${renderSuperAdminManagementTabs(page)}</div>
+  const batch=accountBatchContext();
+  const lastSeen=user=>{
+    const ts=accountTimestampValue(user.lastLoginAt);
+    if(!ts)return "從未登入";
+    const minutes=Math.floor((Date.now()-ts)/60000);
+    return minutes<1?"剛剛":minutes<60?minutes+" 分鐘前":minutes<1440?Math.floor(minutes/60)+" 小時前":Math.floor(minutes/1440)+" 天前";
+  };
+  const showBatch=batch.selected.size||batch.busy||batch.result||batch.error||accountBatchPending();
+  return `<div class="stickytop account-management-stickytop mode-shell player-shell hc-shell pm-admin">${personalHeader()}
+    ${renderSuperAdminManagementTabs(page)}</div>
     ${accountMenuOverlayHtml()}
     <main class="account-management-main">
       ${page==="accounts"?`<div class="panel account-management-panel">
-        <div class="panel-title">帳號管理<button class="btn btn-ghost btn-sm" data-action="account-summary-refresh" ${directory.summaryBusy?'disabled':''}>更新統計</button><button class="btn btn-ghost btn-sm" data-action="account-goto-home">返回系統首頁</button></div>
-        <p class="hint">先查看統計；搜尋或點選分類後才載入帳號，展開後可管理設定。</p>
-
-
         ${authFormError ? `<div class="auth-error">${esc(authFormError)}</div>` : ""}
         <div class="account-overview-grid">
           <div class="stat-box"><div class="label">全部帳號</div><div class="value" data-account-stat="total">${metric(activity.total)}</div></div>
-          <div class="stat-box"><div class="label">啟用帳號</div><div class="value" data-account-stat="enabled">${metric(activity.enabled)}</div></div>
-          <div class="stat-box"><div class="label">日活躍｜近 24 小時</div><div class="value" data-account-stat="daily">${metric(activity.daily)}</div></div>
-          <div class="stat-box"><div class="label">週活躍｜近 7 天</div><div class="value" data-account-stat="weekly">${metric(activity.weekly)}</div></div>
+          <div class="stat-box"><div class="label">已啟用</div><div class="value" data-account-stat="enabled">${metric(activity.enabled)}</div></div>
+          <div class="stat-box"><div class="label">近 24 小時</div><div class="value" data-account-stat="daily">${metric(activity.daily)}</div></div>
+          <div class="stat-box"><div class="label">近 7 天</div><div class="value" data-account-stat="weekly">${metric(activity.weekly)}</div></div>
         </div>
-        <div class="hint" style="margin-top:8px;">封測管理員：<span data-account-stat="testers">${metric(activity.testers)}</span>｜日／週活躍以啟用帳號的 lastLoginAt 去重計算；週活躍包含日活躍。統計快取最多 60 秒，可按「更新統計」重查。</div>
-        <div class="account-role-filter-bar" aria-label="帳號角色快速分類">
-          ${ACCOUNT_ROLE_FILTERS.map(([key,label])=>`<button class="account-filter-chip ${accountMgmtRoleFilter===key?'active':''}" data-action="account-role-filter" data-role="${key}" aria-pressed="${accountMgmtRoleFilter===key?'true':'false'}">${label} <span data-account-role-count="${key}">${metric(activity.roles?.[key])}</span></button>`).join("")}
+        <div class="ac-toolbar">
+          <details class="ac-contracts"><summary>待審合約 <span data-contract-count>…</span> ⌄</summary><section data-partner-review-panel></section></details>
+          <button class="btn btn-primary btn-sm" data-action="account-create-open">＋ 新增帳號</button>
+          <button class="btn btn-ghost btn-sm" data-action="account-summary-refresh" ${directory.summaryBusy?'disabled':''}>更新統計</button>
         </div>
-        <div class="account-filter-toolbar">
-          <div class="field"><label>搜尋姓名／帳號</label><div class="account-filter-search"><input id="account-mgmt-search" value="${esc(accountMgmtQuery)}" placeholder="姓名、遊戲 ID、Email 開頭或完整 UID"><button class="btn btn-ghost" data-action="account-search-apply">搜尋</button><button class="btn btn-ghost" data-action="account-search-clear" aria-label="清除搜尋關鍵字">清除</button></div></div>
+        <div class="ac-search">
+          <div class="account-filter-search"><input type="search" id="account-mgmt-search" aria-label="搜尋姓名、遊戲 ID、Email 或完整 UID" autocomplete="off" value="${esc(accountMgmtQuery)}" placeholder="姓名、遊戲 ID、Email 或 UID"><button class="btn btn-primary" data-action="account-search-apply">搜尋</button><button class="btn btn-ghost" data-action="account-search-clear" aria-label="清除搜尋" ${accountMgmtQuery?"":"hidden"}>×</button></div>
+          <div class="ac-options">
+          <select aria-label="帳號角色" id="ac-role">
+            ${!directory.searched&&accountMgmtRoleFilter==='all'?'<option value="" disabled selected>全部角色</option>':''}
+            ${ACCOUNT_ROLE_FILTERS.map(([key,label])=>`<option value="${key}" data-account-role-count="${key}" data-label="${label}" ${accountMgmtRoleFilter===key&&(directory.searched||key!=='all')?'selected':''}>${label} · ${metric(activity.roles?.[key])}</option>`).join("")}
+          </select>
+          <button class="btn btn-ghost" data-action="account-filter-toggle" aria-expanded="${!!directory.filtersOpen}">篩選與排序 ${directory.filtersOpen?'⌃':'⌄'}</button>
+          </div>
+        </div>
+        <div class="account-filter-toolbar" ${directory.filtersOpen?'':'hidden'}>
           <div class="field"><label>帳號狀態</label><select class="account-filter-select" data-filter-key="status"><option value="all" ${accountMgmtStatusFilter==='all'?'selected':''}>全部狀態</option><option value="active" ${accountMgmtStatusFilter==='active'?'selected':''}>啟用中</option><option value="inactive" ${accountMgmtStatusFilter==='inactive'?'selected':''}>已停用</option></select></div>
           <div class="field"><label>活躍度</label><select class="account-filter-select" data-filter-key="activity"><option value="all" ${accountMgmtActivityFilter==='all'?'selected':''}>全部活躍度</option><option value="daily" ${accountMgmtActivityFilter==='daily'?'selected':''}>今日活躍</option><option value="weekly" ${accountMgmtActivityFilter==='weekly'?'selected':''}>近 7 天活躍</option><option value="stale" ${accountMgmtActivityFilter==='stale'?'selected':''}>逾 7 天</option><option value="never" ${accountMgmtActivityFilter==='never'?'selected':''}>從未登入</option></select></div>
           <div class="field"><label>排序</label><select class="account-filter-select" data-filter-key="sort"><option value="created-desc" ${accountMgmtSort==='created-desc'?'selected':''}>申辦時間｜最新</option><option value="created-asc" ${accountMgmtSort==='created-asc'?'selected':''}>申辦時間｜最早</option><option value="activity-desc" ${accountMgmtSort==='activity-desc'?'selected':''}>最近登入</option><option value="name" ${accountMgmtSort==='name'?'selected':''}>姓名筆畫</option></select></div>
           <button class="btn btn-ghost" data-action="account-clear-filters">清除條件</button>
         </div>
-        ${directory.searched?renderAccountBatchPanel():""}
+        <p class="hint ac-info">日活躍與週活躍依已啟用近 24 小時及 7 天登入紀錄計算，統計快取最多 60 秒。封測管理員 <span data-account-stat="testers">${metric(activity.testers)}</span></p>
+        ${directory.searched&&showBatch?renderAccountBatchPanel():""}
         <p class="auth-error" data-account-summary-error role="status">${activity.errors?.length?'部分統計未能讀取，請按「更新統計」重試；查詢仍可使用。':''}</p>
         ${directory.error?`<p class="auth-error" role="alert">${esc(directory.error)}</p>`:''}
         ${directory.truncated?'<p class="hint">結果較多，目前為部分結果；請輸入更完整的姓名或帳號縮小查詢。篩選與排序套用於已載入的結果。</p>':''}
-        <div class="account-result-line"><span>${loading?'正在查詢帳號……':directory.searched?`顯示 ${visibleUsers.length}／${matchedUsers.length} 筆查詢結果`:'尚未查詢帳號'}</span><span>點擊帳號查看詳細資料⌄</span></div>
+        <div class="account-result-line"><span>${loading?'正在查詢帳號……':directory.searched?`顯示 ${visibleUsers.length}／${matchedUsers.length} 筆查詢結果`:'尚未查詢帳號'}</span>${visibleUsers.length&&!showBatch?'<button class="btn btn-sm btn-ghost" data-action="account-batch-select">全選本頁</button>':'<span>點選帳號查看詳情</span>'}</div>
         ${!directory.searched?'<div class="empty-state">輸入姓名、遊戲 ID 或 Email 開頭搜尋，或點選上方分類；英文 ID 請依原大小寫輸入。</div>':loading?'<div class="empty-state">正在查詢帳號資料……</div>':directory.error?'':visibleUsers.length===0?'<div class="empty-state">沒有符合目前條件的帳號</div>':`
+        <div class="ac-columns" aria-hidden="true"><span></span><span>姓名與遊戲 ID</span><span>Email</span><span>狀態</span><span>最近登入</span></div>
         <div class="account-user-list">
           ${visibleUsers.map(user=>{const status=accountActivityStatus(user);const gameId=accountGameId(user);const draft=managedAccountDraft(user);const active=draft.active;const dirty=ptnClassificationIntent(user,draft)!=='blocked'&&(Object.keys(managedAccountPatch(user,draft)).length>0||managedAccountClassificationDirty(user,draft));return `<details class="account-user-card" data-account-uid="${esc(user.uid)}" ${directory.opened.has(user.uid)?'open':''}>
             <summary>
-              <label><input class="account-batch-checkbox" type="checkbox" aria-label="選取此帳號" data-uid="${esc(user.uid)}" ${accountBatchContext().selected.has(user.uid)?'checked':''} ${accountBatchContext().busy?'disabled':''}></label><div class="account-user-identity"><div class="account-user-name">${esc(accountPrimaryName(user))}</div><div class="account-user-gameid">${gameId?`遊戲 ID｜${esc(gameId)}`:'尚未設定遊戲 ID'}</div></div>
+              <label><input class="account-batch-checkbox" type="checkbox" aria-label="選取此帳號" data-uid="${esc(user.uid)}" ${accountBatchContext().selected.has(user.uid)?'checked':''} ${accountBatchContext().busy?'disabled':''}></label><div class="account-user-identity"><div class="account-user-name">${esc(accountPrimaryName(user))}</div><div class="account-user-gameid">${esc(gameId||"")}</div><span class="ac-role">${esc(roleDisplayLabel(user.role||"viewer"))}</span>${window.BXHPartnerOrganizer?.hasGrant(user)===true?'<span class="ac-role">合作主辦</span>':""}</div>
               <div class="account-user-email">${esc(user.email||"未提供 Email")}</div>
-              <div class="account-user-badges"><span class="badge badge-gold">${esc(roleDisplayLabel(user.role||"viewer"))}</span>${window.BXHPartnerOrganizer?.hasGrant(user)===true?'<span class="badge badge-neon">合作主辦</span>':""}<span class="badge ${active?'badge-neon':'badge-metal'}">${active?'啟用中':'已停用'}</span><span class="badge ${status.badge}">${status.label}</span><span class="account-expand-caret">⌄</span></div>
+              <div class="account-user-badges"><span class="ac-status ${active?'on':'off'}">${active?'啟用中':'已停用'}</span></div>
+              <div class="ac-last" title="${esc(status.label)}">${lastSeen(user)} <span class="account-expand-caret">⌄</span></div>
             </summary>
             ${directory.opened.has(user.uid)?`<div class="account-user-detail">
               <div class="account-detail-grid">
@@ -13656,13 +13669,14 @@ function renderAccountManagementScreen(){
           </details>`;}).join("")}
         </div>`}
         ${directory.searched&&matchedUsers.length>ACCOUNT_PAGE_SIZE?`<div class="btn-row"><button class="btn btn-ghost" data-action="account-page-prev" ${directory.page===0?'disabled':''}>上一頁</button><span>第 ${directory.page+1}／${Math.ceil(matchedUsers.length/ACCOUNT_PAGE_SIZE)} 頁</span><button class="btn btn-ghost" data-action="account-page-next" ${(directory.page+1)*ACCOUNT_PAGE_SIZE>=matchedUsers.length?'disabled':''}>下一頁</button></div>`:''}
-        <details class="account-tools-card">
-          <summary><span>新增後台帳號</span><span class="hint">需要時展開⌄</span></summary>
+        <dialog id="ac-create" aria-label="新增後台帳號">
+          <div class="panel-title">新增後台帳號<button type="button" class="btn btn-ghost" data-action="account-create-close" aria-label="關閉新增帳號">×</button></div>
+          <p role="alert" class="auth-error"></p>
           <div class="account-tools-body">
           <div class="grid grid-2 account-management-form-grid">
             <div class="field"><label>顯示名稱</label><input type="text" id="mgmt-new-displayname"></div>
             <div class="field"><label>Gmail 帳號或完整 Email</label><input type="text" inputmode="email" id="mgmt-new-email" placeholder="例如：bxhstaff" autocapitalize="none" spellcheck="false"><div class="hint">未輸入 @ 時自動補上 @gmail.com</div></div>
-            <div class="field"><label>初始密碼</label><input type="password" id="mgmt-new-password"></div>
+            <div class="field"><label>初始密碼</label><input type="password" id="mgmt-new-password" autocomplete="new-password"></div>
             <div class="field"><label>角色</label><select id="mgmt-new-role">
               <option value="staff">工作人員 staff</option>
               <option value="tester">封測帳號 tester（僅測試資料）</option>
@@ -13674,7 +13688,7 @@ function renderAccountManagementScreen(){
           </div>
           <button class="btn btn-primary" data-action="create-managed-user-submit" ${accountMgmtBusy?'disabled':''}>${accountMgmtBusy?'處理中……':'建立帳號'}</button>
           </div>
-        </details>
+        </dialog>
       </div>`:""}
       ${page==="checkin"?safeEngagementRender(renderCheckInManagementPanel):page==="titles"?safeEngagementRender(renderTitleManagementPanel):""}
       ${page==="accounts"?`<details class="panel account-tools-card">
@@ -18587,34 +18601,50 @@ function mountPersonalView(app,html,viewport){
     viewport.personalUnchanged=true;
     return false;
   }
+  // Never replace an open creation form on a background render for the same
+  // authenticated view. Switching identities always tears it down.
+  if(same&&appPhase==="account-management"&&isSuperAdmin()&&app.querySelector("#ac-create[open]")){
+    viewport.personalUnchanged=true;
+    return false;
+  }
   const search=same&&appPhase==="account-management"&&superAdminManagementPage==="accounts"
     ?document.getElementById("account-mgmt-search"):null;
+  const draft=search&&search.value!==previous.query?search.value:null;
   const focused=search&&document.activeElement===search;
   const range=focused?[search.selectionStart,search.selectionEnd]:null;
   // Keep the account header and tab strip mounted across queries and tab changes.
   // Replace the entire body on a data change so old actions cannot survive.
   const keepBar=appPhase==="account-management" && previous?.owner===owner &&
-    first.matches(".account-management-stickytop") && !accountMenuOpen;
+    first.matches(".account-management-stickytop") && !accountMenuOpen && !app.querySelector(".pm-overlay");
   const template=keepBar?document.createElement("template"):null;
   if(template)template.innerHTML=html;
   const nextTop=template?.content.firstElementChild;
   const tabs=first?.querySelector(".super-admin-management-tabs");
   const nextTabs=nextTop?.querySelector(".super-admin-management-tabs");
-  if(nextTabs && tabs && first.querySelector("header")?.isEqualNode(nextTop.querySelector("header")) &&
-     tabs.children.length===nextTabs.children.length &&
+  if(nextTabs && tabs && tabs.children.length===nextTabs.children.length &&
      Array.from(tabs.children).every((tab,i)=>tab.dataset.page===nextTabs.children[i].dataset.page)){
     Array.from(tabs.children).forEach((tab,i)=>{
       const next=nextTabs.children[i];
       tab.className=next.className;
-      tab.setAttribute("aria-current",next.getAttribute("aria-current"));
+      if(next.hasAttribute("aria-current"))tab.setAttribute("aria-current",next.getAttribute("aria-current"));
     });
+    const prefix=markup=>markup?.split('<nav class="super-admin-management-tabs"')[0];
+    if(prefix(previous.html)!==prefix(html)){
+      nextTabs.remove();
+      for(const child of Array.from(first.children))if(child!==tabs)child.remove();
+      tabs.before(...nextTop.children);
+    }
     nextTop.remove();
     while(first.nextSibling)first.nextSibling.remove();
     app.append(template.content);
   }else app.innerHTML=html;
   if(app.firstElementChild)personalViewFrames.set(app.firstElementChild,{
-    owner,key,html,last:app.lastElementChild,main:app.querySelector("main")||app.firstElementChild
+    owner,key,html,query:appPhase==="account-management"?accountMgmtQuery:null,last:app.lastElementChild,main:app.querySelector("main")||app.firstElementChild
   });
+  if(draft!==null&&previous.query===accountMgmtQuery){
+    const next=document.getElementById("account-mgmt-search");
+    if(next)next.value=draft;
+  }
   if(focused){
     const field=document.getElementById("account-mgmt-search");
     if(field&&!field.disabled){
@@ -20442,6 +20472,17 @@ function bindAuthInputs(){
           accountDirectoryContext().page=0;render();
         });
       });
+      const createDialog=document.getElementById("ac-create");
+      if(createDialog){
+        createDialog.oncancel=e=>{if(accountMgmtBusy)e.preventDefault()};
+        createDialog.onclose=()=>{
+          createDialog.querySelectorAll("input").forEach(el=>el.value="");
+          createDialog.querySelector("select").selectedIndex=0;
+          createDialog.querySelector('[role="alert"]').textContent="";
+        };
+      }
+      const roleSelect=document.getElementById("ac-role");
+      if(roleSelect)roleSelect.onchange=()=>handleAction("account-role-filter",roleSelect);
       const accountSearch=document.getElementById("account-mgmt-search");
       if(accountSearch){
         accountSearch.addEventListener("keydown",event=>{
@@ -23474,14 +23515,32 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="toggle-account-menu"&&!accountMenuOpen&&personalSource()){backToPersonalMenu();return;}
   if(action==="toggle-account-menu"){ accountMenuOpen=!accountMenuOpen; if(!accountMenuOpen){accountThemeOpen=false;accountInterfaceOpen=false;} updatePersonalMenu(); return; }
   if(action==="super-admin-page"){ const page=target.getAttribute("data-page"); if(["accounts","checkin","titles"].includes(page)){ if(page==="titles"&&!engagementActionBusy){resetTitleRecipientForm();engagementAdminOverview=null;requestEngagementSnapshot(true);} superAdminManagementPage=page; accountMenuOpen=false; render(); } return; }
-  if(action==="account-goto-home"){ if(personalSource()){backToPersonalMenu();return} accountMenuOpen=false; appPhase="app"; activeTab="live"; render(); return; }
+  if(action==="account-goto-home"){
+    if(personalSource()){backToPersonalMenu();return}
+    appPhase="app";accountMenuOpen=true;accountThemeOpen=false;authFormError="";render();return;
+  }
   if(action==="account-change-password"){ accountMenuOpen=false; authFormError=""; appPhase="admin-change-password"; render(); return; }
+  if(action==="account-filter-toggle"){
+    const c=accountDirectoryContext();c.filtersOpen=!c.filtersOpen;
+    target.setAttribute("aria-expanded",String(c.filtersOpen));
+    target.textContent=c.filtersOpen?"篩選與排序 ⌃":"篩選與排序 ⌄";
+    document.querySelector(".account-filter-toolbar").hidden=!c.filtersOpen;
+    return;
+  }
+  if(action==="account-create-open"||action==="account-create-close"){
+    if(!isSuperAdmin()||accountMgmtBusy)return;
+    const dialog=document.getElementById("ac-create");
+    if(action==="account-create-open")dialog.showModal();
+    else dialog.close();
+    return;
+  }
   if(action==="account-summary-refresh"){loadAccountDirectorySummary(true);patchAccountDirectorySummary(accountDirectoryContext());return;}
   if(action==="account-page-prev"||action==="account-page-next"){
     const c=accountDirectoryContext();c.page=Math.max(0,c.page+(action==='account-page-next'?1:-1));render();return;
   }
   if(action==="account-role-filter"){
-    const role=target.getAttribute("data-role");
+    const role=target.id==="ac-role"?target.value:target.getAttribute("data-role");
+    accountMgmtQuery=document.getElementById("account-mgmt-search")?.value.trim()||"";
     if(ACCOUNT_ROLE_FILTERS.some(item=>item[0]===role)) accountMgmtRoleFilter=role;
     searchAccountDirectory(); return;
   }
@@ -23765,18 +23824,24 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     const email = normalizeLoginEmail(identifier);
     const password = pwEl?pwEl.value:"";
     const role = roleEl?roleEl.value:"staff";
-    if(!displayName || !identifier || password.length<6){ authFormError="請完整填寫顯示名稱、Gmail 帳號或完整 Email，且密碼至少 6 個字元"; render(); return; }
-    accountMgmtBusy = true; authFormError=""; render();
+    const dialog=document.getElementById("ac-create"),actor=accountDirectoryContext();
+    if(!dialog?.open||accountMgmtBusy||!accountDirectoryCurrent(actor))return;
+    const error=dialog.querySelector('[role="alert"]');
+    if(!displayName||!identifier||password.length<6){error.textContent="請填寫顯示名稱、帳號與至少 6 個字元的密碼";return;}
+    accountMgmtBusy=true;error.textContent="";
+    dialog.querySelectorAll("button,input,select").forEach(el=>el.disabled=true);
     (async ()=>{
-      const result = await window.cloudAuth.createManagedUser({ email, password, displayName, role });
-      accountMgmtBusy = false;
-      if(result.ok){
-        showToast("已建立帳號："+email);
+      try{
+        const result=await window.cloudAuth.createManagedUser({email,password,displayName,role});
+        if(!accountDirectoryCurrent(actor)||appPhase!=="account-management")return;
+        if(!result.ok){error.textContent=result.error||"建立失敗";return;}
+        dialog.close();showToast("已建立帳號："+email);
         await refreshManagedAccountResults();
-      } else {
-        authFormError = result.error || "建立失敗";
+      }catch{error.textContent="請確認帳號是否已建立後再試。";}
+      finally{
+        accountMgmtBusy=false;
+        dialog.querySelectorAll("button,input,select").forEach(el=>el.disabled=false);
       }
-      render();
     })();
     return;
   }

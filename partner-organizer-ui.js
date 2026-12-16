@@ -167,6 +167,9 @@
     const host=document.querySelector('.account-management-panel');if(!host)return;
     let panel=host.querySelector('[data-partner-review-panel]');
     if(!panel){panel=document.createElement('section');panel.className='panel';panel.style.marginBottom='14px';panel.setAttribute('data-partner-review-panel','');const hint=host.querySelector(':scope > .hint');hint?.insertAdjacentElement('afterend',panel);}
+    const count=host.querySelector('[data-contract-count]');
+    const value=reviewState.error?'!':reviewState.contracts===null?'…':String(reviewState.contracts.length);
+    if(count&&count.textContent!==value)count.textContent=value;
     const markup=reviewPanelMarkup();
     if(panel._bxhMarkup!==markup){panel.innerHTML=markup;panel._bxhMarkup=markup;}
     revealReviewControls();
