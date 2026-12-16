@@ -64,9 +64,18 @@ async function verify(browser, width) {
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' overflow');
       if(process.env.PARITY_SCREEN)await page.screenshot({path:process.env.PARITY_SCREEN+name+width+'.png'});
     };
+    // The initial mailbox and profile reads can replace the closed details node.
+    // Wait for that element to settle before interacting with it.
+    await page.waitForFunction(()=>{
+      const node=document.querySelector('.settings-share-tools');
+      if(!node)return false;
+      if(window.settingsFixture?.node!==node)window.settingsFixture={node,since:performance.now()};
+      return performance.now()-window.settingsFixture.since>=600;
+    });
     await capture('settings');
     assert.equal(await page.locator('.settings-layout-section').count(),3);
     await page.locator('.settings-share-tools summary').click();
+    await page.locator('.settings-share-tools [data-action=open-share-modal]').evaluate(button=>button.scrollIntoView({block:'center',behavior:'instant'}));
     await action('open-share-modal');
     await page.locator('.share-summary-box').first().waitFor();
     assert.match(await page.locator('.share-summary-box').first().innerText(),/PTN-TST001/);

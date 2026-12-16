@@ -27,7 +27,7 @@ function resolve(original,uid,preference,entranceUid){
 }
 function entry(){
  if(Date.now()>=stop)return '';
- return '<button type="button" class="nw-shop" data-nw><b>聖夜星願</b><small>聖誕限定 ・ '+price+' 活躍點數 ・ 永久</small></button>';
+ return '<button type="button" class="nw-shop" data-nw><b>聖夜星願'+(window.BXHWorks?' · '+window.BXHWorks.skin("noel"):'')+'</b><small>聖誕限定 ・ '+price+' 活躍點數 ・ 永久</small></button>';
 }
 async function open(){
  const uid=currentAuthUid(),epoch=engagementSessionEpoch;
@@ -39,7 +39,7 @@ async function open(){
  let data,busy=false;
  function paint(message=''){
   const owned=data?.skinOwned===true,can=Date.now()<stop&&data?.open===true&&data.skinPrice===price&&!owned;
-  d.innerHTML='<div class="nw-head"><button data-exit aria-label="關閉">×</button><b>聖夜星願</b><small>Christmas Wishes</small></div>'+
+  d.innerHTML='<div class="nw-head"><button data-exit aria-label="關閉">×</button><b>聖夜星願'+(window.BXHWorks?' · '+window.BXHWorks.skin("noel"):'')+'</b><small>Christmas Wishes</small></div>'+
   '<p>12/20 至 12/31 預設體驗<br>永久收藏可兌換至 2027/01/15（台灣時間）</p>'+
   '<p role="status">'+(message||(owned?'已永久持有':can?'餘額 '+data.balance+' 點 ・ 每人限兌換一次':'目前未開放兌換'))+'</p>'+
   (busy?'':(owned?'<button data-pick="own">套用聖夜星願</button>':can?'<button data-buy '+(data.balance<price?'disabled':'')+'>'+(data.balance<price?'點數不足':''+price+' 活躍點數兌換')+'</button>':!data?'<button data-refresh>重新讀取</button>':'')+

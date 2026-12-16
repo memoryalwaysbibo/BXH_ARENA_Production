@@ -21,6 +21,14 @@
   const response=await activityCallable(payload);
   return response?.data||{ok:false};
  }
+ window.BXHReadWorkSales=async()=>{
+  const uid=currentAuthUid(),epoch=engagementSessionEpoch;
+  const same=()=>uid&&uid===currentAuthUid()&&epoch===engagementSessionEpoch&&isSuperAdmin()&&activeTab==='commerce-admin';
+  if(!same())throw Error('session');
+  const data=await api({action:'winter26Sales',expectedUid:uid});
+  if(!same()||data?.ok!==true)throw Error('report-unavailable');
+  return data.report;
+ };
  let winterRevision=0;
  window.BXHWinterPoints=async(uid,epoch,frame)=>{
   const same=()=>uid&&uid===currentAuthUid()&&epoch===engagementSessionEpoch;
