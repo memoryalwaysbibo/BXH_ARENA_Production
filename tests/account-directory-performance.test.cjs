@@ -21,7 +21,7 @@ function ui(){
     appPhase:'account-management',superAdminManagementPage:'accounts',partnerPlansState:{plans:null,loading:false},
     authFormError:'',accountMgmtBusy:false,legacyPublicDocsPreview:null,legacyCleanupResult:null,legacyCleanupBusy:false,
     LOGO_SRC:'logo',APP_VERSION:'test',esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
-    topbarConnectionRailHtml:()=>'',accountMenuHtml:()=>'',accountMenuOverlayHtml:()=>'',renderSuperAdminManagementTabs:()=>'',renderModal:()=>'',
+    accountBatchPending:()=>null,personalHeader:()=>"<header></header>",topbarConnectionRailHtml:()=>'',accountMenuHtml:()=>'',accountMenuOverlayHtml:()=>'',renderSuperAdminManagementTabs:()=>'',renderModal:()=>'',
     roleDisplayLabel:r=>r,managedAccountDraft:u=>({role:u.role,isTestAccount:false,active:u.active!==false}),managedAccountPatch:()=>({}),
     renderPartnerContractCard:()=>'<textarea class="partner-contract-terms"></textarea>',
     accountBatchContext:()=>({selected:new Set(),busy:false}),renderAccountBatchPanel:()=>'',render:()=>renders++};

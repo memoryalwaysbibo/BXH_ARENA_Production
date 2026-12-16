@@ -8,7 +8,15 @@ const css=fs.readFileSync(path.join(__dirname,'..','modules','main-css','core-co
 const source=html+'\n'+core+'\n'+css;
 
 const logoButton='class="logo-wrap logo-refresh-button" data-action="header-refresh"';
-assert.equal((source.match(/class="logo-wrap logo-refresh-button" data-action="header-refresh"/g)||[]).length,4,'all shared header logos must be refresh buttons');
+// The player, management and account screens now share one renderer.
+const shared=core.slice(core.indexOf('function personalHeader(){'),core.indexOf('function accountMenuItemsHtml(){'));
+assert(shared.includes(logoButton),'shared header must retain the refresh action');
+for(const name of ['renderPlayerCenterLoggedIn','renderApp','renderAccountManagementScreen']){
+  const start=core.indexOf('function '+name+'(){');
+  assert(start>=0 && core.slice(start,core.indexOf('\n}',start)).includes('personalHeader()'),name+' must use the shared header');
+}
+assert.equal(source.split(logoButton).length-1,3,'shared, guest and fallback header logos must be refresh buttons');
+assert.equal((source.match(/class="logo-wrap[ "]/g)||[]).length,3,'no inactive header logos');
 assert(source.includes('aria-label="重新整理並讀取最新資訊"'),'logo refresh accessibility label missing');
 assert(source.includes('function refreshLatestFromHeaderLogo(target)'),'header refresh handler missing');
 assert(source.includes('if(action==="header-refresh"){refreshLatestFromHeaderLogo(target);return;}'),'header refresh action dispatch missing');
