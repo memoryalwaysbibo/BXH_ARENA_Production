@@ -37,6 +37,7 @@ render()
 const click=sel=>page.locator(sel).first().click({timeout:4500})
 if(await page.locator(".welcome-close").count())await click(".welcome-close")
 const check=async label=>{
+assert.equal(await page.locator('header.topbar button.logo-wrap[data-action=header-refresh]').count(),1)
 await page.waitForTimeout(120)
 const stats=await page.evaluate(()=>{
 const root=document.querySelector('#app'),selector='main',start=root.querySelector(selector),top=root.querySelector('header');
