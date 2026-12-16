@@ -85,7 +85,7 @@ test('official single elimination enforces bronze before championship final', as
   await page.locator('[data-action="save-meta"]').click();
   await page.waitForFunction(()=>state.meta.bronzeMatch===true&&state.meta.registrationEnabled===true&&state.meta.registrationCapacity===4);
 
-  await page.locator('[data-action="switch-tab"][data-tab="people"]').click();
+  await require('../browser/management-navigation.cjs')(page,'people');
   await page.locator('[data-action="people-section"][data-section="tools"]').click();
   await page.locator('#quick-add-textarea').fill('Final A\nFinal B\nFinal C\nFinal D');
   await page.locator('[data-action="quick-add-players"]').click();
@@ -102,7 +102,7 @@ test('official single elimination enforces bronze before championship final', as
   await expect(page.locator('[data-action="modal-confirm"]')).toBeVisible({timeout:15000});
   await page.locator('[data-action="modal-confirm"]').click();
 
-  await page.locator('[data-action="switch-tab"][data-tab="referee"]').click();
+  await require('../browser/management-navigation.cjs')(page,'referee');
 
   async function winCurrentA(expectedCompleted){
     const extreme=page.locator('[data-action="score"][data-side="A"][data-type="extreme"]:not([disabled])').first();
@@ -233,7 +233,7 @@ test('official single elimination enforces bronze before championship final', as
   // Data and rendered bracket must agree on all four placements.
   const celebrationBracket=page.locator('[data-action="celeb-view-bracket"]').first();
   if(await celebrationBracket.isVisible().catch(()=>false)) await celebrationBracket.click();
-  else await page.locator('[data-action="switch-tab"][data-tab="bracket"]').first().click();
+  else await require('../browser/management-navigation.cjs')(page,'bracket');
   // Scope to the live bracket only. The hidden print bracket intentionally
   // mirrors the same match ids and must not make the locator ambiguous.
   const liveBracket=page.locator('#se-bracket-cols');

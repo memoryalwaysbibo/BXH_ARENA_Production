@@ -55,7 +55,7 @@ async function verify(browser, width) {
     await cards.first().locator('[data-action="commerce-open-ticket-room"]').click();
     await page.waitForFunction(()=>activeTab==='registrations');
     assert.equal(await page.locator('[data-action="commerce-ticket-back"]').count(),0);
-    await page.locator('[data-action="switch-tab"][data-tab="management"]:visible').first().click();
+    await require('./browser/management-navigation.cjs')(page,'management');
     await cards.first().waitFor();
     assert.equal(await page.locator('.management-v6-resume button').getAttribute('data-id'),'PTN-TST001');
     assert.equal(await page.locator('[data-action="cloud-admin-delete-tournament"]').count(),0);
@@ -101,7 +101,7 @@ async function verify(browser, width) {
     await page.getByRole('button',{name:'關閉排名畫面'}).click();
     await page.locator('.ref-bracket-roundtrip-btn[data-tab="bracket"]').click();
     await page.waitForFunction(()=>activeTab==='bracket');
-    await page.locator('[data-action="switch-tab"][data-tab="management"]:visible').first().click();
+    await require('./browser/management-navigation.cjs')(page,'management');
     await cards.first().waitFor();
     await cards.first().locator('summary').click();
     assert.match(await cards.first().innerText(),/實驗室/);

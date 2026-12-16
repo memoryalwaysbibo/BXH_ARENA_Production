@@ -124,11 +124,20 @@ window.BXHPlayerCard=(()=>{
   if(!card)return;
   mountedTeam=card.querySelector('[data-card-team]');
   hydrateArt(card);
-  const button=card.nextElementSibling?.querySelector('[data-honor-refresh]');
-  if(!button||!honor||honor.uid!==currentAuthUid())return;
-  button.onclick=()=>refreshHonor(honor,true);
-  showStatus(card,honor);
+  if(!honor||honor.uid!==currentAuthUid())return;
+  bindMenuRefresh();
   checkHonor();
+ }
+ function menuRefresh(){
+  if(!honor||honor.uid!==currentAuthUid())return '';
+  return '<div class="pm-sync"><small data-honor-status role="status"></small><button type="button" data-honor-refresh><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><path d="M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6M21 14a9 9 0 0 1-16 4l-2-3m0 6v-6h6"/></svg>刷新榮譽</button></div>';
+ }
+ function bindMenuRefresh(){
+  const state=honor,card=currentCard(state);
+  const button=document.querySelector('.pm-sync [data-honor-refresh]');
+  if(!button||!card)return;
+  button.onclick=()=>refreshHonor(state,true);
+  showStatus(card,state);
  }
  const day=ms=>Math.floor((ms+10800000)/86400000);
  const gradeNames={ungraded:'未分級',e:'E 級獵人',d:'D 級獵人',c:'C 級獵人',b:'B 級獵人',a:'A 級獵人',s:'S 級獵人',national:'國家級獵人',pending:'對手資料待核對'};
@@ -168,12 +177,12 @@ window.BXHPlayerCard=(()=>{
   return '<span>'+(teamOwner===currentAuthUid()&&t&&team?.id===t.id?team.emblem||'':'')+'</span><span>'+esc(t?t.name:'未加入')+'</span>';
  }
  function showStatus(card,state){
-  const bar=card?.nextElementSibling;
+  const bar=card&&currentCard(state)===card?document.querySelector('.pm-sync'):null;
   const button=bar?.querySelector('[data-honor-refresh]');
   if(!button)return;
   button.disabled=state.busy;
   const status=bar.querySelector('[data-honor-status]');
-  status.textContent=state.busy?'更新中…':state.error?'更新失敗，可重試':state.c?'更新於 '+new Date(state.c.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+  status.textContent=state.busy?'更新中…':state.error?'更新失敗，可重試':state.c?'更新於 '+new Date(state.c.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
  }
  function currentCard(state){
   if(!state||honor!==state||currentAuthUid()!==state.uid)return null;
@@ -425,7 +434,7 @@ window.BXHPlayerCard=(()=>{
    ${account}
    <button data-action="player-switch-tab" data-card-route="stats" data-card-grade aria-label="獵人執照">${c?gradeC(c.grade):g?art('assets/hunter-ranks/license-v911/'+g.tier+'.png',g.label):'獵人執照'}</button>
    ${teamHtml()}
-  </div>${state?'<div class="hc-refresh"><small data-honor-status role="status"></small> <button type="button" data-honor-refresh class="btn btn-ghost btn-sm">刷新榮譽</button></div>':''}`;
+  </div>`;
  }
  function avatar(){
   const d=document.createElement('dialog');
@@ -441,5 +450,5 @@ window.BXHPlayerCard=(()=>{
   };
   d.onclose=()=>d.remove();document.body.append(d);d.showModal();
  }
- return {hydrate,html,updateTeam,avatar,local,prewarm,teamReady:()=>team!==undefined};
+ return {hydrate,html,menuRefresh,bindMenuRefresh,updateTeam,avatar,local,prewarm,teamReady:()=>team!==undefined};
 })();

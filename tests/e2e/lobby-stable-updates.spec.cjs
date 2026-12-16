@@ -976,14 +976,20 @@ test('V12.1.1 six card labels retain readable weight and color across existing s
 
 test('honor C refresh leaves the live event card and self registration usable',async({page})=>{
  await openLobby(page,{honorTest:true});
+ if(await page.locator(".welcome-close").count())await page.locator(".welcome-close").click();
+ const open=()=>page.locator('.account-badge').first().click();
+ const close=()=>page.locator('.pm-name button').click();
+ await open();
  const btn=page.locator('[data-honor-refresh]');
  await expect(btn).toBeDisabled();
+ await close();
  const room=card(page);
  await room.locator('[data-value="confirmed"]').click();
  await expect(room.locator('.lobby-direct-roster')).toBeVisible();
  await page.evaluate(()=>{
   lobbyFixture.honorCalls[0].resolve({at:Date.now(),team:null,title:null,grade:'a',rank:{n:12,b:'gold'}});
  });
+ await open();
  await expect(btn).toBeEnabled();
  await expect(page.locator('[data-card-route="ladder"]')).toContainText('NO.12');
  await btn.click();
@@ -996,6 +1002,7 @@ test('honor C refresh leaves the live event card and self registration usable',a
   lobbyFixture.publish(rows);
  });
  await expect(room.locator('[data-value="confirmed"] strong')).toHaveText('7/32');
+ await close();
  await action(page).click();
  await page.locator('[data-action="submit-tournament-registration"][data-participant-mode=self]').click();
  await expect.poll(()=>page.evaluate(()=>lobbyFixture.writes)).toEqual([['BXH-FIXTURE-1',true,'self']]);

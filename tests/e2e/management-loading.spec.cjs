@@ -108,6 +108,7 @@ window.cloudSync = {
   }
 };
 window.BXH_INTERFACE_PREFERENCE = { get: () => 'v2' };
+window.BXH_MANAGEMENT_UI_V2_BOOTSTRAP = { boot: () => {} }; // fixture mounts the real adapter synchronously
 ${renderer}
 ${loading}
 ${app}

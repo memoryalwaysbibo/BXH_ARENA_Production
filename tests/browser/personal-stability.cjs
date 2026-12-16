@@ -1,0 +1,101 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+// Serve the real entry point and its local assets. The browser has no network
+// access to Firebase: all accounts and replies are synthetic.
+const root = path.resolve(__dirname, '..','..');
+const base = 'https://arena.test';
+async function verify(browser, width) {
+  const page = await browser.newPage({ deviceScaleFactor:2, viewport: {width, height: 900}, serviceWorkers: 'block'});
+  try {
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if(url.pathname.endsWith('/firebase-app.js'))return route.fulfill({contentType:'application/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:'export function getApps(){return [{}]}'});
+      if(url.pathname.endsWith('/firebase-functions.js'))return route.fulfill({contentType:'application/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:'export function getFunctions(){};export function httpsCallable(){return async p=>({data:{ok:true,wallet:{balance:123},today:{bySource:{}}}})}'});
+      if (url.origin !== base) return route.abort();
+      const file = path.resolve(root, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
+      if (!file.startsWith(root + path.sep)) return route.abort();
+      try { await route.fulfill({path: file}); }
+      catch { await route.abort(); }
+    });
+    await page.goto(base);
+    await page.waitForFunction(() => typeof render === 'function' && typeof BXHCommerce === 'object');
+    page.setDefaultTimeout(4000);
+    const errors=[];
+    page.on('pageerror',err=>errors.push(err.message));
+await page.evaluate(()=>{
+window.fixture=(uid,role,checked,enabled=true)=>{
+firebaseUser={uid};userProfile={role,active:true,realName:"示範",gameId:uid};
+activeMode='player';currentRole='player';appPhase='player-center';playerActiveTab='home';syncEngagementIdentity();
+engagementSnapshotUid=uid;engagementSnapshotFetchedAt=Date.now();engagementSnapshot={ok:true,settings:{dailyCheckInEnabled:enabled},checkIn:{checkedIn:checked,month:'2026-12',today:'2026-12-16',dates:[]},stats:{}};
+render()
+};fixture('demo','player',false)
+})
+const click=sel=>page.locator(sel).first().click({timeout:4500})
+if(await page.locator(".welcome-close").count())await click(".welcome-close")
+const check=async label=>{
+await page.waitForTimeout(120)
+const stats=await page.evaluate(()=>{
+const root=document.querySelector('#app'),selector='main',start=root.querySelector(selector),top=root.querySelector('header');
+const search=document.querySelector('#account-mgmt-search');if(search){search.focus();search.value='測試';search.setSelectionRange(1,1)}
+let n=0,h=0;const t=performance.now()
+for(let i=0;i<10;i++){const old=root.querySelector(selector);render();if(!old?.isConnected)n++;if(!top?.isConnected)h++}
+return {n,h,ms:Math.round((performance.now()-t)*10)/10,focus:search?document.activeElement===search:null,phase:appPhase,tab:playerActiveTab};
+});console.log(width,label,JSON.stringify(stats));assert.equal(stats.n,0);assert.equal(stats.h,0);if(label==="accounts")assert(stats.focus)
+}
+for(const tab of ['profile','orders','raffles','items','cards','checkin']){
+await click('.account-badge')
+await click('.account-menu '+(tab==='checkin'?'[data-action=account-open-checkin]':'[data-tab='+tab+']'))
+await check(tab)
+assert.equal(await page.evaluate(()=>playerActiveTab),tab)
+await click('[data-action=personal-back]')
+assert(await page.locator('.pm-grid').first().isVisible())
+assert(await page.locator('.pm-grid [data-action=switch-to-admin-mode]').isDisabled())
+await click('.pm-name button')
+}
+for(const role of ['staff','admin','super_admin']){
+ await page.evaluate(role=>{
+  fixture(role,role,true);currentRole='admin';activeMode='admin';appPhase='app';activeTab='live';render();
+ },role)
+ if(await page.locator(".welcome-close").count())await click(".welcome-close")
+ await click('.account-badge')
+ assert.equal(await page.locator('[data-action=open-account-management]').count(),role==='super_admin'?1:0)
+ assert.equal(await page.locator('.pm-daily.done').count(),1)
+ assert.equal(await page.locator('.hunter-card').count(),1)
+ assert.equal(await page.evaluate(()=>document.querySelector('.logo-wrap').offsetWidth),55)
+ assert(await page.locator('#bxh-management-v2-nav button').count()>0)
+ await click('.pm-daily')
+ await click('[data-action=personal-back]')
+ assert(await page.evaluate(()=>accountMenuOpen&&currentRole==='admin'&&activeMode==='admin'))
+ await click('.pm-name button')
+}
+await page.evaluate(()=>{
+fixture('boss','super_admin',false);currentRole='admin';activeMode='admin';appPhase='app';activeTab='live';accountMenuOpen=false;
+const d=accountDirectoryContext();d.summary={};d.summaryAt=Date.now();render()
+})
+await click('.account-badge');await click('[data-action=open-account-management]');await check('accounts')
+await page.evaluate(()=>{
+window.originalNav=document.querySelector('.super-admin-management-tabs')
+window.originalSearch=document.querySelector('#account-mgmt-search')
+window.cloudAuth={getManagedAccountSummary:async()=>({total:42}),queryManagedAccounts:async()=>({users:[],truncated:false})}
+})
+await click('[data-action=account-summary-refresh]')
+assert(await page.evaluate(()=>originalSearch.isConnected))
+await page.focus('#account-mgmt-search')
+await page.keyboard.press('Enter')
+await page.waitForTimeout(90)
+assert(await page.evaluate(()=>document.activeElement.id==='account-mgmt-search'&&document.activeElement.value==='測試'&&originalNav.isConnected))
+
+for(const pageName of ['checkin','titles']){await click('[data-action=super-admin-page][data-page='+pageName+']');await check('admin-'+pageName)}
+assert(await page.evaluate(()=>originalNav.isConnected))
+await click('.account-badge')
+await click('.account-menu [data-action=account-change-password]')
+await page.fill('#cp-new','synthetic')
+assert(await page.evaluate(()=>{const f=document.querySelector('#cp-new');render();return f.isConnected&&f.value==='synthetic'}))
+assert(await page.evaluate(()=>{const f=document.querySelector('#cp-new');fixture('new','player',false);return !f.isConnected&&!document.querySelector('#cp-new')}))
+assert.deepEqual(errors,[]);console.log('PASS',width)
+}finally{await page.close()}}
+(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});try{await Promise.all((process.argv.length>2?process.argv.slice(2):[320,390,430]).map(w=>verify(b,+w)))}finally{await b.close()}})()

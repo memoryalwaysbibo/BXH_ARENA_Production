@@ -30,7 +30,7 @@ test('returning lobby works before optional scripts and can retry a failed shop 
  await expect(page.locator('[data-action=startup-report]')).toHaveCount(0);
  await page.evaluate(()=>handleAction('startup-report',{}));
  expect(scripts.some(s=>s.includes('card-diagnostics'))).toBe(false);
- await page.locator('.hc-who button').click();
+ await page.locator('.pm-name button').click();
  expect(scripts.filter(p=>/commerce-ui|ladder-secondary|team-mount|version-archive/.test(p))).toEqual([]);
  await tab('shop').click();
  await page.locator('[data-action=retry-startup]').click();
