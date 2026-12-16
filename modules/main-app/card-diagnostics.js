@@ -89,6 +89,12 @@ window.BXHCardDiagnostics=function(session,returning,allowed){
    const item=s[key];
    timing(name,item?sources[item.source]+' · '+ms(item.ms):'尚無紀錄',item?.source==='error'?'bad':key==='team'||key==='profile'?level(item?.ms,1000,3000):'');
   }
+  const latest=session.teamLatest;
+  if(latest){
+   const detail=section('戰隊最近一次讀取');
+   const value=latest.source==='cloud'?'成功':'失敗（'+latest.reason+'）';
+   detail('第 '+latest.count+' 次',value,latest.source==='cloud'?'good':'bad');
+  }
   text=lines.join('\n')+'\n含登入等待，圖片大小不等於實際網路流量。';
   $('textarea').hidden=true;
  }

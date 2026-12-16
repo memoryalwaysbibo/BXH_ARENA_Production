@@ -12,3 +12,26 @@ test('team preview uses only the latest membership response and does not delay n
  const latest=c.refresh();finish(reply);await latest;
  assert.deepEqual(events.slice(-2),[true,'a']);
 });
+
+test('a transient membership failure gets one retry without another page load',async()=>{
+ let calls=0;
+ const changes=[],delays=[];
+ const c=create({identity:()=> 'a',onChange:()=>{},onTeam:(uid,t)=>changes.push(t.name),
+  read:async()=>{if(++calls===1)throw Object.assign(Error(),{code:'functions/unavailable'});return {team:{name:'BXH'}};},
+  delay:async ms=>{delays.push(ms);}});
+ await c.refresh();
+ assert.deepEqual(delays,[3000]);
+ assert.deepEqual(changes,['BXH']);
+ assert.equal(calls,2);
+});
+
+test('retry respects visibility, identity, permanent failures and the one-retry limit',async()=>{
+ for(const scenario of ['hidden','switch','permanent','repeated']){
+  let calls=0,uid='a';
+  const c=create({identity:()=>uid,visible:()=>scenario!=='hidden',onChange:()=>{},
+   read:async()=>{calls++;throw Object.assign(Error(),{code:scenario==='permanent'?'functions/permission-denied':'functions/deadline-exceeded'});},
+   delay:async()=>{if(scenario==='switch')uid='b';}});
+  await c.refresh();
+  assert.equal(calls,scenario==='repeated'?2:1,scenario);
+ }
+});
