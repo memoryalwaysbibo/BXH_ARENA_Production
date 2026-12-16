@@ -7,7 +7,9 @@ const start=core.indexOf('function renderPlayerCenterLoggedIn(){');
 if(start<0)throw Error('ordinary player entry missing');
 const end=core.indexOf('\n}',start);
 if(end<0)throw Error('ordinary player entry incomplete');
-const shell=core.slice(start,end+2);
+const header=core.indexOf('function personalHeader(){');
+if(header<0)throw Error('shared header missing');
+const shell=core.slice(header,core.indexOf('\n}',header)+2)+'\n'+core.slice(start,end+2);
 
 // Actual candidate shell and team modules, isolated synthetic identity and
 // response service. Browser DOM interactions, controlled visibility events;
