@@ -71,12 +71,17 @@ window.BXHStartup=(()=>{
  }
  function track(key){
   const s=current(),start=performance.now();
-  return (source,bytes=0)=>{
+  return (source,bytes=0,code)=>{
    if(s!==session)return;
    if(source==='attempt'){s.requests++;return}
    if(source==='response'){
     s.bytes+=bytes;
     return;
+   }
+   if(key==='team'){
+    const reason=String(code||'').replace(/^functions\//,'');
+    const known=['deadline-exceeded','unavailable','network-request-failed','unauthenticated','permission-denied','app-check-unavailable','auth-required','service-unavailable','stale-session','internal','not-found','resource-exhausted'];
+    s.teamLatest={source,reason:source==='error'?(known.includes(reason)?reason:'unknown'):null,count:(s.teamLatest?.count||0)+1};
    }
    // Count the first resolved lookup per artwork slot. Repainting is not a hit.
    if(!s.samples[key])s.samples[key]={source,ms:performance.now()-start,bytes};
@@ -131,7 +136,7 @@ window.BXHStartup=(()=>{
    if(s===session&&document.querySelector('.hunter-card')&&document.querySelector('[data-lobby-root]'))t.paint=performance.now();
   }));
  }
- register('diagnostics',['modules/main-app/card-diagnostics.js?v=20261214.13'],()=>!!window.BXHCardDiagnostics);
+ register('diagnostics',['modules/main-app/card-diagnostics.js?v=20261216-team-1'],()=>!!window.BXHCardDiagnostics);
  async function report(){
   if(!isSuperAdmin()||!currentAuthUid())return;
   const s=current();
