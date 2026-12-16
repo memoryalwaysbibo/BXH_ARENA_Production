@@ -96,7 +96,7 @@ export class ReCaptchaEnterpriseProvider{};
  }
  await page.setViewportSize({width:960,height:900});
 
- await page.locator('[data-action="switch-tab"][data-tab="ladder"]').click();
+ await require('./browser/management-navigation.cjs')(page,'ladder');
  await page.waitForFunction(()=>ladderPublicLoaded&&!ladderPublicLoading);
  await page.evaluate(()=>{ladderPublicData.players=[{uid:'alice',playerName:'測試裁判',seasonPoints:100,careerPoints:100,searchable:false,cardPublic:false}];renderPreservingScroll();});
  await page.locator('details:has(#ladder-name-query)>summary').press('Enter');
@@ -154,7 +154,7 @@ export class ReCaptchaEnterpriseProvider{};
  publicGate=false;db.put('systemConfig/refereeCertificatesV1',{enabled:true,publicSummaryEnabled:false,initialRosterApproved:false});
  await page.reload({waitUntil:'load'});await page.waitForFunction(()=>currentAuthUid()==='admin'&&appPhase==='app');
  await openDetails('alice');await page.waitForFunction(()=>activeTab==='referee-admin'&&document.getElementById('app').textContent.includes('UID：alice'));
- await page.locator('[data-action="switch-tab"][data-tab="ladder"]').click();
+ await require('./browser/management-navigation.cjs')(page,'ladder');
  await page.waitForFunction(()=>ladderPublicLoaded&&!ladderPublicLoading);
  await page.evaluate(()=>{ladderPublicData.players=[{uid:'alice',playerName:'測試裁判',seasonPoints:100,careerPoints:100,searchable:false,cardPublic:false}];renderPreservingScroll();});
  await page.locator('details:has(#ladder-name-query)>summary').press('Enter');

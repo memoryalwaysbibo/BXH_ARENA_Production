@@ -90,7 +90,7 @@ test('320-player safe retirement and cloud restoration', async ({ page }) => {
   await page.locator('[data-action="save-meta"]').click();
 
 
-  await page.locator('[data-action="switch-tab"][data-tab="people"]').click();
+  await require('../browser/management-navigation.cjs')(page,'people');
   await page.locator('[data-action="people-section"][data-section="tools"]').click();
   await page.locator('#quick-add-textarea').fill(Array.from({length:320},(_,i)=>'BOT '+String(i+1).padStart(3,'0')).join('\n'));
   await page.locator('[data-action="quick-add-players"]').click();
@@ -98,12 +98,12 @@ test('320-player safe retirement and cloud restoration', async ({ page }) => {
   await page.locator('[data-action="people-section"][data-section="confirmed"]').click();
   await expect(page.locator('.people-roster-table .people-col-name')).toHaveCount(320);
 
-  await page.locator('[data-action="switch-tab"][data-tab="settings"]').click();
+  await require('../browser/management-navigation.cjs')(page,'settings');
   await page.locator('[data-action="open-registration-publish-preview"]').first().click();
   await page.locator('[data-action="modal-confirm"]').click();
   await page.waitForFunction(()=>!!state.cloudCode,null,{timeout:30000});
   console.log('PUBLISHED',await page.evaluate(()=>state.cloudCode));
-  await page.locator('[data-action="switch-tab"][data-tab="people"]').click();
+  await require('../browser/management-navigation.cjs')(page,'people');
   await page.locator('[data-action="people-section"][data-section="bracket"]').click();
   await page.locator('[data-action="draw-bracket"]').click();
   await expect(page.locator('[data-action="start-tournament"]')).toBeVisible({timeout:15000});
@@ -111,13 +111,13 @@ test('320-player safe retirement and cloud restoration', async ({ page }) => {
   await expect(page.locator('[data-action="modal-confirm"]')).toBeVisible({timeout:15000});
   await page.locator('[data-action="modal-confirm"]').click();
 
-  await page.locator('[data-action="switch-tab"][data-tab="referee"]').click();
+  await require('../browser/management-navigation.cjs')(page,'referee');
 
   const initial=await page.evaluate(()=>({code:state.cloudCode,id:state.courtAssignments.court12.currentMatchId,c1:state.courtAssignments.court1.currentMatchId}));
   const preRetirementState=await page.evaluate(()=>JSON.parse(JSON.stringify(state)));
   await page.locator('#court-card-12 [data-action="score"][data-side="A"][data-type="extreme"]').click();
   await page.evaluate(async()=>await flushStationMatchMutations());
-  await page.locator('[data-action="switch-tab"][data-tab="settings"]').click();
+  await require('../browser/management-navigation.cjs')(page,'settings');
   await page.locator('#f-stations').fill('8');await page.locator('[data-action="save-meta"]').click();
   await page.waitForFunction(()=>state.courtRetirementPlan?.targetCount===8&&!courtRetirementBusy,null,{timeout:30000});
   const serverRead=()=>page.evaluate(async()=>{
@@ -137,14 +137,14 @@ test('320-player safe retirement and cloud restoration', async ({ page }) => {
   expect(legacyWrites).toEqual({private:'permission-denied',public:'permission-denied'});
   expect(pending.matches.find(m=>m.id===initial.id).scoreA).toBe(3);
   expect(pending.matches.filter(m=>!m.completed&&!m.isBye&&m.station>8).length).toBe(4);
-  await page.locator('[data-action="switch-tab"][data-tab="referee"]').click();
+  await require('../browser/management-navigation.cjs')(page,'referee');
   await expect(page.locator('body')).toContainText('安全退場');
   // A fresh browser document must restore the cloud plan, not derive a new bracket.
   await page.reload({waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.cloudAuth?.isReady(),null,{timeout:30000});
-  await expect(page.locator('[data-action="switch-tab"][data-tab="referee"]').first()).toBeVisible({timeout:30000});
+  await expect(page.locator('[data-management-v2-group="field"]').first()).toBeVisible({timeout:30000});
   await page.waitForFunction(code=>state.cloudCode===code&&state.courtRetirementPlan?.targetCount===8,initial.code,{timeout:30000});
-  await page.locator('[data-action="switch-tab"][data-tab="referee"]').click();
+  await require('../browser/management-navigation.cjs')(page,'referee');
   await expect(page.locator('#court-card-12 .side-score').first()).toHaveText('3');
   await page.locator('[data-action="court-retirement-transfer"][data-id="'+initial.id+'"][data-station="1"]').click();
   await page.locator('[data-action="modal-confirm"]').click();
@@ -169,8 +169,8 @@ test('320-player safe retirement and cloud restoration', async ({ page }) => {
   expect(dm.station).toBe(0);expect(dm.scoreA).toBe(3);expect(dm.completed).toBeFalsy();expect(dm.dispatchRevision).toBe(emergency.revision+1);
   expect(detached.courtAssignments.court3.currentMatchId).toBeNull();expect(detached.courtAssignments.court3.nextMatchId).toBeNull();expect(detached.courtAssignments.court3.lockedBy).toBeNull();
   const rejected=await page.evaluate(async e=>window.cloudSync.mutateMatchTransaction(state.cloudCode,e.id,3,remote=>({ok:true,state:remote}),currentAuthUid(),{expectedRevision:e.revision}),emergency);expect(rejected.ok).toBe(false);expect(rejected.reason).toBe('court-retired');
-  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.cloudAuth?.isReady());await expect(page.locator('[data-action="switch-tab"][data-tab="referee"]').first()).toBeVisible();
-  await page.waitForFunction(()=>state.forcedCourtExits?.[3]?.closed);await page.locator('[data-action="switch-tab"][data-tab="referee"]').click();
+  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.cloudAuth?.isReady());await expect(page.locator('[data-management-v2-group="field"]').first()).toBeVisible();
+  await page.waitForFunction(()=>state.forcedCourtExits?.[3]?.closed);await require('../browser/management-navigation.cjs')(page,'referee');
   await expect(page.locator('body')).toContainText('強制退場｜待接管場次');await expect(page.locator('#court-card-3 [data-action="score"]')).toHaveCount(0);
   await page.locator('[data-action="court-force-claim"][data-id="'+emergency.id+'"][data-station="2"]').click();await page.locator('[data-action="modal-confirm"]').click();
   await page.waitForFunction(id=>state.matches.find(m=>m.id===id).station===2&&!courtRetirementBusy,emergency.id);

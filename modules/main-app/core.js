@@ -14407,17 +14407,10 @@ function renderPlayerCenterLoggedIn(){
   else if(playerActiveTab==="profile") content = renderPlayerProfileTab(p);
   else content = renderPlayerHomeTab(p);
 
-  return `<div class="stickytop player-shell mode-shell hc-shell"><header class="topbar">
-      <button type="button" class="logo-wrap logo-refresh-button" data-action="header-refresh" aria-label="重新整理並讀取最新資訊" title="重新整理並讀取最新資訊"><div class="logo-glow"></div><img class="logo" src="${LOGO_SRC}" alt="BXH"></button>
-      <div class="brandtext"><span class="t1"><span class="w-bxh">BXH</span><span class="w-arena">ARENA</span></span><span class="t2">戰鬥陀螺賽事系統</span>${topbarConnectionRailHtml()}</div>
-      <div class="spacer"></div><span class="three-gods-puzzle-layer" aria-hidden="true"></span><span class="hunter-license-layer" aria-hidden="true"></span><span class="akatsuki-red-cloud-layer" aria-hidden="true"></span><span class="clow-seal-layer" aria-hidden="true"></span><span class="zeon-emblem-layer" aria-hidden="true"></span><span class="gundam-haro-layer" aria-hidden="true"></span><img class="directive-warning-layer" src="./assets/ui/bxh-directive-warning.webp?v=20260927-2325" alt="" aria-hidden="true">
-      <div class="header-account-controls"><button type="button" id="activity-points-summary" class="activity-points-account-row" data-activity="open" aria-label="查看我的活躍積分" style="border:1px solid rgba(var(--accent-rgb),.34)!important;border-radius:8px!important;background:rgba(15,17,23,.40)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.045)!important;backdrop-filter:blur(12px) saturate(1.08)!important;-webkit-backdrop-filter:blur(12px) saturate(1.08)!important;"><span>活躍積分</span><strong>… 分</strong></button>${mailboxButtonHtml()}</div>
-    </header>
-    ${window.BXHPlayerCard?.html(p,accountMenuHtml())||accountMenuHtml()}
+  return `<div class="stickytop player-shell mode-shell hc-shell">${personalHeader()}
     ${typeof personalSource==="function"&&personalSource()?personalBackHtml():renderPlayerNavHtml()}
     </div>
     ${accountMenuOverlayHtml()}
-    <input id="player-avatar-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
     <main class="player-main player-main-with-checkin">
       ${content}
     </main>
@@ -19096,8 +19089,8 @@ function accountMenuItemsHtml(){
   const streak=Number(snapshot?.stats?.currentCheckInStreak||0);
   const hint=enabled===false?"尚未開放":done?"✓ 已簽到":enabled===true&&snapshot.checkIn?.checkedIn===false?"去簽到 ›":"查看狀態 ›";
   const extra=[];
-  if(player&&roleAllowsMode(userProfile.role,"partner_organizer",userProfile))extra.push(tile(0,"合作主辦","switch-to-partner-organizer"));
-  if(player&&roleAllowsMode(userProfile.role,"event_staff",userProfile))extra.push(tile(0,"活動工作人員","switch-to-event-staff"));
+  if(player&&roleAllowsMode(userProfile.role,"partner_organizer",userProfile))extra.push(tile(0,"切換至合作主辦","switch-to-partner-organizer"));
+  if(player&&roleAllowsMode(userProfile.role,"event_staff",userProfile))extra.push(tile(0,"切換至工作人員（活動）","switch-to-event-staff"));
   if(isPartnerOrganizerMode())extra.push(tile(4,"商城","switch-tab",'data-tab="commerce-shop"'),tile(4,"主辦訂單","switch-tab",'data-tab="commerce-orders"'));
   if(superUser)extra.push(player?tile(1,"系統效能診斷","startup-report"):tile(13,"帳號管理","open-account-management"));
   return `<div class="pm-head">
