@@ -25,7 +25,7 @@
  window.BXHWinterPoints=async(uid,epoch,frame)=>{
   const same=()=>uid&&uid===currentAuthUid()&&epoch===engagementSessionEpoch;
   if(!same())throw Error('session');
-  const data=await api(frame?{action:'winter26Redeem',frame,expectedUid:uid}:{action:'winter26Status'});
+  const data=await api(frame==='noel'?{action:'winter26Skin',expectedUid:uid,expectedPrice:window.Wishes.price}:frame?{action:'winter26Redeem',frame,expectedUid:uid}:{action:'winter26Status'});
   if(!same()||data?.uid!==uid||!Number.isSafeInteger(data.balance)||data.balance<0)throw Error('invalid response');
   winterRevision++;
   if(state.snapshot)state.snapshot.wallet={...state.snapshot.wallet,balance:data.balance};

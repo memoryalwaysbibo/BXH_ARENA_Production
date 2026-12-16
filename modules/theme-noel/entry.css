@@ -1,0 +1,36 @@
+:root[data-bxh-theme=noel] .auth-shell{
+ background:linear-gradient(90deg,#02181888,transparent 62%),var(--noel) center top/100% auto no-repeat #031917!important;
+ padding:0!important
+}
+:root[data-bxh-theme=noel] .auth-bg-layer{display:none}
+:root[data-bxh-theme=noel] .auth-scroll{padding:0 14px max(18px,env(safe-area-inset-bottom))!important}
+:root[data-bxh-theme=noel] .auth-content{padding:0!important;justify-content:flex-start!important;animation:none!important}
+:root[data-bxh-theme=noel] .auth-brand-header{
+ width:48%;margin:0!important;height:clamp(165px,51vw,230px);display:flex;align-items:center;justify-content:center;flex-direction:column
+}
+:root[data-bxh-theme=noel] .auth-brand-header .auth-logo-wrap{display:block!important;width:68px;height:60px;margin:0 auto 9px}
+:root[data-bxh-theme=noel] .auth-logo-wrap img{width:100%;height:100%;object-fit:contain}
+:root[data-bxh-theme=noel] .auth-brand-header .celeb-brand{font-size:clamp(17px,4.8vw,22px)!important;letter-spacing:2px!important;color:#ffdf9d}
+:root[data-bxh-theme=noel] .auth-brand-header .celeb-title{color:#fff4db!important;font-size:12px;letter-spacing:2px}
+:root[data-bxh-theme=noel] .auth-brand-header .hoc-subbrand{display:none}
+:root[data-bxh-theme=noel] .auth-shell :is(.auth-card,.role-card){border-radius:14px!important;border:1px solid #cfac65aa!important;background:linear-gradient(125deg,#0b3531f5,#031817ed)!important;box-shadow:0 6px 22px #010e1055!important}
+:root[data-bxh-theme=noel] .auth-shell .auth-card{padding:18px}
+:root[data-bxh-theme=noel] .auth-card-title{color:#ffdc94;letter-spacing:3px;margin-bottom:14px}
+:root[data-bxh-theme=noel] .auth-card-title:before,:root[data-bxh-theme=noel] .auth-card-title:after{content:' ✦ ';font-size:15px;vertical-align:middle;color:#d1a960}
+:root[data-bxh-theme=noel] .auth-shell :is(.hint,.role-card-desc,.player-remember-copy small){color:#bed1cd!important}
+:root[data-bxh-theme=noel] .auth-shell input:not([type=checkbox]){background:#021714!important;color:white;border:1px solid #b89e6777!important;border-radius:7px;width:100%!important;height:44px;padding:0 12px}
+:root[data-bxh-theme=noel] .auth-shell #player-login-password{padding-right:48px}
+:root[data-bxh-theme=noel] .auth-shell .link-btn,:root[data-bxh-theme=noel] .landing-tagline-brand{color:#ffdc95!important}
+:root[data-bxh-theme=noel] .auth-tagline{color:white;text-shadow:0 2px 4px black}
+@media(min-width:540px){
+ :root[data-bxh-theme=noel] .auth-shell{background:linear-gradient(90deg,#00171455,transparent),var(--noel) right 20%/cover no-repeat #021817!important}
+ :root[data-bxh-theme=noel] .auth-shell .auth-content{max-width:min(500px,53vw);margin-left:4vw!important;margin-right:auto!important}
+ :root[data-bxh-theme=noel] .auth-brand-header{height:163px;width:100%}
+}
+:root[data-bxh-theme=noel] .auth-brand-header{align-self:flex-start!important;margin-right:auto!important}
+:root[data-bxh-theme=noel] .auth-tagline{background:linear-gradient(90deg,transparent,#031916ee 20%,#031916ee 80%,transparent);padding:6px 0}
+:root[data-bxh-theme=noel] .auth-shell [data-action=player-google-signin]{background:#f7f3e8!important;color:#122822!important;border:none!important;border-radius:10px}
+@media(max-width:539px){
+ :root[data-bxh-theme=noel] .auth-brand-header{position:relative;left:-26%;align-self:center!important;margin:0 auto!important}
+}
+:root[data-bxh-theme=noel] .auth-card :is([data-action=player-email-signin],[data-action=player-google-signin]){width:100%!important;max-width:none!important;display:block!important}

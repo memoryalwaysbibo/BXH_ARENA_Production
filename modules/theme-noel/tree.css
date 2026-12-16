@@ -1,0 +1,14 @@
+:root[data-bxh-theme=noel] .bxh-lobby-welcome{
+ box-sizing:border-box;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);isolation:isolate;z-index:20;display:flex;flex-direction:column;margin:0;text-align:center;overflow:auto;max-height:calc(100dvh - 30px);width:min(89vw,388px);border:1px solid #d1ae72;border-radius:20px;padding:0 0 16px;background:#08172b;color:#fff6dd;box-shadow:0 20px 70px #01040d99,0 0 0 100vmax #030b1dcc;
+}
+:root[data-bxh-theme=noel] .bxh-lobby-welcome::before{content:"";position:relative;display:block;inset:auto;width:100%;aspect-ratio:1.5;flex:none;background:linear-gradient(transparent 75%,#08172b),url(star.webp?v=20261216) center/cover;filter:none;opacity:1;mix-blend-mode:normal}
+:root[data-bxh-theme=noel] .bxh-lobby-welcome .welcome-close{position:absolute;right:5px;top:5px;width:44px;height:44px;z-index:2;color:white;font:24px Arial;border:none;background:#07152a99;border-radius:50%;cursor:pointer}
+:root[data-bxh-theme=noel] .bxh-lobby-welcome .welcome-message{margin:-6px 0 0;position:relative;animation:none}
+:root[data-bxh-theme=noel] .welcome-message h2{margin:0;font:italic bold clamp(26px,8vw,35px)/1.35 Georgia,'Times New Roman',serif;letter-spacing:0;color:#ffe0a4}
+:root[data-bxh-theme=noel] .welcome-message h2 span{display:block;color:#efd098;font:600 11px/20px Georgia,serif;letter-spacing:2.5px;margin-bottom:4px}
+:root[data-bxh-theme=noel] .welcome-message p{color:#dde7f4;font:15px/1.6 system-ui;margin:7px 0 16px}
+:root[data-bxh-theme=noel] .bxh-lobby-welcome .welcome-actions{display:flex;flex-direction:column-reverse;gap:4px;align-items:center;margin:0 7%;border:0;padding:0}
+:root[data-bxh-theme=noel] .welcome-actions label{display:flex;align-items:center;font:14px system-ui;color:#b7c5d7;gap:6px;min-height:40px;cursor:pointer}
+:root[data-bxh-theme=noel] .welcome-actions input{accent-color:#f6ce80;width:17px;height:17px}
+:root[data-bxh-theme=noel] .bxh-lobby-welcome .welcome-confirm{background:linear-gradient(110deg,#e5b86e,#ffe2a5,#e6bb76)!important;color:#2d1b0b!important;border:1px solid #ffdf9a!important;border-radius:9px;font:bold 16px system-ui;letter-spacing:2px;width:100%;min-height:48px;cursor:pointer}
+:root[data-bxh-theme=noel] .bxh-lobby-welcome footer{display:none}
