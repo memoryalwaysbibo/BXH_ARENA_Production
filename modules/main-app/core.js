@@ -1236,6 +1236,7 @@ let showLoginPassword = false;
 let rememberUsername = false; // now just remembers the last-used email as a UX convenience, not an auth decision
 let rememberedUsername = "";
 const REMEMBER_EMAIL_KEY = "bxh_remember_email_v1";
+let personalOrigin=null;
 let accountMenuOpen = false;
 let playerLookupResult = null;
 let playerLookupQuery = "";
@@ -3322,6 +3323,7 @@ let checkinStampAnimationDate="";
 function syncEngagementIdentity(uid){
   const key=uid===undefined ? ((firebaseUser&&firebaseUser.uid)||"") : (uid||"");
   if(key===engagementSessionKey) return;
+  personalOrigin=null;
   engagementSessionKey=key; engagementSessionEpoch++; engagementRequestGeneration++;
   engagementSnapshot=null; engagementSnapshotFetchedAt=0; engagementSnapshotUid=""; engagementRequestUid=""; checkinStampAnimationDate="";
   engagementError=""; engagementLoading=false; engagementActionBusy=false;
@@ -3450,7 +3452,7 @@ function renderDailyCheckInEntry(){
   return `<section class="panel"><div class="engagement-head"><div><strong>每日簽到</strong><div class="hint">${label}</div></div><button class="btn btn-primary btn-sm" data-action="player-switch-tab" data-tab="checkin">${checked?'查看日曆':'前往簽到'}</button></div></section>`;
 }
 function renderDailyCheckInPage(){
-  return `<div class="checkin-page-back"><button class="btn btn-ghost" data-action="player-switch-tab" data-tab="home">← 返回賽事大廳</button></div>${safeEngagementRender(renderDailyCheckInCard)}`;
+  return `<div class="checkin-page-back" ${typeof personalSource==="function"&&personalSource()?"hidden":""}><button class="btn btn-ghost" data-action="player-switch-tab" data-tab="home">← 返回賽事大廳</button></div>${safeEngagementRender(renderDailyCheckInCard)}`;
 }
 function renderDailyCheckInCard(){
   if(!engagementSnapshot && !engagementLoading && !engagementError) setTimeout(()=>requestEngagementSnapshot(false),0);
@@ -12918,7 +12920,7 @@ function renderAdminChangePasswordScreen(){
       <div class="field"><label>再次輸入新密碼</label><input type="password" id="cp-new2"></div>
       <button class="hoc-btn hoc-btn-primary btn-block" style="width:100%;" data-action="admin-change-password-submit">更新密碼</button>
       <div class="auth-links">
-        <button class="link-btn" data-action="account-goto-home">取消</button>
+        <button class="link-btn" data-action="account-goto-home">回首頁</button>
       </div>
     </div>
   ` + authShellClose();
@@ -14412,17 +14414,17 @@ function renderPlayerCenterLoggedIn(){
       <div class="header-account-controls"><button type="button" id="activity-points-summary" class="activity-points-account-row" data-activity="open" aria-label="查看我的活躍積分" style="border:1px solid rgba(var(--accent-rgb),.34)!important;border-radius:8px!important;background:rgba(15,17,23,.40)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.045)!important;backdrop-filter:blur(12px) saturate(1.08)!important;-webkit-backdrop-filter:blur(12px) saturate(1.08)!important;"><span>活躍積分</span><strong>… 分</strong></button>${mailboxButtonHtml()}</div>
     </header>
     ${window.BXHPlayerCard?.html(p,accountMenuHtml())||accountMenuHtml()}
-    ${renderPlayerNavHtml()}
+    ${typeof personalSource==="function"&&personalSource()?personalBackHtml():renderPlayerNavHtml()}
     </div>
     ${accountMenuOverlayHtml()}
     <input id="player-avatar-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
     <main class="player-main player-main-with-checkin">
       ${content}
     </main>
-    <nav class="player-tabs player-tabs-bottom">
+    <nav class="player-tabs player-tabs-bottom" ${typeof personalSource==="function"&&personalSource()?"hidden":""}>
       ${playerVisibleTabs().map(([key,label])=>`<button class="player-tab-btn ${playerActiveTab===key?'active':''}" data-action="player-switch-tab" data-tab="${key}">${esc(label)}</button>`).join("")}
     </nav>
-    ${renderPlayerQrCheckinEntry(true)}
+    ${typeof personalSource==="function"&&personalSource()?"":renderPlayerQrCheckinEntry(true)}
     ${renderModal()}
     ${renderCloudJoinModal()}
     ${renderEventEntryModal()}
@@ -18542,6 +18544,7 @@ function restoreHorizontalNavPositions(positions){
 const AUTH_VIEW_KEY="bxh_prod_auth_view_v1";
 let authViewRestoreAttempted=false;
 function rememberAuthenticatedView(){
+ if(typeof personalSource==="function"&&personalSource())return;
  rememberManagedRoomView();
  if(!firebaseUser?.uid||!userProfile||userProfile.active!==true||guestReadOnlyMode)return;
  if(!['app','account-management','player-center','tournament-detail'].includes(appPhase))return;
@@ -18575,6 +18578,59 @@ function restoreAuthenticatedView(uid,intent){
   setTimeout(()=>loadTournamentDetail(tournamentDetailCode),0);return true;
  }
  return false;
+}
+
+// Compare generated markup, never live innerHTML (hydrated artwork and input values differ).
+// Weak keys release the previous view on navigation; never reuse across sessions or roles.
+const personalViewFrames=new WeakMap();
+function mountPersonalView(app,html,viewport){
+  const owner=JSON.stringify([currentAuthUid(),engagementSessionEpoch,userProfile?.role,activeMode,appPhase]);
+  const key=JSON.stringify([owner,viewport.key]);
+  const first=app.firstElementChild;
+  const previous=first&&personalViewFrames.get(first);
+  const same=previous?.key===key;
+  if(same && previous.html===html && previous.last===app.lastElementChild &&
+     previous.main?.parentNode===app && !pendingModal && !playerProfileEditOpen){
+    viewport.personalUnchanged=true;
+    return false;
+  }
+  const search=same&&appPhase==="account-management"&&superAdminManagementPage==="accounts"
+    ?document.getElementById("account-mgmt-search"):null;
+  const focused=search&&document.activeElement===search;
+  const range=focused?[search.selectionStart,search.selectionEnd]:null;
+  // Keep the account header and tab strip mounted across queries and tab changes.
+  // Replace the entire body on a data change so old actions cannot survive.
+  const keepBar=appPhase==="account-management" && previous?.owner===owner &&
+    first.matches(".account-management-stickytop") && !accountMenuOpen;
+  const template=keepBar?document.createElement("template"):null;
+  if(template)template.innerHTML=html;
+  const nextTop=template?.content.firstElementChild;
+  const tabs=first?.querySelector(".super-admin-management-tabs");
+  const nextTabs=nextTop?.querySelector(".super-admin-management-tabs");
+  if(nextTabs && tabs && first.querySelector("header")?.isEqualNode(nextTop.querySelector("header")) &&
+     tabs.children.length===nextTabs.children.length &&
+     Array.from(tabs.children).every((tab,i)=>tab.dataset.page===nextTabs.children[i].dataset.page)){
+    Array.from(tabs.children).forEach((tab,i)=>{
+      const next=nextTabs.children[i];
+      tab.className=next.className;
+      tab.setAttribute("aria-current",next.getAttribute("aria-current"));
+    });
+    nextTop.remove();
+    while(first.nextSibling)first.nextSibling.remove();
+    app.append(template.content);
+  }else app.innerHTML=html;
+  if(app.firstElementChild)personalViewFrames.set(app.firstElementChild,{
+    owner,key,html,last:app.lastElementChild,main:app.querySelector("main")||app.firstElementChild
+  });
+  if(focused){
+    const field=document.getElementById("account-mgmt-search");
+    if(field&&!field.disabled){
+      field.value=search.value;
+      field.focus({preventScroll:true});
+      field.setSelectionRange(...range);
+    }
+  }
+  return true;
 }
 
 function captureRenderViewport(){
@@ -18736,8 +18792,10 @@ function render(){
   if(appPhase==="landing"){ app.innerHTML = renderLandingScreen(); bindAuthInputs(); return; }
   if(appPhase==="admin-login"){ app.innerHTML = renderAdminLoginScreen(); bindAuthInputs(); return; }
   if(appPhase==="admin-setup"){ app.innerHTML = renderAdminSetupScreen(); bindAuthInputs(); return; }
-  if(appPhase==="admin-change-password"){ app.innerHTML = renderAdminChangePasswordScreen(); bindAuthInputs(); return; }
-  if(appPhase==="account-management"){ app.innerHTML = renderAccountManagementScreen(); bindAuthInputs(); bindAccountBatchSelection(); bindAccountDirectoryDetails(); return; }
+  if(appPhase==="admin-change-password"){ if(mountPersonalView(app,renderAdminChangePasswordScreen(),__viewportSnapshot))bindAuthInputs(); return; }
+  if(appPhase==="account-management"){ if(mountPersonalView(app,renderAccountManagementScreen(),__viewportSnapshot)){
+      bindAuthInputs(); bindAccountBatchSelection(); bindAccountDirectoryDetails();
+    } return; }
   if(appPhase==="admin-success"){ app.innerHTML = renderAdminSuccessScreen(); return; }
   if(appPhase==="watch-connecting"){ app.innerHTML = renderWatchConnectingScreen(); return; }
   if(appPhase==="watch-error"){ app.innerHTML = renderWatchErrorScreen(); return; }
@@ -18762,7 +18820,9 @@ function render(){
   if(appPhase==="player-lookup"){ app.innerHTML = renderPlayerLookupScreen(); bindAuthInputs(); return; }
   if(appPhase==="player-center"){
     if(playerActiveTab==='registered'&&!mailboxContext().open)__viewportSnapshot.lobbyPatched=window.BXHQueueDashboard.renderStable(app,renderPlayerCenterScreen(),currentRenderViewportKey()+'|'+lobbyContextKey());
-    else app.innerHTML=renderPlayerCenterScreen();
+    else if(["profile","orders","raffles","items","cards","checkin"].includes(playerActiveTab)){
+      if(!mountPersonalView(app,renderPlayerCenterScreen(),__viewportSnapshot))return;
+    }else app.innerHTML=renderPlayerCenterScreen();
     bindAuthInputs();bindDynamicInputs();return;
   }
   if(appPhase==="community-create"){ app.innerHTML = renderCommunityCreateScreen(); bindAuthInputs(); initHalfHourTimePickers(); return; }
@@ -18779,7 +18839,7 @@ function render(){
     if(picker&&(!document.getElementById("board-shell")||picker.dataset.boardKey!==boardSelfKey()))picker.close();
     scheduleCourtCallPoll();
     syncPublicTournamentsRealtimeState();
-    bindTitleEditor();
+    if(!__viewportSnapshot.personalUnchanged)bindTitleEditor();
     bindPlayerCardInputs();
     renderPlayerCardOverlay();
     bindOnsiteWaitlistPanel();
@@ -18798,11 +18858,12 @@ function render(){
       parentCodes:window.BXH_GROUP_STAGE_PARENT_CODES
     });
     window.BXHLobbyWelcome?.sync(welcomeUid);
-    if(__viewportSnapshot.lobbyPatched){
+    if(__viewportSnapshot.lobbyPatched||__viewportSnapshot.personalUnchanged){
       __lastRenderedViewportKey=__viewportSnapshot.key;
       ++__viewportRestoreToken; // Cancel old delayed restores; stable nodes keep their own viewport.
     }else finishRenderViewport(__viewportSnapshot);
     window.BXHPlayerCard?.hydrate();
+    window.BXHActivityHeader?.();
     window.BXHStartup?.observe();
     setTimeout(positionAccountMenuOverlay,0);
   }
@@ -19008,42 +19069,100 @@ function interfacePickerHtml(){
   </div>`;
 }
 
-function accountMenuItemsHtml(){
-  if(currentRole!=="admin" && currentRole!=="player") return "";
-  const isPlayerMode=currentRole==="player";
-  return isPlayerMode ? `
-    <div class="hc-who"><div><strong>${esc(userProfile?.displayName||userProfile?.nickname||userProfile?.realName||"玩家")}</strong>
-    <div class="arena-role">${esc(roleDisplayLabel(userProfile?.role||"player"))}</div></div><button data-action="toggle-account-menu" aria-label="關閉選單">×</button></div>
-    <div class="hc-modes">
-    ${(userProfile && roleAllowsMode(userProfile.role,"partner_organizer",userProfile)) ? `<button data-action="switch-to-partner-organizer">切換至合作主辦</button>` : ""}
-    ${(userProfile && roleAllowsMode(userProfile.role,"event_staff",userProfile)) ? `<button data-action="switch-to-event-staff">切換至工作人員（活動）</button>` : ""}
-    ${(userProfile && roleAllowsMode(userProfile.role,"admin",userProfile)) ? `<button data-action="switch-to-admin-mode">切換至管理模式</button>` : ""}
-    ${isSuperAdmin()?'<button data-action="startup-report">系統效能診斷</button>':""}
-    </div><div class="hc-group">個人中心</div>
-    <button data-action="player-switch-tab" data-tab="profile">我的資料</button>
-    <button data-action="account-open-checkin">每日簽到</button>
-    <button data-action="player-switch-tab" data-tab="orders">我的訂單</button>
-    <button data-action="player-switch-tab" data-tab="raffles">我的抽獎</button>
-    <button data-action="player-switch-tab" data-tab="items">我的道具</button>
-    <button data-action="player-switch-tab" data-tab="cards">我的卡冊</button>
-    <div class="hc-group">外觀設定</div>
-    ${themePickerHtml()}
-    ${interfacePickerHtml()}
-    <div class="hc-group">帳號</div>
-    <button data-action="account-back-to-role">返回身分選擇</button>
-    <button data-action="account-logout" class="danger">登出系統</button>
-  ` : `
-    <button data-action="account-goto-home">返回系統首頁</button>
-    ${isPartnerOrganizerMode() ? `<button data-action="switch-tab" data-tab="commerce-shop">商城</button><button data-action="switch-tab" data-tab="commerce-orders">我的訂單</button>` : ""}
-    ${isSuperAdmin() ? `<button data-action="open-account-management">帳號管理</button>` : ""}
-    ${(userProfile && roleAllowsMode(userProfile.role,"player")) ? `<button data-action="switch-to-player-mode">切換至玩家模式</button><button data-action="account-open-checkin">每日簽到</button>` : ""}
-    ${themePickerHtml()}
-    ${interfacePickerHtml()}
-    <button data-action="account-change-password">變更密碼</button>
-    <button data-action="account-back-to-role">返回身分選擇</button>
-    <button data-action="account-logout" class="danger">登出系統</button>
-  `;
+function personalHeader(){
+  const p=userProfile;
+  return `<header class="topbar">
+      <button type="button" class="logo-wrap logo-refresh-button" data-action="header-refresh" aria-label="重新整理並讀取最新資訊" title="重新整理並讀取最新資訊"><div class="logo-glow"></div><img class="logo" src="${LOGO_SRC}" alt="BXH"></button>
+      <div class="brandtext"><span class="t1"><span class="w-bxh">BXH</span><span class="w-arena">ARENA</span></span><span class="t2">戰鬥陀螺賽事系統</span>${topbarConnectionRailHtml()}</div>
+      <div class="spacer"></div><span class="three-gods-puzzle-layer" aria-hidden="true"></span><span class="hunter-license-layer" aria-hidden="true"></span><span class="akatsuki-red-cloud-layer" aria-hidden="true"></span><span class="clow-seal-layer" aria-hidden="true"></span><span class="zeon-emblem-layer" aria-hidden="true"></span><span class="gundam-haro-layer" aria-hidden="true"></span><img class="directive-warning-layer" src="./assets/ui/bxh-directive-warning.webp?v=20260927-2325" alt="" aria-hidden="true">
+      <div class="header-account-controls"><button type="button" id="activity-points-summary" class="activity-points-account-row" data-activity="open" aria-label="查看我的活躍積分" style="border:1px solid rgba(var(--accent-rgb),.34)!important;border-radius:8px!important;background:rgba(15,17,23,.40)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.045)!important;backdrop-filter:blur(12px) saturate(1.08)!important;-webkit-backdrop-filter:blur(12px) saturate(1.08)!important;"><span>活躍積分</span><strong>… 分</strong></button>${mailboxButtonHtml()}</div>
+    </header>
+    ${window.BXHPlayerCard?.html(p,accountMenuHtml())||accountMenuHtml()}
+<input id="player-avatar-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>`;
 }
+
+function accountMenuItemsHtml(){
+  if(!userProfile||!["admin","player"].includes(currentRole))return "";
+  const player=currentRole==="player",superUser=isSuperAdmin();
+  const role=roleDisplayLabel(userProfile.role);
+  const mode=player?"玩家模式":superUser?"高管模式":"管理模式";
+  const icon=i=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${personalIcons[i]}"/></svg>`;
+  const tile=(i,label,action,attrs="")=>`<button type="button" data-action="${action}" ${attrs}>${icon(i)}<span>${label}</span></button>`;
+  const allowed=roleAllowsMode(userProfile.role,player?"admin":"player",userProfile);
+  const tab=(i,label,name)=>tile(i,label,"player-switch-tab",`data-tab="${name}"`);
+  const snapshot=engagementSnapshotUid===currentAuthUid()&&!engagementError&&engagementSnapshot;
+  const enabled=snapshot?.settings?.dailyCheckInEnabled;
+  const done=enabled===true&&snapshot.checkIn?.checkedIn===true;
+  const streak=Number(snapshot?.stats?.currentCheckInStreak||0);
+  const hint=enabled===false?"尚未開放":done?"✓ 已簽到":enabled===true&&snapshot.checkIn?.checkedIn===false?"去簽到 ›":"查看狀態 ›";
+  const extra=[];
+  if(player&&roleAllowsMode(userProfile.role,"partner_organizer",userProfile))extra.push(tile(0,"合作主辦","switch-to-partner-organizer"));
+  if(player&&roleAllowsMode(userProfile.role,"event_staff",userProfile))extra.push(tile(0,"活動工作人員","switch-to-event-staff"));
+  if(isPartnerOrganizerMode())extra.push(tile(4,"商城","switch-tab",'data-tab="commerce-shop"'),tile(4,"主辦訂單","switch-tab",'data-tab="commerce-orders"'));
+  if(superUser)extra.push(player?tile(1,"系統效能診斷","startup-report"):tile(13,"帳號管理","open-account-management"));
+  return `<div class="pm-head">
+    <div class="pm-name"><strong>${esc(userProfile.displayName||userProfile.nickname||userProfile.realName||userProfile.gameId||role)}</strong>
+      <small>${mode} · ${esc(role)}</small><button type="button" data-action="toggle-account-menu" aria-label="關閉選單">×</button></div>
+    <button type="button" class="pm-daily ${done?'done':''}" data-action="account-open-checkin" ${enabled===false?"disabled":""}>
+      ${icon(3)}<b>每日簽到</b><small>${streak>0?'連續 '+streak+' 天':''}</small><em>${hint}</em></button>
+    ${window.BXHPlayerCard?.menuRefresh?.()||""}
+    </div>
+    <div class="pm-label">個人中心</div><div class="pm-grid">
+      ${tab(2,"我的資料","profile")}${tab(4,"我的訂單","orders")}${tab(5,"我的抽獎","raffles")}
+      ${tab(6,"我的道具","items")}${tab(7,"我的卡冊","cards")}
+      ${tile(allowed?(player?0:2):14,player?(superUser?"切換至高管模式":"切換至管理模式"):"切換至玩家模式",
+        player?"switch-to-admin-mode":"switch-to-player-mode",allowed?'class="pm-switch"':'disabled title="未取得管理權限"')}
+    </div>
+    <div class="pm-label">帳號與外觀</div><div class="pm-grid">
+      ${tile(8,"介面主題","toggle-account-theme",'aria-expanded="'+accountThemeOpen+'"')}
+      ${tile(14,"變更密碼",player?"personal-password":"account-change-password")}
+      ${tile(11,"登出系統","account-logout",'class="pm-logout"')}
+    </div>
+    ${accountThemeOpen?'<div class="pm-themes">'+themePickerHtml()+'</div>':''}
+    ${extra.length?`<div class="pm-label">${superUser?"高管專區":"其他功能"}</div><div class="pm-grid pm-extra">${extra.join("")}</div>`:""}`;
+}
+
+// Navigation origins live only for the current authenticated session. A direct
+// player route (including lobby check-in) keeps its own back behavior.
+
+function personalSource(){
+  const o=personalOrigin;
+  if(!o||o.uid!==currentAuthUid()||o.epoch!==engagementSessionEpoch||o.mode!==activeMode||o.profileRole!==userProfile?.role||userProfile?.active===false)return null;
+  return o;
+}
+function rememberPersonalSource(){
+  if(!personalSource())personalOrigin={uid:currentAuthUid(),epoch:engagementSessionEpoch,mode:activeMode,role:currentRole,profileRole:userProfile.role,
+    phase:appPhase==="account-management"?"app":appPhase,tab:activeTab,playerTab:playerActiveTab};
+}
+function backToPersonalMenu(){
+  const o=personalSource();
+  personalOrigin=null;
+  if(!o)return;
+  if(o.role==="admin"&&!roleAllowsMode(userProfile.role,o.mode||"admin",userProfile))return;
+  currentRole=o.role;appPhase=o.phase;activeTab=o.tab;playerActiveTab=o.playerTab;
+  accountMenuOpen=true;accountThemeOpen=false;authFormError="";
+  render();
+}
+function personalBackHtml(){
+  return '<button type="button" class="pm-return btn btn-ghost" data-action="personal-back">‹　回首頁</button>';
+}
+const personalIcons=[
+  'M12 2 3 6v6q0 6 9 10 9-4 9-10V6z M8 12l3 3 5-6',
+  'M2 12h5l3-8 4 16 3-8h5',
+  'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
+  'M3 5h18v16H3z M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5',
+  'M5 3h14v18H5z M9 8h6m-6 4h6m-6 4h4',
+  'M2 6h20v4a2 2 0 0 0 0 4v4H2v-4a2 2 0 0 0 0-4z M15 6v12',
+  'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10',
+  'M3 8h15v13H3z M6 5h15v13',
+  'M12 2a10 10 0 1 0 10 10H12zM16 2v6h6z',
+  'M3 4h18v16H3z M3 9h18M9 9v11',
+  'M21 7H3l5-5 M3 17h18l-5 5',
+  'M10 3H4v18h6m-2-9h14l-5-5m5 5-5 5',
+  'M3 10 12 3l9 7v11h-6v-7H9v7H3z',
+  'M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 21a8 7 0 0 1 12-6M15 18h7m-3.5-3.5v7',
+  'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3m-4 4v3'
+];
 
 function accountEquippedTitleHtml(){
   const p=userProfile;
@@ -19063,7 +19182,7 @@ function accountMenuHtml(){
     ? ((userProfile&&userProfile.displayName)||(userProfile&&userProfile.gameId)||"活動工作人員")
     : isPlayerMode
     ? ((userProfile&&userProfile.displayName)||(userProfile&&userProfile.nickname)||(userProfile&&userProfile.realName)||(firebaseUser&&firebaseUser.email)||"玩家")
-    : (adminDisplayName||"管理員");
+    : (userProfile?.displayName||userProfile?.nickname||userProfile?.realName||adminDisplayName||"管理員");
   const roleLabel=partnerGrant?"活動主辦":eventWorker?"工作人員（活動）":roleDisplayLabel((userProfile&&userProfile.role)||(isPlayerMode?"player":"admin"));
   if(firebaseUser?.uid && userProfile && !engagementSnapshot && !engagementLoading && !engagementError) setTimeout(()=>requestEngagementSnapshot(false),0);
   return `<div class="account-menu-wrap">
@@ -19078,7 +19197,31 @@ function accountMenuHtml(){
 
 function accountMenuOverlayHtml(){
   if(!accountMenuOpen || (currentRole!=="admin" && currentRole!=="player")) return "";
-  return `<div class="account-menu-overlay${currentRole==="player"?" hc-drawer":""}"><div class="account-menu">${accountMenuItemsHtml()}</div></div>`;
+  return `<div class="account-menu-overlay hc-drawer pm-overlay"><div class="account-menu">${accountMenuItemsHtml()}</div></div>`;
+}
+
+// Toggling the account drawer should not remount the underlying screen.
+function updatePersonalMenu(){
+  const root=document.getElementById("app");
+  const badge=root?.querySelector(".account-badge");
+  const top=badge?.closest(".stickytop");
+  if(!top||top.parentNode!==root||!["player-center","account-management","app"].includes(appPhase)){
+    render();
+    return;
+  }
+  const frame=personalViewFrames.get(root.firstElementChild);
+  if(frame)frame.html=null;
+  const old=root.querySelector(".account-menu-overlay");
+  const scroll=old?.querySelector(".account-menu")?.scrollTop||0;
+  const markup=accountMenuOverlayHtml();
+  badge.setAttribute("aria-expanded",String(accountMenuOpen));
+  if(!markup){old?.remove();return}
+  if(old)old.outerHTML=markup;
+  else top.insertAdjacentHTML("afterend",markup);
+  const menu=root.querySelector(".account-menu-overlay .account-menu");
+  if(menu)menu.scrollTop=scroll;
+  window.BXHPlayerCard?.bindMenuRefresh?.();
+  positionAccountMenuOverlay();
 }
 
 function positionAccountMenuOverlay(){
@@ -20086,10 +20229,10 @@ function renderApp(){
   if(window.BXHTeamAdminPreview?.visible?.())tabs.push(["team-preview","戰隊"]);
   if(activeTab==='team-preview'&&!window.BXHTeamAdminPreview?.visible?.())activeTab='live';
   const adminMail=mailboxContext();
-  if(isSuperAdmin()&&adminMail.messages===null&&!adminMail.loading&&!adminMail.busy&&!adminMail.error)setTimeout(()=>loadMailbox(false),0);
+  if(currentRole==="admin"&&adminMail.messages===null&&!adminMail.loading&&!adminMail.busy&&!adminMail.error)setTimeout(()=>loadMailbox(false),0);
   if(isSuperAdmin())ensureAdminMailboxRefresh();
   let content = "";
-  if(isSuperAdmin()&&adminMail.open) content = renderMailboxPage();
+  if(currentRole==="admin"&&adminMail.open) content = renderMailboxPage();
   else if(activeTab==="management") content = renderTournamentManagementTab();
   else if(activeTab==="member-raffles") content = renderRafflePage();
   else if(activeTab==="account-items" && currentAuthUid()) content = renderInventoryPage();
@@ -20113,9 +20256,10 @@ function renderApp(){
   else if(activeTab==="version") content = wrapBracketWatermark(renderVersionPage());
   else content = window.BXHCommerce?.ticketManagedTab?.('settings') ?? wrapBracketWatermark(renderSettings());
 
+  const useCard=currentRole==="admin"&&!!firebaseUser?.uid&&!!userProfile&&!!window.BXHPlayerCard;
   const appHtml = `
-    <div class="stickytop mode-shell">
-      <header class="topbar">
+    <div class="stickytop mode-shell${useCard?" hc-shell player-shell pm-admin":""}">
+      ${useCard?personalHeader():`      <header class="topbar">
         <button type="button" class="logo-wrap logo-refresh-button" data-action="header-refresh" aria-label="重新整理並讀取最新資訊" title="重新整理並讀取最新資訊"><div class="logo-glow"></div><img class="logo" src="${LOGO_SRC}" alt="BXH"></button>
         <div class="brandtext">
           <span class="t1"><span class="w-bxh">BXH</span><span class="w-arena">ARENA</span></span>
@@ -20125,9 +20269,10 @@ function renderApp(){
         <div class="spacer"></div><span class="three-gods-puzzle-layer" aria-hidden="true"></span><span class="hunter-license-layer" aria-hidden="true"></span><span class="akatsuki-red-cloud-layer" aria-hidden="true"></span><span class="clow-seal-layer" aria-hidden="true"></span><span class="zeon-emblem-layer" aria-hidden="true"></span><span class="gundam-haro-layer" aria-hidden="true"></span><img class="directive-warning-layer" src="./assets/ui/bxh-directive-warning.webp?v=20260927-2325" alt="" aria-hidden="true">
         <div class="header-account-controls">${isSuperAdmin()?mailboxButtonHtml():""}${accountMenuHtml()}</div>
       </header>
+`}
       ${tournamentViewContextHeaderHtml()}
-      ${(typeof window!=="undefined" && window.BXH_INTERFACE_PREFERENCE?.get?.()==="v2")
-        ? '<div id="bxh-management-v2-nav" data-active-tab="'+esc(activeTab)+'" data-visible-tabs="'+esc(tabs.map(t=>t[0]).join(","))+'"></div>'
+      ${(typeof window!=="undefined" && window.BXH_MANAGEMENT_UI_V2_BOOTSTRAP&&window.BXH_MANAGEMENT_UI_V2_ADAPTER&&window.BXH_INTERFACE_PREFERENCE?.get?.()==="v2")
+        ? '<div id="bxh-management-v2-nav" data-fallback="'+esc(JSON.stringify(tabs))+'" data-active-tab="'+esc(activeTab)+'" data-visible-tabs="'+esc(tabs.map(t=>t[0]).join(","))+'"></div>'
         : '<nav class="tabs">'+tabs.map(t=>'<button class="'+(activeTab===t[0]?'active':'')+'" data-action="switch-tab" data-tab="'+t[0]+'">'+t[1]+'</button>').join("")+'</nav>'}
     </div>
     ${accountMenuOverlayHtml()}
@@ -21013,6 +21158,7 @@ function handleAction(action, target){
   if(action==='family-open'){openFamilyPlayers();return;}
   if(action.startsWith("court-call-")){handleCourtCall(action,target);return;}
   if(action.startsWith("raffle-")){handleRaffle(action,target);return;}
+  if(action==="mailbox-open"&&appPhase==="account-management")appPhase="app";
   if(action.startsWith("mailbox-")){handleMailbox(action,target);return;}
   if(["commerce-open-ticket-create","commerce-open-ticket-room"].includes(action) && isPartnerOrganizerMode() && activeTab!=="management"){
     activeTab="management";
@@ -21098,6 +21244,32 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(ADMIN_TIER_ONLY_ACTIONS.has(action) && !isAdminTierOrAbove() && !aiCreateTierAllowed && !staffTemplateAllowed && !(isOwnTestTournament() && TESTER_TIER_ACTIONS.has(action)) && !(isCommunityRoomOwner() && COMMUNITY_OWNER_TIER_ACTIONS.has(action))){
     showToast("目前身分沒有此操作權限。", true);
     return;
+  }
+  if(action==="personal-back"){backToPersonalMenu();return;}
+  if(action.startsWith("switch-to-")||action==="account-logout")personalOrigin=null;
+  const viaMenu=target?.closest?.(".pm-overlay");
+  if(viaMenu&&(action==="open-account-management"||action==="account-change-password"))rememberPersonalSource();
+  if(viaMenu&&(action==="player-switch-tab"||action==="account-open-checkin"||action==="personal-password")||
+     (currentRole==="admin"&&action==="player-switch-tab"&&target?.closest?.(".hunter-card"))){
+    if(!currentAuthUid()||!userProfile||!roleAllowsMode(userProfile.role,"player"))return;
+    const tab=action==="account-open-checkin"?"checkin":target.dataset.tab||target.dataset.cardRoute||"profile";
+    if(tab==="team-preview"&&!window.BXHTeamAdminPreview?.visible?.())return;
+    rememberPersonalSource();
+    accountMenuOpen=false;
+    mailboxContext().open=false;
+    currentRole="player";appPhase="player-center";
+    if(action==="player-switch-tab"){
+      // Continue through the existing tab handler, including team and title setup.
+      window.scrollTo(0,0);
+    }else{
+      playerActiveTab=tab;
+      if(action==="personal-password"){
+        playerProfileSectionUid=currentAuthUid();playerProfileSection="basic";
+      }
+      render();window.scrollTo(0,0);
+      if(action==="personal-password")handleAction("player-change-password",target);
+      return;
+    }
   }
   if(action==="event-template-refresh"){
     loadBxhEventTemplate(true);
@@ -22223,6 +22395,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   }
   if(hunterClashEntry?.handle(action))return;
   if(action==="player-switch-tab"){
+    if(personalSource()&&target.dataset?.tab==="home"){backToPersonalMenu();return;}
     accountMenuOpen=false;
     mailboxContext().open=false;
     let newTab = target.getAttribute("data-tab") || target.getAttribute("data-card-route");
@@ -23295,7 +23468,8 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="set-management-interface"){ const v=target.getAttribute("data-version"); if(v==="v1"||v==="v2"){try{localStorage.setItem(BXH_MANAGEMENT_UI_PREF_KEY,v);window.BXH_INTERFACE_PREFERENCE?.set?.(v);}catch(e){} accountInterfaceOpen=false; showToast(v==="v2"?"已切換 V2 新版管理介面":"已使用 V1 經典管理介面"); render();} return; }
   if(action==="toggle-account-theme"){
     accountThemeOpen=!accountThemeOpen;
-    render();
+    updatePersonalMenu();
+    if(accountThemeOpen)document.querySelector(".pm-themes")?.scrollIntoView({block:"nearest"});
     return;
   }
   if(action==="set-interface-theme"){
@@ -23304,11 +23478,12 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     render();
     return;
   }
-  if(action==="toggle-account-menu"){ accountMenuOpen=!accountMenuOpen; if(!accountMenuOpen){accountThemeOpen=false;accountInterfaceOpen=false;} render(); return; }
+  if(action==="toggle-account-menu"&&!accountMenuOpen&&personalSource()){backToPersonalMenu();return;}
+  if(action==="toggle-account-menu"){ accountMenuOpen=!accountMenuOpen; if(!accountMenuOpen){accountThemeOpen=false;accountInterfaceOpen=false;} updatePersonalMenu(); return; }
   if(action==="super-admin-page"){ const page=target.getAttribute("data-page"); if(["accounts","checkin","titles"].includes(page)){ if(page==="titles"&&!engagementActionBusy){resetTitleRecipientForm();engagementAdminOverview=null;requestEngagementSnapshot(true);} superAdminManagementPage=page; accountMenuOpen=false; render(); } return; }
-  if(action==="account-goto-home"){ accountMenuOpen=false; appPhase="app"; activeTab="live"; render(); return; }
+  if(action==="account-goto-home"){ if(personalSource()){backToPersonalMenu();return} accountMenuOpen=false; appPhase="app"; activeTab="live"; render(); return; }
   if(action==="account-change-password"){ accountMenuOpen=false; authFormError=""; appPhase="admin-change-password"; render(); return; }
-  if(action==="account-summary-refresh"){loadAccountDirectorySummary(true);render();return;}
+  if(action==="account-summary-refresh"){loadAccountDirectorySummary(true);patchAccountDirectorySummary(accountDirectoryContext());return;}
   if(action==="account-page-prev"||action==="account-page-next"){
     const c=accountDirectoryContext();c.page=Math.max(0,c.page+(action==='account-page-next'?1:-1));render();return;
   }
@@ -26110,7 +26285,7 @@ document.addEventListener("pointerdown", (e)=>{
   if(!accountMenuOpen) return;
   if(e.target.closest(".account-menu-wrap") || e.target.closest(".account-menu-overlay .account-menu")) return;
   accountMenuOpen = false;
-  render();
+  updatePersonalMenu();
 });
 
 window.addEventListener("resize",()=>{ if(accountMenuOpen) positionAccountMenuOverlay(); },{passive:true});

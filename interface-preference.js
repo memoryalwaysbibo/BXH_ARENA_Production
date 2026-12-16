@@ -8,6 +8,7 @@
 
   function normalize(value){return value===V2?V2:V1;}
   function get(){
+    if(global.document?.documentElement?.hasAttribute("data-arena-v2"))return V2;
     try{return normalize(localStorage.getItem(STORAGE_KEY));}
     catch(_){return V1;}
   }

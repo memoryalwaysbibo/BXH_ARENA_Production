@@ -48,7 +48,7 @@ test('management UI and backend wrapper are wired without granting staff commerc
  const root=path.join(__dirname,'..'),core=fs.readFileSync(path.join(root,'modules/main-app/core.js'),'utf8');
  assert.match(core,/if\(isSuperAdmin\(\)\)tabs\.splice\([^\n]+commerce-admin/);
  assert.match(core,/targetTab==='commerce-admin'&&!isSuperAdmin/);
- assert.match(core,/data-tab="orders">我的訂單/);
+ assert.match(core,/tab\(4,"我的訂單","orders"\)/);
  const s={window:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'modules/management-v2/navigation.js'),'utf8'),s);
  assert.ok(s.window.BXH_MANAGEMENT_UI_V2.renderRails('commerce-admin',['commerce-admin']).includes('商城管理'));
  assert.ok(!s.window.BXH_MANAGEMENT_UI_V2.renderRails('live',['live','duty']).includes('commerce-admin'));
@@ -60,7 +60,7 @@ test('partner organizer can open the storefront and orders in both management in
  assert.match(core,/activeTab==="commerce-shop"\) content = window\.BXHCommerce\.shop\(\)/);
  assert.match(core,/activeTab==="commerce-orders"\) content = window\.BXHCommerce\.orders\(\)/);
  assert.match(core,/targetTab==='commerce-shop'\|\|targetTab==='commerce-orders'\)\&\&!isPartnerOrganizerMode\(\)/);
- assert.match(core,/data-action="switch-tab" data-tab="commerce-shop">商城/);
+ assert.match(core,/tile\(4,"商城","switch-tab",.data-tab="commerce-shop"/);
  assert.match(core,/const doSwitch = \(\)=>\{\s*accountMenuOpen=false;/);
  const s={window:{}};
  vm.runInNewContext(fs.readFileSync(path.join(root,'modules/management-v2/navigation.js'),'utf8'),s);

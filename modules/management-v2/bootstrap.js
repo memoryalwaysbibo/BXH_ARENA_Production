@@ -16,6 +16,18 @@
   function enableV1(){
     adapterInstance?.destroy?.();
     adapterInstance=null;
+    const host=byId("bxh-management-v2-nav");
+    if(host?.dataset.fallback){
+      const nav=document.createElement("nav");
+      nav.className="tabs";
+      for(const [key,label] of JSON.parse(host.dataset.fallback)){
+        const button=document.createElement("button");
+        button.dataset.action="switch-tab";button.dataset.tab=key;
+        button.textContent=label;button.classList.toggle("active",key===host.dataset.activeTab);
+        nav.append(button);
+      }
+      host.replaceChildren(nav);
+    }
     document.documentElement.dataset.bxhManagementUi="v1";
     return {ok:true};
   }
