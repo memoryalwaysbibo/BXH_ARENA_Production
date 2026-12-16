@@ -13627,7 +13627,7 @@ function renderAccountManagementScreen(){
           <div class="field"><label>排序</label><select class="account-filter-select" data-filter-key="sort"><option value="created-desc" ${accountMgmtSort==='created-desc'?'selected':''}>申辦時間｜最新</option><option value="created-asc" ${accountMgmtSort==='created-asc'?'selected':''}>申辦時間｜最早</option><option value="activity-desc" ${accountMgmtSort==='activity-desc'?'selected':''}>最近登入</option><option value="name" ${accountMgmtSort==='name'?'selected':''}>姓名筆畫</option></select></div>
           <button class="btn btn-ghost" data-action="account-clear-filters">清除條件</button>
         </div>
-        <p class="hint ac-info">日活躍與週活躍依已啟用近 24 小時及 7 天登入紀錄計算，統計快取最多 60 秒。封測管理員 <span data-account-stat="testers">${metric(activity.testers)}</span></p>
+        <p class="hint ac-info">日活躍與週活躍依啟用帳號近 24 小時及 7 天登入紀錄計算，統計快取最多 60 秒。封測管理員 <span data-account-stat="testers">${metric(activity.testers)}</span></p>
         ${directory.searched&&showBatch?renderAccountBatchPanel():""}
         <p class="auth-error" data-account-summary-error role="status">${activity.errors?.length?'部分統計未能讀取，請按「更新統計」重試；查詢仍可使用。':''}</p>
         ${directory.error?`<p class="auth-error" role="alert">${esc(directory.error)}</p>`:''}
@@ -13674,8 +13674,8 @@ function renderAccountManagementScreen(){
           <p role="alert" class="auth-error"></p>
           <div class="account-tools-body">
           <div class="grid grid-2 account-management-form-grid">
-            <div class="field"><label>顯示名稱</label><input type="text" id="mgmt-new-displayname"></div>
-            <div class="field"><label>Gmail 帳號或完整 Email</label><input type="text" inputmode="email" id="mgmt-new-email" placeholder="例如：bxhstaff" autocapitalize="none" spellcheck="false"><div class="hint">未輸入 @ 時自動補上 @gmail.com</div></div>
+            <div class="field"><label>顯示名稱</label><input type="text" id="mgmt-new-displayname" autocomplete="off"></div>
+            <div class="field"><label>Gmail 帳號或完整 Email</label><input type="text" inputmode="email" id="mgmt-new-email" autocomplete="off" placeholder="例如：bxhstaff" autocapitalize="none" spellcheck="false"><div class="hint">未輸入 @ 時自動補上 @gmail.com</div></div>
             <div class="field"><label>初始密碼</label><input type="password" id="mgmt-new-password" autocomplete="new-password"></div>
             <div class="field"><label>角色</label><select id="mgmt-new-role">
               <option value="staff">工作人員 staff</option>
@@ -23530,6 +23530,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="account-create-open"||action==="account-create-close"){
     if(!isSuperAdmin()||accountMgmtBusy)return;
     const dialog=document.getElementById("ac-create");
+    if(!dialog)return;
     if(action==="account-create-open")dialog.showModal();
     else dialog.close();
     return;
@@ -23650,6 +23651,9 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     accountMgmtActivityFilter="all";
     accountMgmtSort="created-desc";
     accountMgmtQuery="";
+    accountDirectoryContext().filtersOpen=false;
+    const batch=accountBatchContext();
+    if(!batch.busy)batch.selected.clear();
     legacyPublicDocsPreview = null;
     legacyCleanupResult = null;
     render();
