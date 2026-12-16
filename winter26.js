@@ -1,3 +1,16 @@
+// Permanent work identifiers. Never assign by display order or reuse retired codes.
+window.BXHWorks=(()=>{
+ const skins=Object.freeze({gold:'SK-001',blue:'SK-002',red:'SK-003',green:'SK-004',directive:'SK-005',
+  'three-gods':'SK-006',hunter:'SK-007',akatsuki:'SK-008',clow:'SK-009',zeon:'SK-010',gundam:'SK-011',noel:'SK-012'});
+ const frames=Object.freeze({gold:'FR-001',ice:'FR-002','winter26-glory':'FR-003','winter26-deer':'FR-004',
+  'winter26-frost':'FR-005','winter26-cookie':'FR-006'});
+ return Object.freeze({
+  skin:id=>Object.hasOwn(skins,id)?skins[id]:'',
+  frame:id=>Object.hasOwn(frames,id)?frames[id]:'',
+  title:id=>id==='winter26_collector'?'TL-001':id?'TL-ID-'+id:'',
+  product:id=>id?'SK-P-'+id:''
+ });
+})();
 window.BXHWinter=(()=>{
  'use strict';
  const ids=['glory','deer','frost','cookie'],names=['聖誕榮耀','黑曜聖鹿','冰霜王冠','薑餅奇緣'];
@@ -27,13 +40,13 @@ window.BXHWinter=(()=>{
     data.balance<500?'還差 '+(500-data.balance)+' 點':confirming?'確認扣除 500 點':'兌換 · 500 點';
    d.innerHTML='<header><strong>聖誕頭像框</strong><button aria-label="關閉" data-close>×</button></header>'+
     (data?`<section class="w26-preview"><small>${deadline}</small><div class="w26-face"><img alt="">${ring(prefix+id)}</div>
-     <b>${names[index]}</b><div>活躍點數　${data.balance.toLocaleString('zh-TW')} 點</div></section>
+     <b>${names[index]} · ${window.BXHWorks.frame(prefix+id)}</b><div>活躍點數　${data.balance.toLocaleString('zh-TW')} 點</div></section>
      <div class="w26-grid">${ids.map((v,i)=>`<button data-i="${i}" aria-pressed="${index===i}" ${busy?'disabled':''}>
       <span class="w26-face">${ring(prefix+v)}</span>${names[i]}<small>${data.owned.includes(v)?(BXHPlayerCard.local('frame')===prefix+v?'使用中':'已擁有'):'500 點'}</small></button>`).join('')}</div>
      <p role="status">${busy?'正在確認兌換…':message||(confirming?'兌換「'+names[index]+'」後剩 '+(data.balance-500)+' 點':'每款永久持有，可隨時更換')}</p>
      <button class="w26-main" data-apply ${busy||disabled?'disabled':''}>${label}</button>
      ${confirming&&!busy?'<button data-cancel>取消</button>':''}
-     <footer>收藏進度　${data.owned.length} / 4<img alt="聖夜典藏者" src="assets/title-limited-winter26.webp">
+     <footer><small>${window.BXHWorks.title("winter26_collector")}</small> · 收藏進度　${data.owned.length} / 4<img alt="聖夜典藏者" src="assets/title-limited-winter26.webp">
      ${data.owned.length===4?'已集齊 · 聖夜典藏者<button type="button" class="w26-main" data-titles>前往我的稱號</button>':'集齊四款，解鎖「聖夜典藏者」'}</footer>`:
      busy?'<p role="status">正在讀取收藏…</p>':'<p role="alert">'+message+'</p><button data-retry>重新查詢收藏與餘額</button>');
    const photo=d.querySelector('.w26-face img');

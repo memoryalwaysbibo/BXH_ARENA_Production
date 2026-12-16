@@ -31,7 +31,7 @@ await page.evaluate(()=>{
 window.fixture=(uid,role,checked,enabled=true)=>{
 firebaseUser={uid};userProfile={role,equippedTitleId:'winter26_collector',active:true,realName:"示範",gameId:uid};
 activeMode='player';currentRole='player';appPhase='player-center';playerActiveTab='home';syncEngagementIdentity();
-engagementSnapshotUid=uid;engagementSnapshotFetchedAt=Date.now();engagementSnapshot={catalog:[{id:'winter26_collector',name:'聖夜典藏者',rarityTier:'legendary'}],earned:[{titleId:'winter26_collector'}],ok:true,settings:{dailyCheckInEnabled:enabled},checkIn:{checkedIn:checked,month:'2026-12',today:'2026-12-16',dates:[]},stats:{}};
+engagementSnapshotUid=uid;engagementSnapshotFetchedAt=Date.now();engagementSnapshot={catalog:[{id:'winter26_collector',name:'聖夜典藏者',rarityTier:'legendary'}],earned:[{titleId:'winter26_collector'}],ok:true,settings:{titlesEnabled:true,dailyCheckInEnabled:enabled},checkIn:{checkedIn:checked,month:'2026-12',today:'2026-12-16',dates:[]},stats:{}};
 render()
 };fixture('demo','player',false)
 })
@@ -40,6 +40,8 @@ if(await page.locator('.welcome-close').count())await click('.welcome-close')
 const art=page.locator('[data-card-title] .hc-art img')
 await art.waitFor()
 await art.evaluate(img=>img.decode())
+assert.match(await page.evaluate(()=>renderPlayerTitleCenter(userProfile)),/TL-001/)
+assert.deepEqual(await page.evaluate(()=>["gold","ice","winter26-glory","winter26-deer","winter26-frost","winter26-cookie"].map(window.BXHWorks.frame)),["FR-001","FR-002","FR-003","FR-004","FR-005","FR-006"])
 const header=page.locator('.hunter-card')
 const screen=async(name,el)=>{if(process.env.CAPTURE)await el.screenshot({path:'/tmp/'+name+width+'.png'})}
 await screen('title',header)
@@ -63,6 +65,8 @@ const open=async()=>{
 const noel='.account-theme-grid .account-theme-card[data-theme=noel]'
 await open()
 assert.equal(await page.locator(noel).count(),1)
+assert.match(await page.locator(noel).innerText(),/SK-012/)
+assert.match(await page.locator('.account-theme-card[data-theme=blue]').innerText(),/SK-002/)
 assert.equal(await page.locator(noel).getAttribute('aria-pressed'),'true')
 await page.locator(noel).evaluate(el=>el.scrollIntoView({block:'center'}))
 await page.waitForTimeout(400)

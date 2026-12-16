@@ -439,7 +439,7 @@ window.BXHPlayerCard=(()=>{
  function avatar(){
   const d=document.createElement('dialog');
   d.className='hc-dialog';
-  d.innerHTML='<h3>頭像與頭像框</h3><button data-action="player-select-avatar">更換頭像</button><p>頭像框 · 僅套用於此裝置</p><button data-winter>我的聖誕頭像框</button><button data-frame="gold">曜金框</button><button data-frame="ice">冰藍框</button><button data-frame="none">無框</button><button data-close>關閉</button>';
+  d.innerHTML='<h3>頭像與頭像框</h3><button data-action="player-select-avatar">更換頭像</button><p>頭像框 · 僅套用於此裝置</p><button data-winter>我的聖誕頭像框</button><button data-frame="gold">曜金框 · '+window.BXHWorks.frame('gold')+'</button><button data-frame="ice">冰藍框 · '+window.BXHWorks.frame('ice')+'</button><button data-frame="none">無框</button><button data-close>關閉</button>';
   const owner=currentAuthUid();
   d.onclick=e=>{
    if(e.target.tagName!=='BUTTON')return;
