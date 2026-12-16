@@ -1,0 +1,31 @@
+/* Only tint panel fills. Text, controls, confirmations and the QR dock retain their own styling. */
+html[data-player-glass] body #app :is(.hunter-card,.player-main .mood-station,.player-main [data-lobby-root] .lobby-section),
+html[data-player-glass] body .hc-drawer.pm-overlay.account-menu-overlay .account-menu {
+  --glass-tone: 10,14,21;
+  background:linear-gradient(140deg,rgba(var(--accent-rgb),calc(var(--bxh-glass-alpha) * .18)),transparent 64%),
+    rgba(var(--glass-tone),var(--bxh-glass-alpha))!important;
+  -webkit-backdrop-filter:blur(var(--bxh-glass-blur));
+  backdrop-filter:blur(var(--bxh-glass-blur));
+  text-shadow:0 1px 3px #000a;
+}
+html[data-player-glass][data-bxh-theme=noel] body #app :is(.hunter-card,.player-main .mood-station,.player-main [data-lobby-root] .lobby-section),
+html[data-player-glass][data-bxh-theme=noel] body .hc-drawer.pm-overlay.account-menu-overlay .account-menu {
+  --glass-tone: 5,38,34;
+}
+/* Keep the reveal wrapper clear. Nested event cards share the outer glass. */
+html[data-player-glass] #app .player-main [data-lobby-root] .lobby-section :is(.lobby-collapse-toggle,.lobby-collapse-body,.lobby-v12-card>summary) {
+  background:transparent!important;
+}
+html[data-player-glass] #app .player-main [data-lobby-root] .lobby-section .lobby-v12-card {
+  background:rgba(0,15,20,calc(var(--bxh-glass-alpha) * .42))!important;
+}
+.glass-setting{margin-bottom:12px;padding:10px 11px;border-radius:12px;border:1px solid var(--accent-border);background:#04080e80}
+.glass-setting label,.glass-ends{display:flex;align-items:center;justify-content:space-between}
+.glass-setting label{font-size:14px;font-weight:700;color:var(--ivory)}
+.glass-setting output{font-variant-numeric:tabular-nums;color:var(--pm-highlight)}
+.glass-setting input[type=range]{display:block;box-sizing:border-box;width:100%;height:36px;margin:0;padding:0;border:0;box-shadow:none;background:transparent;accent-color:var(--accent-color);touch-action:pan-y;cursor:pointer}
+.glass-ends{font-size:11px;color:var(--pm-muted)}
+.glass-presets{display:grid;grid-template-columns:repeat(3,1fr) 1.7fr;gap:5px;margin-top:8px}
+html body .pm-overlay .account-menu .glass-presets button[data-glass-value]{border:1px solid var(--accent-border)!important;border-radius:8px!important;height:40px!important;background:#080e1555!important}
+html body .pm-overlay .account-menu .glass-presets button[aria-pressed=true]{color:var(--pm-highlight)!important;background:rgba(var(--accent-rgb),.25)!important;border-color:var(--accent-color)!important}
+.glass-setting :focus-visible{outline:2px solid var(--accent-color);outline-offset:2px}

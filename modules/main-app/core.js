@@ -19019,6 +19019,7 @@ function canUseGundamTheme(){
 function syncInterfaceThemeVisibility(){
   const originalTheme=!firebaseUser?(canUseGundamTheme()?"gundam":canUseZeonTheme()?"zeon":canUseClowTheme()?"clow":canUseAkatsukiTheme()?"akatsuki":canUseHunterTheme()?"hunter":canUseThreeGodsTheme()?"three-gods":canUseDirectiveTheme()?"directive":"gold"):((interfaceTheme==="directive" && !canUseDirectiveTheme()) || (interfaceTheme==="three-gods" && !canUseThreeGodsTheme()) || (interfaceTheme==="hunter" && !canUseHunterTheme()) || (interfaceTheme==="akatsuki" && !canUseAkatsukiTheme()) || (interfaceTheme==="clow" && !canUseClowTheme()) || (interfaceTheme==="zeon" && !canUseZeonTheme()) || (interfaceTheme==="gundam" && !canUseGundamTheme())?"gold":interfaceTheme);
   const visibleTheme=globalThis.Wishes?.resolve(originalTheme,firebaseUser?.uid,interfaceTheme,entranceThemeAccountUid)??originalTheme;
+  globalThis.BXHGlass?.sync(firebaseUser?.uid,visibleTheme);
   if(document.documentElement.getAttribute("data-bxh-theme")!==visibleTheme){
     document.documentElement.setAttribute("data-bxh-theme",visibleTheme);
     const greeting=globalThis.BXHNoelWelcome && document.querySelector('.bxh-lobby-welcome');
@@ -19070,6 +19071,7 @@ function themePickerHtml(){
       </span>
     </button>
     ${accountThemeOpen?`<div class="account-theme-panel">
+      ${globalThis.BXHGlass?.controls()||""}
       <div class="account-theme-panel-head"><strong>主題風格</strong><span>選擇你偏好的系統配色</span></div>
       ${globalThis.Wishes?.entry(true)||""}
       <div class="account-theme-grid">

@@ -23,22 +23,25 @@
 :root[data-bxh-theme=noel] :is(.player-qr-checkin-button,[data-action=mood-open]){background:linear-gradient(110deg,#7c1629,#a22b39,#751328)!important;color:#ffebbd!important;border:1px solid #e2b767!important;box-shadow:inset 0 0 0 3px #490a1740,0 4px 14px #0004}
 html:root[data-bxh-theme=noel] body .player-shell.hc-shell > .topbar{height:clamp(170px,50vw,212px)!important;max-height:none!important;min-height:0!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;align-items:flex-start!important;padding:24px 14px!important;position:relative!important;background:transparent!important;border:0;box-shadow:none}
 html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar{
- display:grid!important;grid-template-columns:46px 1fr!important;grid-template-rows:62px 46px!important;gap:9px!important;align-content:center!important;align-items:center!important;
+ display:grid!important;--noel-logo:clamp(56px,16.4vw,68px);grid-template-columns:var(--noel-logo) 1fr!important;grid-template-rows:62px 46px!important;gap:9px!important;align-content:center!important;align-items:center!important;
 }
 html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar .header-account-controls{
  display:flex;gap:7px;grid-area:2/1/3/3!important;position:static!important;justify-self:start!important;width:auto!important;transform:none!important;margin:0!important
 }
 html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar .brandtext{grid-area:1/2!important;width:136px!important}
-html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar .logo-wrap{grid-area:1/1!important;width:46px!important;height:46px!important}
+html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar .logo-wrap{grid-area:1/1!important;width:var(--noel-logo)!important;height:var(--noel-logo)!important}
 html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar .logo{width:100%!important;height:100%!important;object-fit:contain}
-html:root[data-bxh-theme=noel] body .player-main{background:linear-gradient(#04181730,#041817cc),var(--noel) center bottom/100% 185% no-repeat #041817!important}
+html:root[data-bxh-theme=noel] body .player-main{/* Size both layers from the viewport, independent of the lobby list. */
+ --scene:clamp(480px,130vw,580px);
+ background:linear-gradient(#02191835,#00171450 67%,#041817) center top/100% var(--scene) no-repeat,
+ var(--noel) center calc(var(--scene) * -.74)/auto calc(var(--scene) * 1.74) no-repeat #041817!important}
 html:root[data-bxh-theme=noel] body .lobby-tool-btn{background:#03201dea!important;border-color:#d6b47988!important}
 @media(max-width:459px){
  :root[data-bxh-theme=noel] .stickytop.hc-shell{background:linear-gradient(90deg,#03181799 33%,transparent 56%),linear-gradient(180deg,transparent 130px,#031918 245px),var(--noel) center top/100% auto no-repeat #031918!important}
 }
 @media(min-width:460px){
  :root[data-bxh-theme=noel] .stickytop.hc-shell{background:linear-gradient(180deg,transparent 140px,#031918 275px),linear-gradient(90deg,#031918 0%,#03191855 45%,#031918 calc(100% - 450px),transparent calc(100% - 275px)),var(--noel) right top/450px auto no-repeat,var(--noel) center 68%/cover no-repeat #031918!important}
- html:root[data-bxh-theme=noel] body .player-main{background:linear-gradient(#04181760,#041817cc),var(--noel) center 75%/cover no-repeat #041817!important}
+ html:root[data-bxh-theme=noel] body .player-main{--scene:max(650px,103vw)}
 }
 .nw-shop,.nw-head{width:100%;display:flex;flex-direction:column;align-items:start;position:relative;gap:8px;padding:22px 12px;border:1px solid #d2ad6c99;background:linear-gradient(90deg,#031918 0%,#031918ad 40%,transparent 75%),url('../../assets/noel.webp?v=20261216') center 17%/cover;color:#ffe7b4;border-radius:12px;text-align:left;margin-bottom:10px;cursor:pointer}
 .nw-shop b,.nw-head b{font-size:20px}.nw-head{padding:38px 12px}.nw-head button{position:absolute;right:4px;top:4px;width:44px;height:44px;border-radius:50%;background:#001713bc;color:white;border:0;font-size:24px}
