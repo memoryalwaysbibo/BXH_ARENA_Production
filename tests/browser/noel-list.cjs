@@ -80,6 +80,10 @@ assert.equal(await page.evaluate(()=>document.documentElement.dataset.bxhTheme),
 await open()
 assert.equal(await page.locator('.account-theme-card.is-active').count(),1)
 assert.equal(await page.locator(noel).getAttribute('aria-pressed'),'true')
+assert.match(await page.evaluate(()=>Wishes.entry()),/SK-012/)
+await page.evaluate(()=>{window.BXHWorks=undefined;BXHPlayerCard.avatar()})
+assert.match(await page.evaluate(()=>Wishes.entry()),/聖夜星願/)
+assert.equal(await page.locator('dialog[open] [data-frame=gold]').innerText(),'曜金框')
 assert.deepEqual(errors,[])
 console.log('PASS',width)
 }finally{await page.close()}}
