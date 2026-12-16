@@ -14427,6 +14427,7 @@ function renderPlayerCenterLoggedIn(){
     ${accountMenuOverlayHtml()}
     <main class="player-main player-main-with-checkin">
       ${content}
+      ${playerActiveTab==="home"?'<span class="noel-flurry" aria-hidden="true"></span>':''}
     </main>
     <nav class="player-tabs player-tabs-bottom" ${typeof personalSource==="function"&&personalSource()?"hidden":""}>
       ${playerVisibleTabs().map(([key,label])=>`<button class="player-tab-btn ${playerActiveTab===key?'active':''}" data-action="player-switch-tab" data-tab="${key}">${esc(label)}</button>`).join("")}
@@ -19019,6 +19020,7 @@ function canUseGundamTheme(){
 function syncInterfaceThemeVisibility(){
   const originalTheme=!firebaseUser?(canUseGundamTheme()?"gundam":canUseZeonTheme()?"zeon":canUseClowTheme()?"clow":canUseAkatsukiTheme()?"akatsuki":canUseHunterTheme()?"hunter":canUseThreeGodsTheme()?"three-gods":canUseDirectiveTheme()?"directive":"gold"):((interfaceTheme==="directive" && !canUseDirectiveTheme()) || (interfaceTheme==="three-gods" && !canUseThreeGodsTheme()) || (interfaceTheme==="hunter" && !canUseHunterTheme()) || (interfaceTheme==="akatsuki" && !canUseAkatsukiTheme()) || (interfaceTheme==="clow" && !canUseClowTheme()) || (interfaceTheme==="zeon" && !canUseZeonTheme()) || (interfaceTheme==="gundam" && !canUseGundamTheme())?"gold":interfaceTheme);
   const visibleTheme=globalThis.Wishes?.resolve(originalTheme,firebaseUser?.uid,interfaceTheme,entranceThemeAccountUid)??originalTheme;
+  globalThis.BXHGlass?.sync(firebaseUser?.uid,visibleTheme);
   if(document.documentElement.getAttribute("data-bxh-theme")!==visibleTheme){
     document.documentElement.setAttribute("data-bxh-theme",visibleTheme);
     const greeting=globalThis.BXHNoelWelcome && document.querySelector('.bxh-lobby-welcome');
@@ -19070,6 +19072,7 @@ function themePickerHtml(){
       </span>
     </button>
     ${accountThemeOpen?`<div class="account-theme-panel">
+      ${globalThis.BXHGlass?.controls()||""}
       <div class="account-theme-panel-head"><strong>主題風格</strong><span>選擇你偏好的系統配色</span></div>
       ${globalThis.Wishes?.entry(true)||""}
       <div class="account-theme-grid">
@@ -19100,6 +19103,7 @@ function interfacePickerHtml(){
 function personalHeader(){
   const p=userProfile;
   return `<header class="topbar">
+      <span class="noel-flurry" aria-hidden="true"></span>
       <button type="button" class="logo-wrap logo-refresh-button" data-action="header-refresh" aria-label="重新整理並讀取最新資訊" title="重新整理並讀取最新資訊"><div class="logo-glow"></div><img class="logo" src="${LOGO_SRC}" alt="BXH"></button>
       <div class="brandtext"><span class="t1"><span class="w-bxh">BXH</span><span class="w-arena">ARENA</span></span><span class="t2">戰鬥陀螺賽事系統</span>${topbarConnectionRailHtml()}</div>
       <div class="spacer"></div><span class="three-gods-puzzle-layer" aria-hidden="true"></span><span class="hunter-license-layer" aria-hidden="true"></span><span class="akatsuki-red-cloud-layer" aria-hidden="true"></span><span class="clow-seal-layer" aria-hidden="true"></span><span class="zeon-emblem-layer" aria-hidden="true"></span><span class="gundam-haro-layer" aria-hidden="true"></span><img class="directive-warning-layer" src="./assets/ui/bxh-directive-warning.webp?v=20260927-2325" alt="" aria-hidden="true">
