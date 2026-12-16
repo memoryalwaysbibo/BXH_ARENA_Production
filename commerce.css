@@ -178,3 +178,16 @@ body:has(dialog.ptn-podium[open]){overflow:hidden}
 .ptn-podium li b{color:var(--champagne-gold)}
 .ptn-podium li span:first-child{text-align:right}
 .ptn-podium li span:last-child{text-align:left}
+
+.work-sales{margin-top:14px;text-align:left;font-variant-numeric:tabular-nums}
+.work-sales header,.work-sales .ws-grant{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.work-sales h3{margin:4px 0 8px}
+.work-sales small{display:block;font-size:12px;opacity:.8;font-weight:400;line-height:1.6}
+.ws-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(112px,46%),1fr));gap:8px;margin:14px 0}
+.ws-stats>div,.ws-grant{padding:12px;border-radius:10px;border:1px solid var(--border);background:rgba(var(--accent-rgb,212,175,55),.06)}
+.ws-stats strong{font-size:21px;color:var(--accent,#d4af37)}
+.work-sales table{width:100%;border-collapse:collapse;font-size:14px;min-width:0}
+.work-sales :is(th,td){text-align:right;padding:12px 2px;border-bottom:1px solid var(--border)}
+.work-sales th:first-child{text-align:left}
+.work-sales thead{font-size:12px;opacity:.8}
+.work-sales .ws-grant{margin:14px 0}

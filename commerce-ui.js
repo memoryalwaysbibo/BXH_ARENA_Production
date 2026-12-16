@@ -153,7 +153,7 @@ function boundedCommerceRead(kind,payload){
 }
 async function load(kind,more=false,quiet=false){
  const c=context();if(c.loading||c.busy||!currentAuthUid())return;
- if(kind.startsWith('admin-')&&!isSuperAdmin())return;
+ if(kind.startsWith('admin-')&&(!isSuperAdmin()||c.adminZone==='sales'))return;
  if(['my-tickets','my-expansion-balance'].includes(kind)&&!canSeeTickets())return;
  if(kind==='ticket-room-state'&&(!canOperateTicketRoom(c)||!ticketRoomCode(c)))return;
  if(kind==='ticket-ptn-status'&&(!ticketPilot()||!ptnCreation(c)))return;
@@ -318,7 +318,7 @@ function productDetails(p,c){
  if(p.previewOnly)return `<section class="panel commerce-detail"><button class="btn btn-ghost" data-action="commerce-back-products">返回商品清單</button><img class="commerce-hero" src="${esc(image(p.imageUrl))}" alt="${esc(p.name)}"><h2>${esc(p.name)}</h2>${p.delivery?.kind==='skin'&&window.BXHWorks?`<small style="overflow-wrap:anywhere">${esc(window.BXHWorks.product(p.id))}</small>`:''}<p class="commerce-ticket-status" role="status">尚未開放購買</p><p class="commerce-price">${money(p.priceTwd)}</p><p class="commerce-copy">單場積分賽適用，基本正取上限 ${p.capacity} 人。開房時選券並綁定房間，開賽後使用一張券。</p><dl class="commerce-facts"><dt>購買資格</dt><dd>授權有效的合作主辦</dd><dt>使用期限</dt><dd>無期限，開賽後扣用</dd></dl><button class="btn btn-primary" disabled aria-disabled="true">尚未開放購買</button></section>`;
  return `<section class="panel commerce-detail"><button class="btn btn-ghost" data-action="commerce-back-products">返回商品清單</button>${image(p.imageUrl)?`<img class="commerce-hero" src="${esc(image(p.imageUrl))}" alt="${esc(p.name)}">`:''}<h2>${esc(p.name)}</h2>${p.delivery?.kind==='skin'&&window.BXHWorks?`<small style="overflow-wrap:anywhere">${esc(window.BXHWorks.product(p.id))}</small>`:''}<p class="commerce-price">${money(p.priceTwd)}</p><p class="commerce-copy">${esc(p.description)}</p><dl class="commerce-facts"><dt>商品類型</dt><dd>${esc(kinds[p.delivery.kind])}</dd><dt>購買資格</dt><dd>${audienceLabel(p.audience)}</dd><dt>內容數量</dt><dd>${Number(p.delivery.quantity)}</dd><dt>持有／使用期限</dt><dd>${p.delivery.kind==='room_quota'?'依主辦合約與商品條款':p.delivery.durationDays?Number(p.delivery.durationDays)+' 天':'無使用期限'}</dd></dl><h3>購買說明</h3><p class="commerce-copy">${esc(p.terms)}</p><p class="hint">銀行轉帳後，請至我的訂單回報匯款資訊。BXH 確認收款後交付。</p>${!purchasable(p)?`<p role="status">${esc(errorMessage(p.unavailableReason))}</p>`:''}${limit?`<label>購買張數<input type="number" inputmode="numeric" data-expansion-quantity min="1" max="${limit}" step="1" value="${qty}"></label>${expansion?'<p>每張增加 1 人，收款後存入票券庫，無使用期限。</p>':''}<p data-expansion-total>合計 ${money(p.priceTwd*qty)}</p>`:''}<label class="commerce-consent"><input type="checkbox" data-commerce-consent> 我已閱讀商品內容、資格、期限與購買說明</label><button class="btn btn-primary" data-action="commerce-buy" data-id="${esc(p.id)}" ${c.busy||c.loading||c.pending||!purchasable(p)?'disabled':''}>直接購買${limit?'':'｜'+money(p.priceTwd)}</button>${purchasable(p)&&c.cartEnabled?`<button type="button" class="btn btn-ghost" data-action="commerce-cart-add" data-id="${esc(p.id)}" ${c.busy||c.loading||c.pending?'disabled':''}>放入購物車</button>`:''}</section>`;
 }
-function enter(view){const c=context();if(c.view!==view){c.view=view;c.expansionBalance=null;c.generation++;c.loading=false;c.storeOpen=null;c.products=null;c.tickets=null;c.ticketsOpen=false;c.ticketRoomOpen=false;c.ticketRoom=null;c.delegateSearch=null;c.ticketDraft=null;c.roomManageOpen=false;c.roomEntryPending=false;c.roomManageTab='registrations';c.peopleSection='confirmed';c.ptnStatus=null;c.orders=null;c.order=null;c.error='';c.success='';}return c;}
+function enter(view){const c=context();if(c.view!==view){c.view=view;c.salesToken=null;c.sales=null;c.salesBusy=false;c.salesError=false;c.expansionBalance=null;c.generation++;c.loading=false;c.storeOpen=null;c.products=null;c.tickets=null;c.ticketsOpen=false;c.ticketRoomOpen=false;c.ticketRoom=null;c.delegateSearch=null;c.ticketDraft=null;c.roomManageOpen=false;c.roomEntryPending=false;c.roomManageTab='registrations';c.peopleSection='confirmed';c.ptnStatus=null;c.orders=null;c.order=null;c.error='';c.success='';}return c;}
 function ticketWallet(c){
  const locked=c.loading||c.busy||!!c.pending;
  const managePilot=!ticketSaleMode()&&ticketPilot()&&c.tickets&&
@@ -1119,11 +1119,47 @@ function productForm(c){const p=c.draft;if(!p)return '<button class="btn btn-pri
 function configForm(c){const v=c.configDraft;if(!v)return '<p role="status">正在讀取收款設定……</p>';
  return `<form data-commerce-form="config"><h3>收款設定</h3><p class="hint">變更帳戶只影響新訂單，既有訂單保留原匯款資訊。</p><label><input name="enabled" type="checkbox" ${v.enabled?'checked':''}> 開放建立訂單</label><div class="commerce-grid">${input('bankCode','銀行代碼',v.bankCode,'text','pattern="[0-9]{3}" required')}${input('bankName','銀行名稱',v.bankName,'text','required')}${input('branch','分行',v.branch,'text','required')}${input('accountName','戶名',v.accountName,'text','required')}${input('accountNumber','銀行帳號',v.accountNumber,'text','required')}${input('paymentHours','付款期限（小時）',v.paymentHours,'number','min="1" max="168" step="1" required')}</div><button class="btn btn-primary" ${c.busy||c.pending?'disabled':''}>儲存設定</button></form>`;
 }
+function salesPanel(c){
+ const r=c.sales,fmt=n=>n.toLocaleString('zh-TW');
+ const bar=`<header><div><small>2026 聖誕系列</small><h3>作品銷售統計</h3></div>
+ <button type="button" class="btn btn-primary" data-action="commerce-sales-read" ${c.salesBusy?'disabled':''}>${c.salesBusy?'查詢中…':r?'更新統計':'查詢銷量'}</button></header>`;
+ const note=c.salesError?'<p role="alert" class="commerce-error">查詢未完成，請稍後重試。</p>':'';
+ if(!r)return `<section class="panel work-sales">${bar}${note}<p role="status">${c.salesBusy?'正在核對收藏與扣點紀錄…':'按「查詢銷量」核對活躍點數兌換紀錄。'}</p></section>`;
+ const sum=key=>r.rows.reduce((s,x)=>s+x[key],0);
+ const stats=[['兌換件數',sum('sold')],['回收活躍點數',sum('points')],['消費人數',r.buyers],['集滿四款人數',r.completeSets]];
+ const when=new Date(r.asOf).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
+ return `<section class="panel work-sales">${bar}
+ <small>統計至 ${esc(when)}（台灣時間）</small>
+ <div class="ws-stats">${stats.map(([label,n])=>`<div><small>${label}</small><strong>${fmt(n)}</strong></div>`).join('')}</div>
+ ${r.malformed||sum('unverified')?`<p role="alert">待核對 ${sum('unverified')} 件，異常紀錄 ${r.malformed} 筆。銷量僅列已核實的扣點。</p>`:''}
+ <table><thead><tr><th>作品／單價</th><th>銷量</th><th>回收點數</th></tr></thead><tbody>
+ ${r.rows.map(x=>`<tr><th scope="row">${esc(x.name)}<small>${esc(x.code)} · ${x.price} 點</small></th><td>${fmt(x.sold)} 件</td><td>${fmt(x.points)}</td></tr>`).join('')}
+ </tbody></table>
+ <div class="ws-grant"><div>${esc(r.reward.name)}<small>${esc(r.reward.code)} · 集滿獎勵</small></div><b>已發放 ${fmt(r.reward.granted)} 人</b></div>
+ <small>每款每人限計一次。免費體驗與稱號獎勵不計入銷量。查詢結果可暫存 60 秒。</small></section>`;
+}
+async function readSales(c){
+ if(c.salesBusy||c.adminZone!=='sales'||c.view!=='admin'||!currentAuthUid())return;
+ const token=c.salesToken={};
+ const same=()=>c===context()&&token===c.salesToken&&c.adminZone==='sales';
+ c.salesBusy=true;c.sales=null;c.salesError=false;render();
+ try{
+  const r=await window.BXHReadWorkSales();
+  if(!same()||!isSuperAdmin()||activeTab!=='commerce-admin')return;
+  const count=n=>Number.isSafeInteger(n)&&n>=0;
+  if(!Array.isArray(r?.rows)||r.rows.length!==5||!Number.isFinite(Date.parse(r.asOf))||
+   ![r.buyers,r.completeSets,r.malformed,r.reward?.granted].every(count)||
+   !r.rows.every(x=>x?.code&&x.name&&[x.price,x.sold,x.points,x.unverified].every(count)&&x.sold*x.price===x.points))
+    throw Error('invalid-sales');
+  c.sales=r;
+ }catch{if(same())c.salesError=true}
+ finally{if(same()){c.salesBusy=false;if(isSuperAdmin()&&activeTab==='commerce-admin')render()}}
+}
 function adminPage(){
  if(!isSuperAdmin())return '<section class="panel">目前身分沒有商城管理權限。</section>';
  const c=enter('admin');if(c.order)return orderDetail(c.order,c,true);
- if(c.adminZone!=='cases')schedule(c.adminZone==='products'?'admin-products':c.adminZone==='config'?'admin-config':'admin-orders',c.adminZone==='products'?c.products===null:c.adminZone==='config'?c.configDraft===null:c.orders===null);
- return `<section class="commerce"><h2>商城管理</h2><nav class="btn-row">${[['orders','訂單與對帳'],['products','商品管理'],['config','收款設定'],['cases','扣券案件管理']].map(([id,l])=>`<button class="btn ${c.adminZone===id?'btn-primary':'btn-ghost'}" data-action="commerce-admin-zone" data-id="${id}">${l}</button>`).join('')}</nav>${c.adminZone==='cases'?window.BXHPtnCases.panel(true):`${notices(c)}<button class="btn btn-ghost" data-action="commerce-admin-refresh">重新整理</button>${c.loading?'<p role="status">讀取中……</p>':''}${c.adminZone==='config'?configForm(c):c.adminZone==='products'?`${productForm(c)}<div class="commerce-orders">${(c.products||[]).map(p=>`<button class="panel commerce-order" data-action="commerce-edit-product" data-id="${esc(p.id)}"><strong>${esc(p.name)}</strong><span>${money(p.priceTwd)}｜${esc(({draft:'草稿',published:'上架',disabled:'下架'})[p.status])}</span></button>`).join('')}</div>${c.productsCursor?'<button class="btn btn-ghost" data-action="commerce-products-more">載入更多商品</button>':''}`:orderList(c,true)}`}</section>`;
+ if(c.adminZone!=='sales'&&c.adminZone!=='cases')schedule(c.adminZone==='products'?'admin-products':c.adminZone==='config'?'admin-config':'admin-orders',c.adminZone==='products'?c.products===null:c.adminZone==='config'?c.configDraft===null:c.orders===null);
+ return `<section class="commerce"><h2>商城管理</h2><nav class="btn-row">${[['orders','訂單與對帳'],['products','商品管理'],['sales','作品銷售統計'],['config','收款設定'],['cases','扣券案件管理']].map(([id,l])=>`<button class="btn ${c.adminZone===id?'btn-primary':'btn-ghost'}" data-action="commerce-admin-zone" data-id="${id}">${l}</button>`).join('')}</nav>${c.adminZone==='sales'?salesPanel(c):c.adminZone==='cases'?window.BXHPtnCases.panel(true):`${notices(c)}<button class="btn btn-ghost" data-action="commerce-admin-refresh">重新整理</button>${c.loading?'<p role="status">讀取中……</p>':''}${c.adminZone==='config'?configForm(c):c.adminZone==='products'?`${productForm(c)}<div class="commerce-orders">${(c.products||[]).map(p=>`<button class="panel commerce-order" data-action="commerce-edit-product" data-id="${esc(p.id)}"><strong>${esc(p.name)}</strong><span>${money(p.priceTwd)}｜${esc(({draft:'草稿',published:'上架',disabled:'下架'})[p.status])}</span></button>`).join('')}</div>${c.productsCursor?'<button class="btn btn-ghost" data-action="commerce-products-more">載入更多商品</button>':''}`:orderList(c,true)}`}</section>`;
 }
 async function readOrder(id){const c=context();if(c.loading||c.busy)return;const generation=++c.generation;c.loading=true;c.error='';render();try{const r=await call({action:'order-detail',orderId:id});if(c===context()&&generation===c.generation)c.order=r.order;}catch(e){if(c===context()&&generation===c.generation)c.error=errorMessage(e);}finally{if(c===context()&&generation===c.generation){c.loading=false;render();}}}
 function ptnStartPreview(room){
@@ -1171,8 +1207,12 @@ function openPtnStartConfirmation(c,room){
 }
 async function handle(action,target){
  const c=context(),adminMode=typeof activeTab!=='undefined'&&activeTab==='commerce-admin'&&isSuperAdmin();
- if(c.busy||c.loading)return;
  const id=target?.dataset?.id;
+ // The report can be opened while the default orders read is slow.
+ if(adminMode&&!c.busy&&c.loading&&action==='commerce-admin-zone'&&id==='sales'&&c.view==='admin'&&c.adminZone==='orders'&&!c.order){
+  c.generation++;c.loading=false;
+ }
+ if(c.busy||c.loading)return;
  if(action==='commerce-ticket-arrange'&&verifiedTicketRoom()&&activeTab==='bracket'){
   c.peopleSection='bracket';activeTab='people';render();return;
  }
@@ -1391,7 +1431,8 @@ async function handle(action,target){
  }
  if(action==='commerce-cancel'&&confirm('確定取消這筆未付款訂單？'))return mutate({action:'cancel-order',orderId:c.order.id});
  if(!adminMode)return;
- if(action==='commerce-admin-zone'){c.adminZone=id;c.generation++;c.order=null;c.products=null;c.orders=null;c.configDraft=null;c.error='';c.success='';render();return;}
+ if(action==='commerce-sales-read')return readSales(c);
+ if(action==='commerce-admin-zone'){c.salesToken=null;c.sales=null;c.salesBusy=false;c.salesError=false;c.adminZone=id;c.generation++;c.order=null;c.products=null;c.orders=null;c.configDraft=null;c.error='';c.success='';render();return;}
  if(action==='commerce-admin-refresh')return load(c.adminZone==='products'?'admin-products':c.adminZone==='config'?'admin-config':'admin-orders');
  if(action==='commerce-expansion-product'){const existing=c.products?.find(p=>p.id==='tournament_expansion_1');c.draft=existing?{...existing,delivery:{...existing.delivery}}:{id:'tournament_expansion_1',version:0,name:'賽事擴充券',description:'每張增加自有 PTN 賽事正取名額 1 人，預購入庫，使用時扣券。',imageUrl:'https://arena.bxh.com.tw/assets/commerce/tickets/tournament-expansion-1.png',priceTwd:20,sort:60,status:'draft',audience:'partner_organizer',terms:'無使用期限；僅限自有 PTN 房間開賽前使用。已使用票券須人工評估退款。',delivery:{kind:'room_expansion',assetId:'tournament_expansion_1',quantity:1,durationDays:0}};render();return;}
  if(action==='commerce-new-product'){c.draft={id:'product_'+crypto.randomUUID(),version:0,name:'',description:'',imageUrl:'',priceTwd:1,sort:0,status:'draft',audience:'all',terms:'',delivery:{kind:'skin',assetId:'',quantity:1,durationDays:0}};render();return;}
