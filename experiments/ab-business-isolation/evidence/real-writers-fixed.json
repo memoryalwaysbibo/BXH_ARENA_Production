@@ -1,0 +1,28 @@
+{
+    "scope": "actual existing trusted handlers with synthetic fixtures in local emulator; not production authorization or latency",
+    "A": {
+        "accepted": 8,
+        "attempts": 14,
+        "extraAttempts": 6,
+        "p95Ms": 3435.73
+    },
+    "B": {
+        "accepted": 8,
+        "attempts": 11,
+        "extraAttempts": 3,
+        "p95Ms": 3558.78
+    },
+    "aPrivatePublicUpdated": true,
+    "aReceiptsAndAudits": 8,
+    "bPrivatePublicUnchangedDuringScore": true,
+    "bReceiptsAndAudits": 8,
+    "bPublicCatchup": true,
+    "rosterRevision": {
+        "private": 8,
+        "public": 8
+    },
+    "qrRevision": {
+        "private": 8,
+        "public": 8
+    }
+}

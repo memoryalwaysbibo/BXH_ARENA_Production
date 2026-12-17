@@ -1,0 +1,102 @@
+{
+    "scope": "actual existing trusted handlers with synthetic fixtures in local emulator; not production authorization or latency",
+    "A": {
+        "accepted": 8,
+        "attempts": 16,
+        "extraAttempts": 8,
+        "p95Ms": 6516
+    },
+    "B": {
+        "accepted": 8,
+        "attempts": 12,
+        "extraAttempts": 4,
+        "p95Ms": 7798.84
+    },
+    "aPrivatePublicUpdated": true,
+    "aReceiptsAndAudits": 8,
+    "attendance": {
+        "status": "matched",
+        "counts": {
+            "participants": 8,
+            "matched": 8,
+            "divergent": 0,
+            "withoutReceipt": 0,
+            "legacyCheckedIn": 0,
+            "removedReceipt": 0
+        }
+    },
+    "observedReview": {
+        "classification": "content-changed",
+        "changes": {
+            "added": 0,
+            "removed": 0,
+            "status": 0,
+            "attendance": 8,
+            "name": 0,
+            "eligibilityPolicy": 0
+        },
+        "versionComponents": [
+            "roster",
+            "qr"
+        ],
+        "eligibleBefore": 0,
+        "eligibleAfter": 8,
+        "receiptCoverage": [
+            "partial",
+            "matched"
+        ],
+        "authority": "diagnostic-only"
+    },
+    "concurrentReview": {
+        "classification": "unchanged",
+        "changes": {
+            "added": 0,
+            "removed": 0,
+            "status": 0,
+            "attendance": 0,
+            "name": 0,
+            "eligibilityPolicy": 0
+        },
+        "versionComponents": [],
+        "eligibleBefore": 8,
+        "eligibleAfter": 8,
+        "receiptCoverage": [
+            "matched",
+            "matched"
+        ],
+        "authority": "diagnostic-only"
+    },
+    "revokeReview": {
+        "classification": "content-changed",
+        "changes": {
+            "added": 0,
+            "removed": 0,
+            "status": 0,
+            "attendance": 1,
+            "name": 0,
+            "eligibilityPolicy": 0
+        },
+        "versionComponents": [
+            "roster",
+            "qr"
+        ],
+        "eligibleBefore": 8,
+        "eligibleAfter": 7,
+        "receiptCoverage": [
+            "matched",
+            "matched"
+        ],
+        "authority": "diagnostic-only"
+    },
+    "bPrivatePublicUnchangedDuringScore": true,
+    "bReceiptsAndAudits": 8,
+    "bPublicCatchup": true,
+    "rosterRevision": {
+        "private": 8,
+        "public": 8
+    },
+    "qrRevision": {
+        "private": 8,
+        "public": 8
+    }
+}

@@ -1,0 +1,43 @@
+{
+  "disclaimer": "Synthetic local Firestore benchmark; not production or billing.",
+  "shared": {
+    "model": "shared",
+    "operations": 30,
+    "successful": 30,
+    "errors": [],
+    "callbackAttempts": 52,
+    "extraAttempts": 22,
+    "transactionDocumentReads": 104,
+    "committedDocumentWrites": 60,
+    "serializedReadBytes": 2404500,
+    "serializedWriteBytes": 1387776,
+    "subscriptionCount": 2,
+    "notifications": 30,
+    "observed": 30,
+    "commitP50Ms": 2960.35,
+    "commitP95Ms": 3545.36,
+    "listenerLagP95Ms": 0,
+    "batchMs": 17554.25,
+    "consistent": true
+  },
+  "split": {
+    "model": "split",
+    "operations": 30,
+    "successful": 30,
+    "errors": [],
+    "callbackAttempts": 41,
+    "extraAttempts": 11,
+    "transactionDocumentReads": 82,
+    "committedDocumentWrites": 60,
+    "serializedReadBytes": 234216,
+    "serializedWriteBytes": 145118,
+    "subscriptionCount": 14,
+    "notifications": 30,
+    "observed": 30,
+    "commitP50Ms": 2022.9,
+    "commitP95Ms": 3291.63,
+    "listenerLagP95Ms": 0,
+    "batchMs": 16277.64,
+    "consistent": true
+  }
+}
