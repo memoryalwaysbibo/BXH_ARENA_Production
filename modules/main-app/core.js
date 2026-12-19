@@ -19128,7 +19128,8 @@ function accountMenuItemsHtml(){
     tab(6,"我的道具","items"),tab(7,"我的卡冊","cards")];
   const modeTile=tile(allowed?(player?0:2):14,player?(superUser?"切換至高管模式":"切換至管理模式"):"切換至玩家模式",
     player?"switch-to-admin-mode":"switch-to-player-mode",allowed?'class="pm-switch"':'disabled title="未取得管理權限"');
-  if(player&&superUser)personalTiles.unshift(modeTile);
+  // Keep the same thumb target in both directions for management accounts.
+  if(roleAllowsMode(userProfile.role,"admin",userProfile))personalTiles.unshift(modeTile);
   else personalTiles.push(modeTile);
   const snapshot=engagementSnapshotUid===currentAuthUid()&&!engagementError&&engagementSnapshot;
   const enabled=snapshot?.settings?.dailyCheckInEnabled;

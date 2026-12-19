@@ -1,6 +1,6 @@
 {
-  "build": "20261219.1",
+  "build": "20261220.1",
   "version": "v14.3.42",
-  "updatedAt": "2026-12-19T05:19:57.366Z",
-  "releaseTrigger": "super-admin-menu-position"
+  "updatedAt": "2026-12-19T17:57:37.607Z",
+  "releaseTrigger": "menu-mode-round-trip"
 }

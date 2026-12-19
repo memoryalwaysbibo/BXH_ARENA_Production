@@ -21,6 +21,8 @@ async function verify(browser, width) {
       try { await route.fulfill({path: file}); }
       catch { await route.abort(); }
     });
+    // This suite checks the standard 55px logo and picker outside the seasonal trial.
+    await page.clock.setFixedTime(new Date('2026-12-18T04:00:00Z'))
     await page.goto(base);
     await page.waitForFunction(() => typeof render === 'function' && typeof BXHCommerce === 'object');
     page.setDefaultTimeout(4000);
@@ -64,7 +66,7 @@ for(const role of ['staff','admin','super_admin']){
  },role)
  if(await page.locator(".welcome-close").count())await click(".welcome-close")
  await click('.account-badge')
- assert.equal(await page.locator('.pm-grid').first().locator('button').last().textContent(),'切換至玩家模式')
+ assert.equal(await page.locator('.pm-grid').first().locator('button').first().textContent(),'切換至玩家模式')
  assert.equal(await page.locator('[data-action=open-account-management]').count(),role==='super_admin'?1:0)
  assert.equal(await page.locator('.pm-daily.done').count(),1)
  assert.equal(await page.locator('.hunter-card').count(),1)
@@ -171,8 +173,14 @@ if(process.env.CAPTURE){
  const box=await page.locator('.pm-grid').first().boundingBox()
  await page.screenshot({clip:{x:box.x-3,y:box.y-3,width:box.width+6,height:box.height+6},path:'/tmp/menu-position-'+width+'.png'})
 }
-await tiles.first().click()
+const switchBox=await tiles.first().boundingBox()
+const switchAtSamePosition=()=>page.mouse.click(switchBox.x+switchBox.width/2,switchBox.y+switchBox.height/2)
+await switchAtSamePosition()
 await page.waitForFunction(()=>currentRole==='admin'&&activeMode==='admin'&&appPhase==='app'&&activeTab==='management')
+await click('.account-badge')
+assert.deepEqual(await tiles.allTextContents(),['切換至玩家模式','我的資料','我的訂單','我的抽獎','我的道具','我的卡冊'])
+await switchAtSamePosition()
+await page.waitForFunction(()=>currentRole==='player'&&activeMode==='player'&&appPhase==='player-center')
 assert.deepEqual(errors,[]);console.log('PASS',width)
 }finally{await page.close()}}
 (async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});try{await Promise.all((process.argv.length>2?process.argv.slice(2):[320,390,430]).map(w=>verify(b,+w)))}finally{await b.close()}})()
