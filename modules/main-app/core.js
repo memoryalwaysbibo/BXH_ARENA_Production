@@ -19124,6 +19124,12 @@ function accountMenuItemsHtml(){
   const tile=(i,label,action,attrs="")=>`<button type="button" data-action="${action}" ${attrs}>${icon(i)}<span>${label}</span></button>`;
   const allowed=roleAllowsMode(userProfile.role,player?"admin":"player",userProfile);
   const tab=(i,label,name)=>tile(i,label,"player-switch-tab",`data-tab="${name}"`);
+  const personalTiles=[tab(2,"我的資料","profile"),tab(4,"我的訂單","orders"),tab(5,"我的抽獎","raffles"),
+    tab(6,"我的道具","items"),tab(7,"我的卡冊","cards")];
+  const modeTile=tile(allowed?(player?0:2):14,player?(superUser?"切換至高管模式":"切換至管理模式"):"切換至玩家模式",
+    player?"switch-to-admin-mode":"switch-to-player-mode",allowed?'class="pm-switch"':'disabled title="未取得管理權限"');
+  if(player&&superUser)personalTiles.unshift(modeTile);
+  else personalTiles.push(modeTile);
   const snapshot=engagementSnapshotUid===currentAuthUid()&&!engagementError&&engagementSnapshot;
   const enabled=snapshot?.settings?.dailyCheckInEnabled;
   const done=enabled===true&&snapshot.checkIn?.checkedIn===true;
@@ -19142,10 +19148,7 @@ function accountMenuItemsHtml(){
     ${window.BXHPlayerCard?.menuRefresh?.()||""}
     </div>
     <div class="pm-label">個人中心</div><div class="pm-grid">
-      ${tab(2,"我的資料","profile")}${tab(4,"我的訂單","orders")}${tab(5,"我的抽獎","raffles")}
-      ${tab(6,"我的道具","items")}${tab(7,"我的卡冊","cards")}
-      ${tile(allowed?(player?0:2):14,player?(superUser?"切換至高管模式":"切換至管理模式"):"切換至玩家模式",
-        player?"switch-to-admin-mode":"switch-to-player-mode",allowed?'class="pm-switch"':'disabled title="未取得管理權限"')}
+      ${personalTiles.join("")}
     </div>
     <div class="pm-label">帳號與外觀</div><div class="pm-grid">
       ${tile(8,"介面主題","toggle-account-theme",'aria-expanded="'+accountThemeOpen+'"')}
