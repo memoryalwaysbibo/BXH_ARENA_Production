@@ -107,6 +107,8 @@ test('native custom image preparation produces a decodable square WebP',async({p
 });
 
 test('team lobby stays readable on narrow phones and teams precede the shop in player menus',async({page},testInfo)=>{
+  // Exercise the standard gold layout outside the automatic Christmas trial.
+  await page.clock.install({time:new Date('2026-12-18T04:00:00Z')});
  const errors=await open(page,'player');
  await page.evaluate(()=>{userProfile.role='player';render();teamFixture.rows=[{id:'bxh',name:'BXH',captainName:'黑爸',strength:511,memberCount:1,capacity:10,preset:{id:'shield',color:'#EC536E'},join:{label:'我的戰隊',action:'mine',disabled:false}},{id:'long',name:'這是一支用來檢查手機排版的很長戰隊名稱',captainName:'這是一位名字較長的隊長',strength:123456,memberCount:10,capacity:10,preset:{id:'star',color:'#EC536E'},join:{label:'已滿員',disabled:true}}];});
  const tabs=await page.evaluate(()=>playerVisibleTabs().map(t=>t[0]));expect(tabs.indexOf('team-preview')+1).toBe(tabs.indexOf('shop'));
