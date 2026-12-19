@@ -55,6 +55,7 @@ assert.equal(await page.evaluate(()=>playerActiveTab),tab)
 await click('[data-action=personal-back]')
 assert(await page.locator('.pm-grid').first().isVisible())
 assert(await page.locator('.pm-grid [data-action=switch-to-admin-mode]').isDisabled())
+assert.equal(await page.locator('.pm-grid button').first().textContent(),'我的資料')
 await click('.pm-name button')
 }
 for(const role of ['staff','admin','super_admin']){
@@ -63,6 +64,7 @@ for(const role of ['staff','admin','super_admin']){
  },role)
  if(await page.locator(".welcome-close").count())await click(".welcome-close")
  await click('.account-badge')
+ assert.equal(await page.locator('.pm-grid').first().locator('button').last().textContent(),'切換至玩家模式')
  assert.equal(await page.locator('[data-action=open-account-management]').count(),role==='super_admin'?1:0)
  assert.equal(await page.locator('.pm-daily.done').count(),1)
  assert.equal(await page.locator('.hunter-card').count(),1)
@@ -165,7 +167,10 @@ const tiles=page.locator('.pm-grid').first().locator('button')
 assert.deepEqual(await tiles.allTextContents(),['切換至高管模式','我的資料','我的訂單','我的抽獎','我的道具','我的卡冊'])
 const layout=await tiles.evaluateAll(nodes=>nodes.map(n=>{const {x,y}=n.getBoundingClientRect();return {x,y}}))
 assert(layout[0].x<layout[1].x&&layout[0].y===layout[1].y&&layout[0].x===layout[3].x&&layout[0].y<layout[3].y)
-if(process.env.CAPTURE)await page.locator('.pm-grid').first().screenshot({path:'/tmp/left-'+width+'.png'})
+if(process.env.CAPTURE){
+ const box=await page.locator('.pm-grid').first().boundingBox()
+ await page.screenshot({clip:{x:box.x-3,y:box.y-3,width:box.width+6,height:box.height+6},path:'/tmp/menu-position-'+width+'.png'})
+}
 await tiles.first().click()
 await page.waitForFunction(()=>currentRole==='admin'&&activeMode==='admin'&&appPhase==='app'&&activeTab==='management')
 assert.deepEqual(errors,[]);console.log('PASS',width)
