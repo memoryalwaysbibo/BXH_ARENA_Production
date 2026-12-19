@@ -284,6 +284,8 @@ for (const theme of ['gold', 'blue', 'red', 'green', 'directive', 'three-gods', 
 test.describe('normal-motion theme rendering', () => {
   test.use({ contextOptions: { reducedMotion: 'no-preference' } });
 test('queue repeats same-page theme switches and returns to its original palette (shipped)', async ({ page }, testInfo) => {
+  // Exercise the standard gold layout outside the automatic Christmas trial.
+  await page.clock.install({time:new Date('2026-12-18T04:00:00Z')});
   test.setTimeout(45000);
   const errors = await openQueue(page, 'no-preference');
   await page.keyboard.press('Tab');

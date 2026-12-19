@@ -166,6 +166,9 @@ async function openLobby(page, options = {}) {
     flushLobbyRender = function (...args) { fixture.flushes++; return originalFlush.apply(this, args); };
   }, options);
   await expect(page.locator('[data-lobby-root]')).toBeVisible();
+  // Dismiss the real welcome card before it can cover compact actions on iPhone.
+  const welcome=page.locator('.bxh-lobby-welcome .welcome-confirm');
+  if(await welcome.isVisible())await welcome.click();
   await expect(page.locator('[data-lobby-code]')).toHaveCount(7);
   // Existing viewport restoration schedules its final pass at 180 ms. Let the
   // login render finish before measuring subsequent user-controlled scroll.
