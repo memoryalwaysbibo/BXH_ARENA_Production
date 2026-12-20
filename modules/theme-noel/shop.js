@@ -5,13 +5,35 @@ const begin=Date.parse('2026-12-20T00:00:00+08:00'),end=Date.parse('2027-01-01T0
 const trial=()=>Date.now()>=begin&&Date.now()<end;
 let current=null,dialog;
 function key(uid){return 'bxh.noel26.mode.'+uid}
-function mode(uid){try{return localStorage.getItem(key(uid))}catch{return null}}
-function set(uid,value){if(uid)try{localStorage.setItem(key(uid),value)}catch{showToast('此裝置無法保存偏好',true)}}
-function resolve(original,uid,preference,entranceUid){
+function session(uid){
  if(current?.uid!==uid||current?.epoch!==engagementSessionEpoch){
   dialog?.close();current={uid,epoch:engagementSessionEpoch};
  }
- const pick=uid?mode(uid):entranceUid?mode(entranceUid):null;
+ return current;
+}
+function mode(uid){try{return localStorage.getItem(key(uid))}catch{return null}}
+function set(uid,value){
+ if(!uid)return;
+ const owner=session(uid);
+ // Override stale storage only for this login. Ownership still comes from winter26Status.
+ owner.temporary=value;
+ let reason='無法儲存偏好';
+ try{
+  const k=key(uid);
+  localStorage.setItem(k,value);
+  if(localStorage.getItem(k)===value){
+   delete owner.temporary;
+   return;
+  }
+ }catch(error){
+  if(error?.name==='QuotaExceededError')reason='網站儲存空間不足';
+  if(error?.name==='SecurityError')reason='瀏覽器限制網站儲存';
+ }
+ showToast(reason+'。本次已套用，重新開啟後可能需再選一次。',true);
+}
+function resolve(original,uid,preference,entranceUid){
+ const ownerState=session(uid);
+ const pick=uid?(ownerState.temporary??mode(uid)):entranceUid?mode(entranceUid):null;
  if(pick==='own'&&uid){
   if(!current.checked&&window.BXHWinterPoints){
    const owner=current;
@@ -32,6 +54,7 @@ function entry(){
 async function open(){
  const uid=currentAuthUid(),epoch=engagementSessionEpoch;
  if(!uid||dialog)return;
+ session(uid);
  const d=document.createElement('dialog');dialog=d;d.className='nw-dialog';
  document.body.append(d);
  d.onclose=()=>{if(dialog===d)dialog=null;d.remove()};
