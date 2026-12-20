@@ -1,6 +1,6 @@
 {
-  "build": "20261220.1",
+  "build": "20261220.2",
   "version": "v14.3.42",
-  "updatedAt": "2026-12-19T17:57:37.607Z",
-  "releaseTrigger": "menu-mode-round-trip"
+  "updatedAt": "2026-12-20T05:01:54.351Z",
+  "releaseTrigger": "noel-session-storage"
 }
