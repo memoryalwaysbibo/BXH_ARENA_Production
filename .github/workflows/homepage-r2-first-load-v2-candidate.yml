@@ -1,0 +1,14 @@
+name: R2 first-load v2 sender candidate
+on:
+  pull_request:
+    paths: ['modules/main-app/homepage-r2.js','tests/homepage-r2-first-load-v2.test.cjs','.github/workflows/homepage-r2-first-load-v2-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --test tests/homepage-r2-first-load-v2.test.cjs
