@@ -11939,6 +11939,11 @@ function bracketCommitController(){
 // Dormant until a reviewed authenticated cloud adapter supplies room-specific
 // capability and the three server endpoints. No fallback to local score/role.
 let revertMatchStartContext=null;
+function shouldDeferOfflineScoreSnapshot(remote){
+  // Legacy callbacks carry a score result, never a verified revert receipt.
+  return revertMatchStartEntry()?.blocked()||
+    remote.id!==state.id||!!(state.bracketDraw?.id&&remote.bracketDraw?.id!==state.bracketDraw.id);
+}
 function revertMatchStartEntry(){
  const api=window.BXHRevertMatchStart,cloud=window.cloudSync;
  let adapter=cloud?.revertMatchStartV1;
@@ -28719,7 +28724,24 @@ async function init(){
       delete m.offlinePendingSync;delete m.offlineOperationQueuedAt;rebuildPropagationForState(remoteState);return{ok:true,state:remoteState};
     },op.auditMeta||{});
   };
-  window.addEventListener("bxh-offline-operation-synced",(e)=>{try{const d=e.detail||{},op=d.op||{},r=d.result||{};if(state.cloudCode&&String(state.cloudCode).toUpperCase()===String(op.tournamentCode||"").toUpperCase()&&r.state){const keep=state.cloudCode;state=Object.assign(defaultState(r.state.id),r.state);state.cloudCode=keep;rebuildPropagation();saveRecord(state);cloudStatus="connected";cloudLastSyncAt=Date.now();render();}showToast("離線賽事資料已完成雲端同步");}catch(err){}});
+  window.addEventListener("bxh-offline-operation-synced",event=>{
+    try{
+      const {op,result}=event.detail||{};
+      const remote=result?.state;
+      if(state.cloudCode&&String(state.cloudCode).toUpperCase()===String(op?.tournamentCode||"").toUpperCase()&&remote){
+        if(shouldDeferOfflineScoreSnapshot(remote))return;
+        const code=state.cloudCode;
+        state=Object.assign(defaultState(remote.id),remote);
+        state.cloudCode=code;
+        rebuildPropagation();
+        saveRecord(state);
+        cloudStatus="connected";
+        cloudLastSyncAt=Date.now();
+        render();
+      }
+      showToast("離線賽事資料已完成雲端同步");
+    }catch{}
+  });
   window.addEventListener("bxh-offline-operation-conflict",()=>{cloudStatus="error";render();showToast("離線資料與雲端賽事發生衝突，系統已停止自動覆寫，請由管理員確認。",true);});
   window.addEventListener("bxh-offline-operation-failed",()=>{cloudStatus="error";render();showToast("離線資料多次同步失敗，已停止自動重試並保留紀錄，請確認網路後再處理。",true);});
   window.addEventListener("bxh-offline-queue-change",(e)=>{offlineQueueStatus=Object.assign({pending:0,conflict:0,failed:0,total:0},(e&&e.detail)||{});render();});

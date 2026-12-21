@@ -1,7 +1,7 @@
 name: Revert Match Start isolated frontend candidate
 on:
   pull_request:
-    paths: ['modules/main-app/revert-match-start.js', 'tests/revert-match-start-*.test.cjs', 'tests/revert-match-start-ui.browser.cjs', '.github/workflows/revert-match-start.yml']
+    paths: ['modules/main-app/revert-match-start.js', 'tests/revert-match-start-*.test.cjs', 'tests/revert-match-start-*.browser.cjs', '.github/workflows/revert-match-start.yml']
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,7 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/revert-browser/node_modules"
           export REVERT_SCREENSHOT_DIR="$RUNNER_TEMP/revert-screenshots"
           node tests/revert-match-start-ui.browser.cjs
+          node tests/revert-match-start-offline-event.browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
