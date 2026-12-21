@@ -9248,9 +9248,10 @@ function shouldDeferOfflineScoreSnapshot(remote){
 }
 function revertMatchStartEntry(){
  const api=window.BXHRevertMatchStart,cloud=window.cloudSync;
+ if(!api)return null;
  let adapter=cloud?.revertMatchStartV1;
  const roomId=state.id,code=state.cloudCode,actorUid=currentAuthUid(),epoch=engagementSessionEpoch;
- if(!api||!code||!actorUid)return null;
+ if(!code||!actorUid)return null;
  const snapshot=()=>({roomId:state.id,code:state.cloudCode,actorUid:currentAuthUid(),drawId:state.bracketDraw?.id,startedAt:state.startedAt,status:tournamentStatus()});
  const key=JSON.stringify([actorUid,code,roomId]);
  let storage;try{storage=window.sessionStorage;}catch{}
