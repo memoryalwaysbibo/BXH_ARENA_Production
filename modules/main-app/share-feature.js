@@ -10,14 +10,30 @@ const SHARE_TARGET_CONFIG = {
   bracket:{label:"完整對戰表",description:"直接查看公開對戰表"},
   result:{label:"賽事結果",description:"賽後查看最終對戰與名次"}
 };
+function shareRoom(){
+  const ticket=window.BXHCommerce?.verifiedBracketRoom?.();
+  if(ticket)return {cloudCode:ticket.code,meta:{name:ticket.name,location:ticket.location},ticket};
+  if(typeof isPtnWorkspace==="function"&&isPtnWorkspace())return {cloudCode:"",meta:{}};
+  return state;
+}
 function shareTargetEnabled(target){
+  const state=shareRoom();
+  if(state.ticket){
+    if(target==="register")return state.ticket.phase==="waiting"&&state.ticket.registrationEnabled===true;
+    if(target==="result")return state.ticket.phase==="done";
+    return !!state.cloudCode;
+  }
   if(!state.cloudCode) return false;
   if(target==="register") return !!(state.meta&&state.meta.registrationEnabled&&state.meta.publishedAt);
   if(target==="result") return tournamentStatus()==="done";
   return true;
 }
-function currentShareUrl(){ return state.cloudCode?buildTournamentEntryUrl(state.cloudCode,shareTarget):""; }
+function currentShareUrl(){
+  const room=shareRoom();
+  return room.cloudCode&&shareTargetEnabled(shareTarget)?buildTournamentEntryUrl(room.cloudCode,shareTarget):"";
+}
 function currentShareText(){
+  const state=shareRoom();
   const cfg=SHARE_TARGET_CONFIG[shareTarget]||SHARE_TARGET_CONFIG.event;
   const lines=["⚔️ BXH ARENA｜"+cfg.label,"賽事："+(state.meta.name||"未命名賽事")];
   if(state.meta.date) lines.push("日期："+state.meta.date+(state.meta.startTime?" "+state.meta.startTime:""));
@@ -34,7 +50,8 @@ function renderCurrentShareQr(){
 
 function renderShareModal(){
   if(!shareModalOpen) return "";
-  if(!SHARE_TARGET_CONFIG[shareTarget]) shareTarget="event";
+  const state=shareRoom();
+  if(!SHARE_TARGET_CONFIG[shareTarget]||!shareTargetEnabled(shareTarget)) shareTarget="event";
   const canNativeShare = (typeof navigator!=="undefined" && typeof navigator.share==="function");
   const hasLink=!!state.cloudCode;
   const url=hasLink?currentShareUrl():"";
@@ -72,6 +89,6 @@ function renderShareModal(){
   </div>`;
 }
 
-Object.assign(window.BXHShareFeature||(window.BXHShareFeature={}),{SHARE_TARGET_CONFIG,shareTargetEnabled,currentShareUrl,currentShareText,renderCurrentShareQr,renderShareModal});
+Object.assign(window.BXHShareFeature||(window.BXHShareFeature={}),{SHARE_TARGET_CONFIG,shareTargetEnabled,currentShareUrl,currentShareText,renderCurrentShareQr,renderShareModal,shareRoom});
 
 })();

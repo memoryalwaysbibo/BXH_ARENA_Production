@@ -17,6 +17,7 @@ for(const width of [390,1280])test('team display, compact absence and saved swit
    window.engagementService={ladderTeamDisplay:async payload=>{await new Promise(r=>setTimeout(r,10));if(payload.action==='settings')return {ok:true,showTeam:qa.showTeam};if(payload.action==='save'){if(qa.fail)throw Error('offline');qa.showTeam=payload.showTeam;return {ok:true,showTeam:qa.showTeam};}qa.calls++;return {ok:true,version:1,teams:{p:qa.showTeam&&qa.name?{name:qa.name}:null,q:null}};}};
   `});
   await page.addScriptTag({path:path.join(root,'modules/main-app/ladder-team-display.js')});
+  await page.addScriptTag({path:path.join(root,'modules/main-app/title-utils.js')});
   await page.addScriptTag({path:path.join(root,'ladder-secondary-ui.js')});
   await page.addScriptTag({content:`function render(){document.querySelector('#app').innerHTML=BXHLadderTeamDisplay.preferenceHtml()+ladderLeaderboardTable([],false);}function renderPreservingScroll(){render();}render();`});
   const toggle=page.locator('[data-ladder-team-display]');await page.waitForFunction(()=>!document.querySelector('[data-ladder-team-display]').disabled);
@@ -31,6 +32,32 @@ for(const width of [390,1280])test('team display, compact absence and saved swit
   await page.evaluate(()=>{qa.name=null;BXHLadderTeamDisplay.invalidate();render();});await page.waitForFunction(()=>!document.querySelector('.ladder-player-team'));
   await page.evaluate(()=>{qa.name='BXH';BXHLadderTeamDisplay.invalidate();render();});await page.getByText('（BXH）',{exact:true}).waitFor();
   await page.evaluate(()=>qa.fail=true);await toggle.click();await page.getByText(/儲存尚未確認/).waitFor();await page.locator('[data-ladder-team-retry]').click();await page.waitForFunction(()=>!document.querySelector('[data-ladder-team-display]').disabled);assert.equal(await toggle.isChecked(),true);
+  await page.addStyleTag({path:path.join(root,'modules/main-css/call-admin-tail.css')});
+  await page.route('https://arena.test/assets/title-limited-winter26.webp',route=>route.fulfill({path:path.join(root,'assets/title-limited-winter26.webp')}));
+  await page.evaluate(()=>{
+    const base=document.createElement('base');
+    base.href='https://arena.test/';
+    document.head.append(base);
+    ladderPublicData.players[0].equippedBadge={name:'聖夜典藏者',rarity:'legendary'};
+    render();
+  });
+  const image=page.locator('#ladder-my-row .title-art-chip img[alt="聖夜典藏者"]');
+  await image.evaluate(img=>img.decode());
+  assert.ok(await image.isVisible());
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const measure=()=>image.evaluate(img=>{
+    const row=img.closest('.ladder-rank-row-v2').getBoundingClientRect();
+    const box=img.getBoundingClientRect();
+    return {rowHeight:row.height,artWidth:Math.min(box.width,box.height*img.naturalWidth/img.naturalHeight),bottom:row.bottom-box.bottom};
+  });
+  const before=await measure();
+  await page.addStyleTag({path:path.join(root,'winter26.css')});
+  const after=await measure();
+  assert.equal(after.rowHeight,before.rowHeight);
+  assert.ok(after.bottom>=-0.5);
+  assert.ok(after.artWidth>=before.artWidth*(width===390?1.25:1));
+  await image.evaluate(img=>{img.src='assets/missing-test.webp';});
+  await page.locator('#ladder-my-row .title-chip:not(.title-art-chip)',{hasText:'聖夜典藏者'}).waitFor();
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

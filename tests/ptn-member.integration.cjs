@@ -15,7 +15,8 @@ for(const hold of [false,true])test('owner tools > same-name results > '+(hold?'
  const sandbox={window:{engagementService:{ticketRoomOperation:operation}},currentAuthUid:()=>'owner',engagementSessionEpoch:1,isPartnerOrganizerMode:()=>true,isSuperAdmin:()=>false,activeTab:'people',
   render(){},setTimeout(){},URL,Date,crypto:require('node:crypto'),esc:v=>String(v??''),sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},
   document:{addEventListener:(k,f)=>listeners[k]=f,querySelector:()=>null},FormData:class{constructor(form){return Object.entries(form.values)}}};
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../commerce-ui.js'),'utf8'),sandbox);
+ const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
+ vm.runInNewContext(core.slice(core.indexOf('function peopleCategoryNav('),core.indexOf('function captureSettingsLayoutOpen('))+fs.readFileSync(path.join(__dirname,'../commerce-ui.js'),'utf8'),sandbox);
  const ui=sandbox.window.BXHCommerce,c=ui.context();
  Object.assign(c,{view:'ticket-manage',ownedPtn:{code:t.code},ticketRoomOpen:true,roomManageOpen:true,ticketRoom:await operation({action:'ticket-room-state'})});
  const click=(name,id)=>ui.handle('commerce-ticket-'+name,{dataset:{id}});

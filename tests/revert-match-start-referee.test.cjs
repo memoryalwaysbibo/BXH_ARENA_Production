@@ -16,7 +16,7 @@ function fixture(actor){
   playerName:id=>id,showToast:()=>{},reconcileCourtAssignments:()=>{}};
  vm.createContext(c);
  vm.runInContext(seatSource,c);
- for(const name of ['refereeStationStatus','refereeWorkstationHeader','refereeSwapControl','renderRefereeScorePanel','refereeWaitingControls','renderWaitingRefereeCourt','applyRemoteState'])vm.runInContext(fn(name),c);
+ for(const name of ['refereeStationStatus','refereeWorkstationHeader','refereeSwapControl','renderStandardRefereeDesk','renderRefereeScorePanel','refereeWaitingControls','renderWaitingRefereeCourt','applyRemoteState'])vm.runInContext(fn(name),c);
  c.render=()=>{
   c.window.BXHRefereeSeats.bind({state:()=>c.state,uid:()=>actor,eligible:()=>true,operator:()=>true,manager:()=>false,render:c.render,toast:()=>{}});
   c.html=c.state.bracketSize?c.refereeWorkstationHeader(c.state.matches[0],1):c.renderWaitingRefereeCourt(1);

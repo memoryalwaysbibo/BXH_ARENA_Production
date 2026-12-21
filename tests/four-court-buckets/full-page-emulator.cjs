@@ -40,7 +40,7 @@ const server=http.createServer((req,res)=>{
    await page.waitForFunction(()=>currentAuthUid()==='ref1'&&currentRole==='admin'&&userProfile?.role==='staff'&&appPhase==='app');
    assert.equal((await page.evaluate(code=>resolveAndJoinTournamentByCode(code,{forcePrivate:true}),code)).ok,true);
    await page.waitForFunction(count=>state.matches.length===count&&cloudSync.bucketView(state.cloudCode)?.status==='ready',count);
-   await page.locator('[data-action="switch-tab"][data-tab="referee"]').first().click();
+   await require('../browser/management-navigation.cjs')(page,'referee');
    const button=page.locator('[data-action="score"][data-id="m1"][data-side="A"][data-type="spin"]');await button.waitFor();assert.equal(await button.isEnabled(),true);
    assert.equal(await page.locator('.court-card.referee-workstation').count(),count);
    const rootBefore=await db.doc('tournaments/'+code).get(),pubBefore=await db.doc('publicTournaments/'+code).get();
@@ -80,7 +80,7 @@ const server=http.createServer((req,res)=>{
    assert.equal(await page.evaluate(()=>state.matches.find(m=>m.id==='m1').station),0);assert.equal(await page.evaluate(()=>state.matches.find(m=>m.id==='m1').scoreA),2);assert.equal(await page.locator('#court-card-1 [data-action="score"]').count(),0);
    assert.equal(JSON.parse((await db.doc('tournaments/'+code).get()).data().data).matches.find(m=>m.id==='m1').scoreA,2);
    assert.equal((await page.evaluate(()=>cloudAuth.signIn('host@full-page.invalid','Emulator-only-pass-2026'))).ok,true);await page.waitForFunction(()=>currentAuthUid()==='host'&&userProfile?.role==='staff'&&appPhase==='app');
-   assert.equal((await page.evaluate(code=>resolveAndJoinTournamentByCode(code,{forcePrivate:true}),code)).ok,true);await page.waitForFunction(()=>cloudSync.bucketView(state.cloudCode)?.status==='ready'&&state.createdBy==='host');await page.locator('[data-action="switch-tab"][data-tab="referee"]').first().click();
+   assert.equal((await page.evaluate(code=>resolveAndJoinTournamentByCode(code,{forcePrivate:true}),code)).ok,true);await page.waitForFunction(()=>cloudSync.bucketView(state.cloudCode)?.status==='ready'&&state.createdBy==='host');await require('../browser/management-navigation.cjs')(page,'referee');
    await page.locator('#court-card-1 .ref-court-maintenance summary').click();await page.locator('[data-action="court-force-reopen"][data-station="1"]').click();await page.locator('[data-action="modal-confirm"]').click();await page.waitForFunction(()=>state.forcedCourtExits?.[1]?.closed===false&&cloudSync.bucketView(state.cloudCode)?.pending.length===0);
    await page.locator('[data-action="court-force-claim"][data-id="m1"][data-station="5"]').click();await page.locator('[data-action="modal-confirm"]').click();await page.waitForFunction(()=>state.matches.find(m=>m.id==='m1').station===5&&cloudSync.bucketView(state.cloudCode)?.pending.length===0);
    assert.equal(await page.evaluate(()=>state.matches.find(m=>m.id==='m1').scoreA),2);assert.equal(await page.evaluate(()=>state.matches.find(m=>m.id==='m1').log.length),2);

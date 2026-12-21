@@ -12,14 +12,14 @@ const confirmEnd=core.indexOf('// v13.14.2',confirmStart);
 const ackStart=core.indexOf('  const modalConfirmBtn = document.getElementById("modal-confirm-btn");',core.indexOf('function bindDynamicInputs('));
 const ackEnd=core.indexOf('  const ta = document.getElementById("player-textarea");',ackStart);
 assert(confirmStart>0&&confirmEnd>confirmStart&&ackStart>0&&ackEnd>ackStart);
-const productionFunctions=['canUseRefereeSyncRecovery','refereeSyncRecoveryControlsHtml','refereeWorkstationHeader','refereeSwapControl','renderRefereeScorePanel','refereeWaitingControls','renderWaitingRefereeCourt','courtForceExitConfirmation','renderModal','openModal','closeModal'].map(fn).join('\n');
+const productionFunctions=['canUseRefereeSyncRecovery','refereeSyncRecoveryControlsHtml','refereeWorkstationHeader','refereeSwapControl','renderRefereeScorePanel','renderStandardRefereeDesk','refereeWaitingControls','renderWaitingRefereeCourt','courtForceExitConfirmation','renderModal','openModal','closeModal'].map(fn).join('\n');
 const courtView=core.slice(core.indexOf('let refereeCourtView='),core.indexOf('/* ==== tab: settings ==== */'));
 const stableView=core.slice(core.indexOf('let refereeTemplates='),core.indexOf('function renderApp()'));
 const selectStart=core.indexOf('  if(action==="referee-select-court"){');
 const selectEnd=core.indexOf('  if(action==="jump-to-court"){',selectStart);
 assert(selectStart>0&&selectEnd>selectStart);
 (async()=>{
- const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,args:['--no-sandbox']});
  try{
   const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:1});
   const page=await context.newPage(),errors=[],external=[];

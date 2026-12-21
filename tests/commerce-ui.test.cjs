@@ -4,11 +4,13 @@ const source=fs.readFileSync(path.join(__dirname,'../commerce-ui.js'),'utf8');
 function setup({partner=false}={}){
  const storage=new Map(),calls=[],listeners={};let uid='buyer',epoch=1,admin=false,fail=false;
  const sandbox={window:{engagementService:{commerce:async p=>{calls.push(JSON.parse(JSON.stringify(p)));if(fail)throw Error('network-timeout');return {ok:true,order:{id:'ORDER_TEST'}};}}},currentAuthUid:()=>uid,get engagementSessionEpoch(){return epoch;},isSuperAdmin:()=>admin,isPartnerOrganizerMode:()=>partner,render(){},setTimeout(){},URL,Date,crypto:{randomUUID:()=> 'same-operation'},confirm:()=>true,esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},document:{addEventListener:(k,f)=>listeners[k]=f,querySelector:s=>s==='.settings-compact-page'?null:{checked:true}}};
- vm.createContext(sandbox);vm.runInContext(source,sandbox);
+ vm.createContext(sandbox);
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/tournament-operations.js'),'utf8'),sandbox);
+ vm.runInContext(source,sandbox);
  const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/match-utils.js'),'utf8'),sandbox);
  const extract=(start,end)=>core.slice(core.indexOf(start),core.indexOf(end,core.indexOf(start)));
- vm.runInContext(extract('function captureSettingsLayoutOpen(', 'function bindSettingsLayoutNavigation('),sandbox);
+ vm.runInContext(extract('function peopleCategoryNav(', 'function bindSettingsLayoutNavigation('),sandbox);
  Object.assign(sandbox,{matchStatusClass:()=>'',activeMatchCourtAtmosphereStyle:()=>'',quickModeTagHtml:()=>'',matchScoreCellHtml:(m,side)=>String(m['score'+side]),matchStatusBarHtml:()=>'',wrapBracketWatermark:s=>s,trophySvg:()=>'',state:new Proxy({},{get(){throw Error('PTN must not read official state')}})});
  sandbox.window.BXHFormatUtils={matchSequenceLabel:n=>String(n)};
  Object.assign(sandbox,{bracketViewMode:'board',boardTheme:'gold',boardZoom:1,boardPanX:0,boardPanY:0,boardStageSelection:{key:'',size:0},BOARD_STAGE_SIZES:[128,64,32,16],BOARD_THEMES:{gold:{label:'帝王金'}},FORMAT_LABELS:{single:'單淘汰賽'},LOGO_SRC:'',SHARE_ICON_SVG:'',BOARD_ICON_EXPORT:'',BOARD_ICON_MINUS:'',BOARD_ICON_PLUS:'',BOARD_ICON_FULLSCREEN:'',matchLegendHtml:()=>''});
@@ -19,6 +21,8 @@ function setup({partner=false}={}){
   extract('function courtAtmosphereStyle(', 'function renderCourtCard('),sandbox);
  vm.runInContext(extract('function registrationMobileCard(', 'function renderAdminRegistrationsTab(')+
   extract('let singleBracketPathSelection=', 'function singleBracketPlayerHistory(')+core.match(/function refereeBracketRoundtripNav\([\s\S]*?\n}/)[0],sandbox);
+ Object.assign(sandbox,{POINT_LABELS:{spin:'旋轉勝利＋1分',knockout:'擊飛勝利＋2分',burst:'爆裂勝利＋2分',extreme:'極限勝利＋3分'},refereeSwapControl:()=>'<button disabled>⇄</button>'});
+ vm.runInContext(extract('function refereeWorkstationHeader(','function renderQuickDecisionPanel(')+extract('function renderRefereeScorePanel(','function renderSkippedMatches(')+extract('function renderWaitingRefereeCourt(','function canUseRefereeSyncRecovery(')+extract('function refereeGridClass(','function renderReferee(){'),sandbox);
  sandbox.appPhase='app';
  sandbox.activeMode=partner?'partner_organizer':'admin';
  sandbox.hasAdminAccess=()=>partner||admin;
@@ -44,7 +48,7 @@ test('management UI and backend wrapper are wired without granting staff commerc
  const root=path.join(__dirname,'..'),core=fs.readFileSync(path.join(root,'modules/main-app/core.js'),'utf8');
  assert.match(core,/if\(isSuperAdmin\(\)\)tabs\.splice\([^\n]+commerce-admin/);
  assert.match(core,/targetTab==='commerce-admin'&&!isSuperAdmin/);
- assert.match(core,/data-tab="orders">我的訂單/);
+ assert.match(core,/tab\(4,"我的訂單","orders"\)/);
  const s={window:{}};vm.runInNewContext(fs.readFileSync(path.join(root,'modules/management-v2/navigation.js'),'utf8'),s);
  assert.ok(s.window.BXH_MANAGEMENT_UI_V2.renderRails('commerce-admin',['commerce-admin']).includes('商城管理'));
  assert.ok(!s.window.BXH_MANAGEMENT_UI_V2.renderRails('live',['live','duty']).includes('commerce-admin'));
@@ -56,7 +60,7 @@ test('partner organizer can open the storefront and orders in both management in
  assert.match(core,/activeTab==="commerce-shop"\) content = window\.BXHCommerce\.shop\(\)/);
  assert.match(core,/activeTab==="commerce-orders"\) content = window\.BXHCommerce\.orders\(\)/);
  assert.match(core,/targetTab==='commerce-shop'\|\|targetTab==='commerce-orders'\)\&\&!isPartnerOrganizerMode\(\)/);
- assert.match(core,/data-action="switch-tab" data-tab="commerce-shop">商城/);
+ assert.match(core,/tile\(4,"商城","switch-tab",.data-tab="commerce-shop"/);
  assert.match(core,/const doSwitch = \(\)=>\{\s*accountMenuOpen=false;/);
  const s={window:{}};
  vm.runInNewContext(fs.readFileSync(path.join(root,'modules/management-v2/navigation.js'),'utf8'),s);
@@ -464,7 +468,7 @@ test('partner can leave a PTN management tab and select an earlier bound room',a
  await t.ui.handle('commerce-open-owned-ptn');
  assert.equal(t.sandbox.activeTab,'registrations');
  t.sandbox.activeTab='people';
- assert.match(t.ui.ticketManagedTab('people'),/data-action="commerce-ticket-back"/);
+ assert.doesNotMatch(t.ui.ticketManagedTab('people'),/data-action="commerce-ticket-back"/);
  await t.ui.handle('commerce-ticket-back');
  assert.equal(t.sandbox.activeTab,'management');
  assert.equal(t.ui.ticketManagementContext(),null);
@@ -581,7 +585,7 @@ test('PTN takeover replaces stale legacy header only after server owner verifica
  assert.match(t.ui.ticketManagedTab('live'),/正式開賽後顯示即時戰況/);
  const core=fs.readFileSync(path.join(__dirname,'../modules/main-app/core.js'),'utf8');
  assert.match(core,/ticketManagementContext\?\.\(\)/);
- assert.match(core,/票券賽事 \$\{esc\(ticket\.code\)\}/);
+ assert.match(core,/const roomCode=ticket\?ticket\.code:state\.cloudCode/);
  assert.match(core,/ticketManagedTab\?\.\('registrations'\)/);
  assert.match(core,/ticketManagedTab\?\.\('settings'\)/);
  t.setUid('another-owner');
@@ -605,7 +609,7 @@ test('PTN live takeover shows bracket and scores only its verified room',async()
  assert.match(t.ui.ticketManagedTab('bracket'),/class="nm">甲<\/span>.*class="sc">3<\/span>/);
  t.sandbox.activeTab='referee';
  const panel=t.ui.ticketManagedTab('referee');
- assert.match(panel,/court-grid court-grid-1 commerce-ptn-courts/);
+ assert.match(panel,/court-grid court-grid-1/);
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../modules/main-app/referee-seats.js'),'utf8'),t.sandbox);
  const withSeats=t.ui.ticketManagedTab('referee');
  assert.equal((withSeats.match(/class="ref-seat-button" aria-disabled="true" disabled>/g)||[]).length,3);
@@ -924,7 +928,7 @@ test('PTN accepted referee opens a scoped session and scoring uses the exact cur
  t.sandbox.window.cloudSync={subscribePublic(c,fn){assert.equal(c,code);onPublic=fn;return()=>{unsub++;};}};
  t.sandbox.window.engagementService.ticketRoomOperation=async p=>{calls.push({...p});if(p.action==='ticket-room-score'){room.bracket[0].scoreA+=1;room.bracket[0].updatedAt++;room.updatedAt++;return {ok:true};}return JSON.parse(JSON.stringify(room));};
  await t.ui.openTicketRefereeSession(code,2);
- assert.equal(calls[0].seatAction,'view');assert.match(t.ui.ticketRefereeSessionView(),/2 號台/);assert.doesNotMatch(t.ui.ticketRefereeSessionView(),/管理房間|調整台數|1 號台/);
+ assert.equal(calls[0].seatAction,'view');assert.match(t.ui.ticketRefereeSessionView(),/data-ptn-station="2"/);assert.doesNotMatch(t.ui.ticketRefereeSessionView(),/管理房間|調整台數|data-ptn-station="1"/);
  assert.equal(t.ui.verifiedBracketRoom(),null);
  await t.ui.handle('commerce-ticket-score',{dataset:{id:'m2',command:'score',side:'A',finish:'spin'}});
  assert.deepEqual(calls.find(x=>x.action==='ticket-room-score'),{action:'ticket-room-score',code,roomId:room.roomId,matchId:'m2',matchUpdatedAt:12,station:2,expectedCourtRevision:7,command:'score',side:'A',finish:'spin',operationId:'same-operation'});
@@ -1288,4 +1292,54 @@ test('switching accounts isolates carts, removing a product restores the empty s
  t.setUid('buyer');t.ui.shop();assert.equal(t.ui.context().cart.length,1);
  await t.ui.handle('commerce-cart-open',{});await t.ui.handle('commerce-cart-remove',{dataset:{id:'skin'}});
  assert.match(t.ui.shop(),/購物車是空的/);
+});
+
+test('referee waits for settlement and shows the completed room only, including unpaid points and ties',async()=>{
+ const {ui,sandbox}=setup({partner:true}),c=ui.context(),code='PTN-ABC123';
+ sandbox.activeTab='referee';
+ let publish;
+ sandbox.window.cloudSync={subscribePublic(_,callback){publish=callback;return ()=>{};}};
+ const room={ok:true,code,roomId:'current-room',phase:'live',championName:'<甲>',participants:[],updatedAt:10};
+ Object.assign(c,{view:'ticket-manage',roomManageOpen:true,ticketRoomOpen:true,ownedPtn:{code},ticketRoom:room,success:'賽果已確認，選手已晉級。'});
+ sandbox.window.engagementService.ticketRoomOperation=async()=>({...room,phase:'done'});
+ const panel=()=>ui.ticketManagedTab('referee');
+ assert.match(panel(),/結算中/);
+ assert.doesNotMatch(panel(),/結算成功|選手已晉級|目前沒有可記分/);
+ const players=['<甲>','乙','丙','丁'].map((name,i)=>({id:'p'+i,name}));
+ const match=(a,b,round)=>({a:{playerId:a},b:{playerId:b},winnerId:b,scoreA:2,scoreB:4,bracket:'SE',round,completed:true});
+ const final={cloudCode:code,id:room.roomId,archiveStatus:'completed',settlementPhase:'completed',players,championId:'p0',
+  ladderSettlementStatus:'not-awarded',ladderNoAwardReason:'insufficient-eligible-players',
+  matches:[match('p2','p0',0),match('p3','p1',0),match('p1','p0',1)]};
+ publish({...final,id:'different-room'},10);
+ publish({...final,settlementPhase:'pending'},10);
+ assert.doesNotMatch(panel(),/結算成功/);
+ publish(final,11);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(panel(),/結算成功[\s\S]*4 : 2[\s\S]*最終排名[\s\S]*冠軍.*&lt;甲&gt;.*亞軍.*乙.*並列季軍.*丙、丁[\s\S]*未發放天梯積分/);
+ assert.doesNotMatch(panel(),/<甲>|<dt>季軍|殿軍|已晉級/);
+ assert.equal(ui.ticketManagementContext().phase,'done');
+ publish({...final,matches:[...final.matches,{...match('p2','p3',0),bracket:'BZ'}]},12);
+ assert.match(panel(),/季軍.*丁.*殿軍.*丙/);
+ assert.doesNotMatch(panel(),/並列季軍/);
+});
+
+test('referee without seat controls receives final result while management is busy and ignores other rooms',()=>{
+ const {ui,sandbox}=setup({partner:true}),c=ui.context(),code='PTN-ABC123';
+ sandbox.activeTab='referee';
+ let publish;
+ sandbox.window.cloudSync={subscribePublic(_,callback){publish=callback;return ()=>{};}};
+ const room={ok:true,code,roomId:'current-room',phase:'live',participants:[],updatedAt:10,bracket:[]};
+ Object.assign(c,{view:'ticket-manage',roomManageOpen:true,ticketRoomOpen:true,ownedPtn:{code},ticketRoom:room});
+ const panel=()=>ui.ticketManagedTab('referee');
+ assert.doesNotMatch(panel(),/結算成功/);
+ c.busy=true;
+ const final={cloudCode:code,id:room.roomId,archiveStatus:'completed',settlementPhase:'completed',
+  players:[{id:'a',name:'甲'},{id:'b',name:'乙'}],championId:'a',
+  matches:[{a:{playerId:'a'},b:{playerId:'b'},winnerId:'a',scoreA:4,scoreB:1,bracket:'SE',round:0,completed:true}]};
+ publish({...final,id:'old'},12);
+ assert.doesNotMatch(panel(),/結算成功/);
+ publish(final,13);
+ assert.match(panel(),/結算成功[\s\S]*冠軍.*甲.*亞軍.*乙/);
+ c.ticketRoom={...room,roomId:'new'};
+ assert.doesNotMatch(panel(),/結算成功/);
 });

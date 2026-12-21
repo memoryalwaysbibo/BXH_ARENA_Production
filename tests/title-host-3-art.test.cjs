@@ -1,4 +1,5 @@
 'use strict';
+const ladderRow=require('./helpers/ladder-title-row.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -7,7 +8,6 @@ const root = path.join(__dirname, '..');
 const vm = require('node:vm');
 const core = fs.readFileSync(path.join(root, 'modules', 'main-app', 'core.js'), 'utf8');
 const titleUtils = fs.readFileSync(path.join(root, 'modules', 'main-app', 'title-utils.js'), 'utf8');
-const ladder = fs.readFileSync(path.join(root, 'ladder-secondary-ui.js'), 'utf8');
 const context = { window: {} };
 vm.createContext(context);
 vm.runInContext(titleUtils, context, { filename: 'title-utils.js' });
@@ -59,7 +59,7 @@ for (const name of ['新銳獵人','戰場熟面孔','三冠王','初來乍到',
   const png = webp.slice(0, -5) + '.png';
   assert(fs.existsSync(path.join(root, webp)), name + ' WebP missing');
   assert(fs.existsSync(path.join(root, png)), name + ' PNG fallback missing');
-  assert(ladder.includes('"' + name + '":"' + webp + '"'), name + ' ladder artwork mapping missing');
+  assert(ladderRow(name).includes('<img src="'+webp+'"'), name+' ladder rendering');
 }
 for (const [name, expected] of Object.entries(expectedArtwork)) {
   assert.equal(artworkPath(name), expected, `Artwork mapping changed for ${name}`);
@@ -68,7 +68,7 @@ assert.equal(artworkPath('未知稱號'), '', 'Unknown titles do not receive art
 // Reject partially uploaded monthly artwork before it can reach Pages.
 const monthly = 'assets/title-rare-monthly-hunter-moon-phases-v2';
 assert.equal(artworkPath('月度獵人'), monthly + '.webp');
-assert(ladder.includes('"月度獵人":"' + monthly + '.webp"'));
+assert(ladderRow('月度獵人').includes('<img src="'+monthly+'.webp'+'"'), '月度獵人'+' ladder rendering');
 const monthlyPng = fs.readFileSync(path.join(root, monthly + '.png'));
 assert.equal(monthlyPng.readUInt32BE(16), 768);
 assert.equal(monthlyPng.readUInt32BE(20), 256);
@@ -92,7 +92,7 @@ assert.equal(monthlyWebp.toString('ascii', 8, 12), 'WEBP');
 assert.equal(monthlyWebp.readUInt32LE(4) + 8, monthlyWebp.length, 'Monthly WebP truncated');
 assert(monthlyWebp.length < 400000, 'Monthly WebP exceeds website budget');
 assert.equal(artworkPath('對戰召集人', 'common'), 'assets/title-rare-host-3.webp', 'Legacy rarity argument remains behaviorally ignored');
-assert(ladder.includes('"對戰召集人":"assets/title-rare-host-3.webp"'), 'Host-3 ladder artwork mapping missing');
+assert(ladderRow('對戰召集人').includes('<img src="'+'assets/title-rare-host-3.webp'+'"'), '對戰召集人'+' ladder rendering');
 const png = fs.readFileSync(path.join(root, 'assets/title-rare-host-3.png'));
 assert.equal(crypto.createHash('sha256').update(png).digest('hex'), 'f25be44b04c7b99851e22a824154b380221c6652868a34d1e16201030536247b', 'PNG must be the exact user-approved original');
 assert.equal(png.subarray(1, 4).toString(), 'PNG');
@@ -120,7 +120,7 @@ const milestoneArtwork = {
 };
 for (const [name, asset] of Object.entries(milestoneArtwork)) {
   assert.equal(artworkPath(name), asset, name + ' milestone mapping missing');
-  assert(ladder.includes('"' + name + '":"' + asset + '"'), name + ' ladder mapping missing');
+  assert(ladderRow(name).includes('<img src="'+asset+'"'), name+' ladder rendering');
   const webpBytes = fs.readFileSync(path.join(root, asset));
   const pngBytes = fs.readFileSync(path.join(root, asset.replace(/\.webp$/, '.png')));
   assert.equal(webpBytes.toString('ascii', 0, 4), 'RIFF');

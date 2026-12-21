@@ -57,9 +57,9 @@ export class ReCaptchaEnterpriseProvider{};
  await page.waitForFunction(()=>currentAuthUid()==='admin'&&appPhase==='app');
  await page.locator('[data-action="toggle-account-menu"]').click();
  await page.locator('[data-action="open-account-management"]').click();
- await page.locator('[data-action="account-role-filter"][data-role="player"]').click();
+ await page.locator('#ac-role').selectOption('player');
  await page.locator('[data-account-uid="alice"]').waitFor({state:'attached'});
- assert.equal(await page.locator('[data-action="account-role-filter"][data-role="player"]').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('#ac-role').inputValue(),'player');
  assert.ok((await page.locator('#app').textContent()).includes('帳號管理'));
  await page.locator('[data-account-uid="alice"]>summary').press('Enter');
  await page.locator('[data-account-uid="alice"] [data-action="account-manage-referee"]').click();
@@ -96,7 +96,7 @@ export class ReCaptchaEnterpriseProvider{};
  }
  await page.setViewportSize({width:960,height:900});
 
- await page.locator('[data-action="switch-tab"][data-tab="ladder"]').click();
+ await require('./browser/management-navigation.cjs')(page,'ladder');
  await page.waitForFunction(()=>ladderPublicLoaded&&!ladderPublicLoading);
  await page.evaluate(()=>{ladderPublicData.players=[{uid:'alice',playerName:'測試裁判',seasonPoints:100,careerPoints:100,searchable:false,cardPublic:false}];renderPreservingScroll();});
  await page.locator('details:has(#ladder-name-query)>summary').press('Enter');
@@ -142,7 +142,7 @@ export class ReCaptchaEnterpriseProvider{};
  async function openDetails(uid){
   await page.locator('[data-action="toggle-account-menu"]').click();
   await page.locator('[data-action="open-account-management"]').click();
-  await page.locator('[data-action="account-role-filter"][data-role="player"]').click();
+  await page.locator('#ac-role').selectOption('player');
   await page.locator('[data-account-uid="'+uid+'"]>summary').press('Enter');
   await page.locator('[data-account-uid="'+uid+'"] [data-action="account-manage-referee"]').click();
  }
@@ -154,7 +154,7 @@ export class ReCaptchaEnterpriseProvider{};
  publicGate=false;db.put('systemConfig/refereeCertificatesV1',{enabled:true,publicSummaryEnabled:false,initialRosterApproved:false});
  await page.reload({waitUntil:'load'});await page.waitForFunction(()=>currentAuthUid()==='admin'&&appPhase==='app');
  await openDetails('alice');await page.waitForFunction(()=>activeTab==='referee-admin'&&document.getElementById('app').textContent.includes('UID：alice'));
- await page.locator('[data-action="switch-tab"][data-tab="ladder"]').click();
+ await require('./browser/management-navigation.cjs')(page,'ladder');
  await page.waitForFunction(()=>ladderPublicLoaded&&!ladderPublicLoading);
  await page.evaluate(()=>{ladderPublicData.players=[{uid:'alice',playerName:'測試裁判',seasonPoints:100,careerPoints:100,searchable:false,cardPublic:false}];renderPreservingScroll();});
  await page.locator('details:has(#ladder-name-query)>summary').press('Enter');
@@ -174,7 +174,7 @@ export class ReCaptchaEnterpriseProvider{};
   await page.reload({waitUntil:'load'});await page.waitForFunction(r=>userProfile?.role===r,role);
   if(role==='super_admin'){
    await page.locator('[data-action="toggle-account-menu"]').click();await page.locator('[data-action="open-account-management"]').click();
-   await page.locator('[data-action="account-role-filter"][data-role="player"]').click();await page.locator('[data-account-uid="alice"]>summary').press('Enter');
+   await page.locator('#ac-role').selectOption('player');await page.locator('[data-account-uid="alice"]>summary').press('Enter');
   }
   assert.equal(await page.locator('[data-action="account-manage-referee"]').count(),0);
   const before=calls.filter(c=>c.name==='refereeCertificateService').length;

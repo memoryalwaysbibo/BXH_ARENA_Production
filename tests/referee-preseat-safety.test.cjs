@@ -15,7 +15,7 @@ function fixture(){
   playerName:id=>({a:'選手甲',b:'選手乙'})[id]||id,executed:[],toasts:[],render:()=>{},document:{getElementById:()=>({focus(){c.focused=true;}})}};
  c.executeCourtForceAction=change=>c.executed.push(change);c.showToast=m=>c.toasts.push(m);
  vm.createContext(c);
- for(const name of ['canUseRefereeSyncRecovery','refereeSyncRecoveryControlsHtml','refereeWorkstationHeader','refereeSwapControl','renderRefereeScorePanel','refereeWaitingControls','renderWaitingRefereeCourt','courtForceExitConfirmation','renderModal','openModal','closeModal'])vm.runInContext(fn(name),c);
+ for(const name of ['canUseRefereeSyncRecovery','refereeSyncRecoveryControlsHtml','refereeWorkstationHeader','refereeSwapControl','renderRefereeScorePanel','renderStandardRefereeDesk','refereeWaitingControls','renderWaitingRefereeCourt','courtForceExitConfirmation','renderModal','openModal','closeModal'])vm.runInContext(fn(name),c);
  vm.runInContext(courtView,c);
  return c;
 }

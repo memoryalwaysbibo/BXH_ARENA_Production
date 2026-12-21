@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-if(window.__BXH_HUNTER_BOARD__||typeof renderLadderLeaderboardPage!=='function'||!window.BXHHunterLeaderboard)return;
+if(window.__BXH_HUNTER_BOARD__||typeof renderLadderLeaderboardPage!=='function')return;
 window.__BXH_HUNTER_BOARD__=true;
 const original=renderLadderLeaderboardPage;
 let view='ladder',controller,teamController;
@@ -22,7 +22,13 @@ const board=()=>controller||(controller=window.BXHHunterLeaderboard.create({
  identity:()=>currentAuthUid(),onChange:()=>renderPreservingScroll()
 }));
 const tabs=()=>`<div class="ranking-board-switch" role="group" aria-label="排行榜種類">${[['ladder','天梯榜'],['hunter','獵人榜'],...(teamVisible()?[['team','戰隊榜']]:[])].map(([key,title])=>`<button class="btn ${view===key?'btn-primary':'btn-ghost'}" data-action="ranking-board" data-value="${key}" aria-pressed="${view===key}">${title}</button>`).join('')}</div>`;
-renderLadderLeaderboardPage=function(adminMode){if(view==='team'&&!teamVisible())view='ladder';teamController?.state();return tabs()+(view==='team'?teamBoard().render(esc):view==='hunter'?board().render(esc):original(adminMode));};
+renderLadderLeaderboardPage=function(adminMode){
+ if(view==='team'&&!teamVisible())view='ladder';
+ teamController?.state();
+ if(view==='ladder')return tabs()+original(adminMode);
+ const waiting=window.BXHStartup?.pending(view+'-board');
+ return tabs()+(waiting||(view==='hunter'?board():teamBoard()).render(esc));
+};
 document.addEventListener('toggle',event=>{const row=event.target;if(row.matches?.('details[data-team-board-id]')&&teamVisible()&&view==='team')void teamBoard().expand(row.getAttribute('data-team-board-id'),row.open);},true);
 document.addEventListener('click',event=>{
  const target=event.target?.closest?.('[data-action]'),action=target?.getAttribute('data-action');

@@ -215,6 +215,63 @@ test('unlimited detail offers self and child confirmed registration without show
   assert.doesNotMatch(html, /Infinity|NaN|本人加入備取|兒童加入備取/);
 });
 
+test('children’s individual event offers self and guardian entries with one age confirmation', () => {
+  const room = quick({
+    eventAuthority: 'official', communityQuickRegistration: false, targetGroup: 'children',
+    capacity: 32, confirmedCount: 16, waitlistCapacity: 8, waitlistEnabled: true,
+    registrationOpenAt: NOW - 1000, registrationCloseAt: NOW + 1000,
+  });
+  const html = renderDetail(room);
+  assert.equal(activeButtons(html, 'self').length, 1);
+  assert.equal(activeButtons(html, 'children').length, 1);
+  assert.equal((html.match(/id="child-eligibility-checkbox"/g) || []).length, 1);
+  assert.match(html, />本人報名</);
+  assert.match(html, />替孩子報名</);
+
+  const full = { ...room, confirmedCount: 32 };
+  const waitlist = renderDetail(full);
+  assert.match(waitlist, />本人加入備取</);
+  assert.match(waitlist, />替孩子加入備取</);
+  assert.equal(activeButtons(renderDetail({ ...full, waitlistCount: 8 })).length, 0);
+
+  const self = [{ status: 'confirmed', uid: 'local-test-user' }];
+  assert.equal(activeButtons(renderDetail(room, self), 'self').length, 0);
+  assert.equal(activeButtons(renderDetail(room, self), 'children').length, 1);
+  const family = [{ status: 'confirmed', familyPlayerId: 'child-1' }];
+  assert.equal(activeButtons(renderDetail(room, family), 'self').length, 1);
+  assert.match(renderDetail(room, family), /id="child-eligibility-checkbox"/);
+
+  const lottery = renderDetail({ ...room, registrationSelection: { capacity: 32, status: 'open' } });
+  assert.equal(activeButtons(lottery, 'self').length, 1);
+  assert.equal(activeButtons(lottery, 'children').length, 0);
+});
+
+test('children’s event checks age before submitting either participant mode', async () => {
+  const start = core.indexOf('  if(action==="submit-tournament-registration"){');
+  const end = core.indexOf('  if(action==="cancel-my-registration"){', start);
+  assert.ok(start >= 0 && end > start);
+  for (const mode of ['self', 'children']) {
+    const calls = [], messages = [];
+    let checked = false;
+    const ctx = context({
+      tournamentDetailData: { targetGroup: 'children' }, tournamentDetailBusy: false,
+      isGuestReadOnlyContext: () => false, document: { getElementById: () => ({ checked }) },
+      render() {}, showToast: msg => messages.push(msg), clearRegistrationParamFromUrl() {},
+      invalidateMyRegistrationsCache() {}, loadTournamentDetail: async () => {}, setTimeout() {},
+      target: { getAttribute: name => name === 'data-code' ? 'BXH-TEST' : mode },
+    });
+    ctx.window.cloudSync = { async joinTournamentAsPlayer(...args) { calls.push(args); return { status: 'confirmed' }; } };
+    vm.runInContext('function submit(){const action="submit-tournament-registration";' + core.slice(start, end) + '}', ctx);
+    ctx.submit();
+    assert.equal(calls.length, 0);
+    assert.match(messages[0], /請先勾選/);
+    checked = true;
+    ctx.submit();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, [['BXH-TEST', true, mode]]);
+  }
+});
+
 test('already registered self can add a child and cancel in unlimited quick rooms', () => {
   const html = renderDetail(quick(), [{ status: 'confirmed', uid: 'local-test-user', displayName: 'Self' }]);
   assert.equal(activeButtons(html, 'self').length, 0);

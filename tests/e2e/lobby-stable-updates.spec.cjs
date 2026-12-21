@@ -118,9 +118,14 @@ async function openLobby(page, options = {}) {
   });
   await page.goto('/', { waitUntil: 'load' });
   await page.waitForFunction(() => typeof window.lobbyFixture.authCallback === 'function');
-  await page.evaluate(async ({ cached, missingRegistrations, incompleteProfile }) => {
+  await page.evaluate(async ({ cached, missingRegistrations, incompleteProfile, honorTest }) => {
     const fixture = window.lobbyFixture;
     fixture.incompleteProfile = !!incompleteProfile;
+    if(honorTest){
+      fixture.honorCalls=[];
+      window.cloudSync.readPlayerHonorC=force=>new Promise((resolve,reject)=>fixture.honorCalls.push({force,resolve,reject}));
+      window.cloudSync.joinTournamentAsPlayer=async(...args)=>{fixture.writes.push(args);return {status:'confirmed'};};
+    }
     const now = Date.now();
     fixture.rows = Array.from({ length: 7 }, (_, index) => {
       const code = 'BXH-FIXTURE-' + String(index + 1);
@@ -161,6 +166,9 @@ async function openLobby(page, options = {}) {
     flushLobbyRender = function (...args) { fixture.flushes++; return originalFlush.apply(this, args); };
   }, options);
   await expect(page.locator('[data-lobby-root]')).toBeVisible();
+  // Dismiss the real welcome card before it can cover compact actions on iPhone.
+  const welcome=page.locator('.bxh-lobby-welcome .welcome-confirm');
+  if(await welcome.isVisible())await welcome.click();
   await expect(page.locator('[data-lobby-code]')).toHaveCount(7);
   // Existing viewport restoration schedules its final pass at 180 ms. Let the
   // login render finish before measuring subsequent user-controlled scroll.
@@ -967,4 +975,41 @@ test('V12.1.1 six card labels retain readable weight and color across existing s
  await expandCard(page);
  await expect(labels).toHaveCount(6);
  await expect(labels.first()).toHaveCSS('color','rgb(208, 210, 212)');
+});
+
+test('honor C refresh leaves the live event card and self registration usable',async({page})=>{
+ await openLobby(page,{honorTest:true});
+ if(await page.locator(".welcome-close").count())await page.locator(".welcome-close").click();
+ const open=()=>page.locator('.account-badge').first().click();
+ const close=()=>page.locator('.pm-name button').click();
+ await open();
+ const btn=page.locator('[data-honor-refresh]');
+ await expect(btn).toBeDisabled();
+ await close();
+ const room=card(page);
+ await room.locator('[data-value="confirmed"]').click();
+ await expect(room.locator('.lobby-direct-roster')).toBeVisible();
+ await page.evaluate(()=>{
+  lobbyFixture.honorCalls[0].resolve({at:Date.now(),team:null,title:null,grade:'a',rank:{n:12,b:'gold'}});
+ });
+ await open();
+ await expect(btn).toBeEnabled();
+ await expect(page.locator('[data-card-route="ladder"]')).toContainText('NO.12');
+ await btn.click();
+ await page.evaluate(()=>lobbyFixture.honorCalls[1].reject(Error('offline')));
+ await expect(page.locator('[data-honor-status]')).toContainText('更新失敗');
+ await expect(page.locator('[data-card-route="ladder"]')).toContainText('NO.12');
+ await btn.click();
+ await page.evaluate(()=>{
+  const rows=structuredClone(lobbyFixture.rows);rows[0].confirmedCount=7;
+  lobbyFixture.publish(rows);
+ });
+ await expect(room.locator('[data-value="confirmed"] strong')).toHaveText('7/32');
+ await close();
+ await action(page).click();
+ await page.locator('[data-action="submit-tournament-registration"][data-participant-mode=self]').click();
+ await expect.poll(()=>page.evaluate(()=>lobbyFixture.writes)).toEqual([['BXH-FIXTURE-1',true,'self']]);
+ expect(await page.evaluate(()=>lobbyFixture.honorCalls.map(c=>c.force))).toEqual([false,true,true]);
+ await page.evaluate(()=>lobbyFixture.honorCalls[2].resolve({at:Date.now(),team:null,title:null,grade:'a',rank:{n:13,b:'gold'}}));
+ await expect(page.locator('.tournament-v12-detail')).toBeVisible();
 });

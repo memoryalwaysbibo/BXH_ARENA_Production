@@ -24,7 +24,7 @@ function fixture(size,byes){
   const page=await browser.newPage({viewport:{width,height:900}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='warning'&&m.text().includes('bracket layout'))errors.push(m.text());});
-  await page.setContent('<main class="commerce-ptn-management" id="app"></main>');
+  await page.setContent('<main id="app"></main>');
   await page.addStyleTag({content:'body{margin:0;padding:8px;box-sizing:border-box}main,.panel,.bracket-wm-wrap{min-width:0;max-width:100%;box-sizing:border-box}.panel{padding:8px}'+fs.readFileSync(path.join(root,'modules/main-css/core-competition.css'),'utf8')});
   await page.evaluate(()=>{
    window.esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));

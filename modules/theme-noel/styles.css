@@ -1,0 +1,111 @@
+:root[data-bxh-theme=noel]{
+ --accent-color:#efc67a;--accent-rgb:239,198,122;--accent-soft:#fadd9318;--accent-border:#dca96066;--accent-glow:#f2b55230;--accent-contrast:#191409;
+ --glass-surface:#092723ed;--glass-surface-strong:#051e1b;
+ --noel:url('../../assets/noel.webp?v=20261216');
+}
+:root[data-bxh-theme=noel] body{background:#041918!important}
+:root[data-bxh-theme=noel] :is(.player-main,.auth-shell){
+ background:linear-gradient(#03141422,#041817aa),var(--noel) center bottom/cover no-repeat #051917!important
+}
+:root[data-bxh-theme=noel] :is(.activity-points-account-row,.mailbox-trigger){background:#04201eee!important;border-color:#d8b57180!important}
+:root[data-bxh-theme=noel] .activity-points-account-row strong{color:#ffdc94!important}
+:root[data-bxh-theme=noel] .hunter-card{
+ background:linear-gradient(115deg,#0e3933f5,#071c1dfc 60%,#182826fa)!important;
+ border:1px solid #dbb16c!important;box-shadow:inset 0 0 0 3px #09211d,inset 0 0 0 4px #c4975029,0 5px 15px #0004
+}
+:root[data-bxh-theme=noel] .hc-refresh{display:flex;align-items:center;justify-content:flex-end;gap:8px;color:#b3cbc3;padding:3px 12px;font-size:13px}
+:root[data-bxh-theme=noel] .player-tabs{background:linear-gradient(110deg,#551828,#34131d 70%,#511424)!important;border-block:1px solid #c79a5c99}
+:root[data-bxh-theme=noel] .player-tab-btn{color:#ebdbd4}
+:root[data-bxh-theme=noel] .player-tab-btn.active{background:#f8cf7714!important;color:#ffe19b!important;border-color:#deb77575!important}
+:root[data-bxh-theme=noel] :is(.mood-station,.lobby-section,.player-entry-cards>button){background:linear-gradient(115deg,#103732ed,#051919ed)!important;border:1px solid #ccab6966!important;border-radius:9px}
+:root[data-bxh-theme=noel] .lobby-collapse-toggle{background:transparent!important}
+:root[data-bxh-theme=noel] .player-qr-checkin-dock{background:linear-gradient(transparent,#041514 24%)!important}
+:root[data-bxh-theme=noel] :is(.player-qr-checkin-button,[data-action=mood-open]){background:linear-gradient(110deg,#7c1629,#a22b39,#751328)!important;color:#ffebbd!important;border:1px solid #e2b767!important;box-shadow:inset 0 0 0 3px #490a1740,0 4px 14px #0004}
+html:root[data-bxh-theme=noel] body .player-shell.hc-shell > .topbar{height:clamp(170px,50vw,212px)!important;max-height:none!important;min-height:0!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;align-items:flex-start!important;padding:24px 14px!important;position:relative!important;background:transparent!important;border:0;box-shadow:none}
+html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar{
+ display:grid!important;--noel-logo:clamp(56px,16.4vw,68px);grid-template-columns:var(--noel-logo) 1fr!important;grid-template-rows:62px 46px!important;gap:9px!important;align-content:center!important;align-items:center!important;
+}
+html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar .header-account-controls{
+ display:flex;gap:7px;grid-area:2/1/3/3!important;position:static!important;justify-self:start!important;width:auto!important;transform:none!important;margin:0!important
+}
+html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar .brandtext{grid-area:1/2!important;width:136px!important}
+html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar .logo-wrap{grid-area:1/1!important;width:var(--noel-logo)!important;height:var(--noel-logo)!important}
+html:root[data-bxh-theme=noel] body .stickytop.player-shell.hc-shell header.topbar .logo{width:100%!important;height:100%!important;object-fit:contain}
+html:root[data-bxh-theme=noel] body .player-main{/* Size both layers from the viewport, independent of the lobby list. */
+ --scene:clamp(480px,130vw,580px);
+ background:linear-gradient(#02191835,#00171450 67%,#041817) center top/100% var(--scene) no-repeat,
+ var(--noel) center calc(var(--scene) * -.74)/auto calc(var(--scene) * 1.74) no-repeat #041817!important}
+html:root[data-bxh-theme=noel] body .lobby-tool-btn{background:#03201dea!important;border-color:#d6b47988!important}
+@media(max-width:459px){
+ :root[data-bxh-theme=noel] .stickytop.hc-shell{background:linear-gradient(90deg,#03181799 33%,transparent 56%),linear-gradient(180deg,transparent 130px,#031918 245px),var(--noel) center top/100% auto no-repeat #031918!important}
+}
+@media(min-width:460px){
+ :root[data-bxh-theme=noel] .stickytop.hc-shell{background:linear-gradient(180deg,transparent 140px,#031918 275px),linear-gradient(90deg,#031918 0%,#03191855 45%,#031918 calc(100% - 450px),transparent calc(100% - 275px)),var(--noel) right top/450px auto no-repeat,var(--noel) center 68%/cover no-repeat #031918!important}
+ html:root[data-bxh-theme=noel] body .player-main{--scene:max(650px,103vw)}
+}
+.nw-shop,.nw-head{width:100%;display:flex;flex-direction:column;align-items:start;position:relative;gap:8px;padding:22px 12px;border:1px solid #d2ad6c99;background:linear-gradient(90deg,#031918 0%,#031918ad 40%,transparent 75%),url('../../assets/noel.webp?v=20261216') center 17%/cover;color:#ffe7b4;border-radius:12px;text-align:left;margin-bottom:10px;cursor:pointer}
+.nw-shop b,.nw-head b{font-size:20px}.nw-head{padding:38px 12px}.nw-head button{position:absolute;right:4px;top:4px;width:44px;height:44px;border-radius:50%;background:#001713bc;color:white;border:0;font-size:24px}
+.nw-dialog{background:#052021;color:#fff1d2;padding:16px;width:min(92vw,390px);border-radius:16px;border:1px solid #d2ad6c}
+.nw-dialog::backdrop{background:#000b}.nw-dialog>button{display:block;width:100%;min-height:46px;margin-top:8px;background:#132e30;border:1px solid #caab74aa;color:#ffda94;border-radius:8px;cursor:pointer}
+.nw-dialog>button:first-of-type{background:#881e33;color:white}.nw-dialog>button:disabled{opacity:.55}
+
+.account-theme-card[data-theme="noel"] .account-theme-preview{
+ background:linear-gradient(135deg,#165245,#0a2824 52%,#8a2338);
+ border-color:#dbb46988;
+}
+/* Christmas lobby. The message track keeps its native press-to-pause behavior. */
+:root[data-bxh-theme=noel] .mood-station .mood-window {
+  background:linear-gradient(112deg,#571427 0%,#822039 52%,#591227 100%);
+  color:#fff8e1;
+  box-shadow:inset 0 0 0 1px #ebc47d99,inset 0 1px 7px #ffce951c;
+  text-shadow:0 1px 2px #420b18;
+}
+:root[data-bxh-theme=noel] .mood-window .mood-item b,
+:root[data-bxh-theme=noel] .mood-window .mood-result {color:#ffdf95}
+:root[data-bxh-theme=noel] .mood-window .mood-result b {color:#fff5d6}
+.noel-flurry{display:none}
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-bxh-theme=noel] .topbar:has(>.noel-flurry),
+  :root[data-bxh-theme=noel] .player-main:has(>.noel-flurry) {
+    position:relative;
+    isolation:isolate;
+  }
+  :root[data-bxh-theme=noel] .noel-flurry {
+    display:block;position:absolute;inset:0;overflow:hidden;
+    z-index:-1;pointer-events:none;user-select:none;
+    max-height:100svh;
+  }
+  :root[data-bxh-theme=noel] .noel-flurry::before,
+  :root[data-bxh-theme=noel] .noel-flurry::after {
+    content:"";position:absolute;inset:-264px -16px 0;
+    background-size:256px 264px;
+    background-image:
+      radial-gradient(circle at 8% 12%,#fff 0.7px,transparent 1.6px),
+      radial-gradient(circle at 37% 5%,#fff9de 0.9px,transparent 2px),
+      radial-gradient(circle at 73% 19%,#fff 0.8px,transparent 1.5px),
+      radial-gradient(circle at 20% 41%,#fff 1px,transparent 2px),
+      radial-gradient(circle at 54% 32%,#fff 0.6px,transparent 1.6px),
+      radial-gradient(circle at 90% 51%,#fffcf0 1px,transparent 1.9px),
+      radial-gradient(circle at 43% 63%,#fff 0.8px,transparent 1.4px),
+      radial-gradient(circle at 12% 83%,#fffff5 0.9px,transparent 1.9px),
+      radial-gradient(circle at 65% 77%,#fff 1px,transparent 2px),
+      radial-gradient(circle at 85% 91%,#fff 0.7px,transparent 1.4px);
+    opacity:.72;animation:noel-snowfall 6s linear infinite;
+  }
+  :root[data-bxh-theme=noel] .noel-flurry::before {
+    background-position:43px 117px;background-size:179px 264px;
+    animation-duration:12s;animation-delay:-4s;opacity:.45;
+  }
+  :root[data-bxh-theme=noel] .player-main>.noel-flurry{
+    max-height:var(--scene,100svh);
+    mask-image:linear-gradient(black 75%,transparent);
+    -webkit-mask-image:linear-gradient(black 75%,transparent);
+  }
+}
+@keyframes noel-snowfall {
+  0%{transform:translate(0,0)}
+  25%{transform:translate(8px,66px)}
+  50%{transform:translate(2px,132px)}
+  75%{transform:translate(-7px,198px)}
+  100%{transform:translate(0,264px)}
+}

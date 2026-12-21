@@ -1,0 +1,36 @@
+.bxh-lobby-welcome {
+  --edge-x: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --edge-y: max(12px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  position: fixed;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  isolation: isolate;
+  box-sizing: border-box;
+  width: min(432px, calc(100% - 2 * var(--edge-x)));
+  max-height: calc(100dvh - 2 * var(--edge-y));
+  overflow: auto;
+  margin: 0;
+  padding: 34px 20px 16px;
+  text-align: center;
+  border: 1px solid #a48a5e;
+  border-radius: 20px;
+  background: linear-gradient(155deg, rgba(73,57,38,.88), rgba(27,23,20,.83));
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 16px 48px #08060355, inset 0 1px 0 #fff4;
+  color: #fff8e9;
+  font-family: system-ui,sans-serif;
+}
+.bxh-lobby-welcome::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:url("../../assets/welcome-mark.jpg") center/contain no-repeat;filter:invert(1) sepia(1);mix-blend-mode:screen;opacity:.15}
+.bxh-lobby-welcome h2{margin:0;font-size:clamp(24px,6vw,36px);line-height:1.1}.bxh-lobby-welcome h2 span{display:block;color:#fbe0a0}
+.bxh-lobby-welcome p{margin:6px 0 14px}.bxh-lobby-welcome .welcome-message{animation:bxh-welcome-breathe 4.8s ease-in-out infinite}
+.bxh-lobby-welcome button{color:inherit;cursor:pointer;font:inherit}.bxh-lobby-welcome .welcome-close{position:absolute;top:2px;right:2px;width:44px;height:44px;background:none;border:0;font-size:24px;z-index:1}
+.bxh-lobby-welcome .welcome-actions{display:flex;justify-content:center;align-items:center;gap:18px}.bxh-lobby-welcome label{display:flex;align-items:center;gap:6px;min-height:44px}.bxh-lobby-welcome input{width:18px;height:18px;accent-color:#d4ab5d}.bxh-lobby-welcome .welcome-confirm{background:#e7c384;color:#231b13;border:0;border-radius:8px;padding:8px 18px;min-height:44px}
+.bxh-lobby-welcome footer{margin:8px 0 0;color:#dfc8a0;font-size:12px}
+@keyframes bxh-welcome-breathe{50%{opacity:.86}}
+@media(prefers-reduced-motion:reduce){.bxh-lobby-welcome .welcome-message{animation:none}}
+
+.bxh-lobby-welcome { display: flex; flex-direction: column; }
+.bxh-lobby-welcome .welcome-actions { order: 1; flex-direction: column; gap: 4px; }
+.bxh-lobby-welcome .welcome-confirm { width: min(100%, 224px); min-height: 48px; }
