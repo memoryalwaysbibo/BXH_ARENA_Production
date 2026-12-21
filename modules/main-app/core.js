@@ -9249,7 +9249,6 @@ function shouldDeferOfflineScoreSnapshot(remote){
 function revertMatchStartEntry(){
  const api=window.BXHRevertMatchStart,cloud=window.cloudSync;
  let adapter=cloud?.revertMatchStartV1;
- if(!api||(!adapter&&window.BXH_REVERT_MATCH_START_RELEASE_V1!==true))return null;
  const roomId=state.id,code=state.cloudCode,actorUid=currentAuthUid(),epoch=engagementSessionEpoch;
  if(!api||!code||!actorUid)return null;
  const snapshot=()=>({roomId:state.id,code:state.cloudCode,actorUid:currentAuthUid(),drawId:state.bracketDraw?.id,startedAt:state.startedAt,status:tournamentStatus()});
@@ -9257,10 +9256,14 @@ function revertMatchStartEntry(){
  if(!adapter&&window.BXH_REVERT_MATCH_START_RELEASE_V1===true){
   adapter=revertMatchStartContext?.key===key&&revertMatchStartContext.epoch===epoch&&revertMatchStartContext.cloud===cloud?revertMatchStartContext.adapter:cloud?.createRevertMatchStartV1Transport?.(snapshot);
  }
- if(!adapter||!['capability','submit','read','preview'].every(k=>typeof adapter[k]==='function'))return null;
+ let storage;try{storage=window.sessionStorage;}catch{}
+ if(!adapter||!['capability','submit','read','preview'].every(k=>typeof adapter[k]==='function')){
+  // Turning the feature off must not release an already-submitted operation.
+  if(!api.hasPending?.(storage,key,{code,roomId}))return null;
+  return {html:()=>'',blocked:()=>true,status:()=>({pending:true,transportUnavailable:true})};
+ }
  if(revertMatchStartContext?.key===key&&revertMatchStartContext.epoch===epoch&&revertMatchStartContext.adapter===adapter)return revertMatchStartContext.entry;
  const current=()=>state.id===roomId&&state.cloudCode===code&&currentAuthUid()===actorUid&&engagementSessionEpoch===epoch&&window.cloudSync===cloud&&(cloud.revertMatchStartV1===adapter||window.BXH_REVERT_MATCH_START_RELEASE_V1===true);
- let storage;try{storage=window.sessionStorage;}catch{}
  const entry=api.createEntry({key,storage,current,
   snapshot,
   capability:snapshot=>{
@@ -9304,6 +9307,7 @@ function prepareRevertMatchStartCapability(){
 }
 function revertMatchStartStatusHtml(){
  const entry=revertMatchStartEntry(),s=entry?.status();if(!entry?.blocked())return '';
+ if(s.transportUnavailable)return '<p role="status" aria-live="polite">撤銷結果待確認。雲端確認服務暫停，賽事操作仍鎖定。</p>';
  return '<p role="status" aria-live="polite">'+(s.busy?'雲端儲存中':'尚未確認撤銷結果，請先核對雲端狀態。')+'</p>'+
   (s.pending&&!s.busy?'<button class="btn btn-ghost" data-action="revert-match-start-check">確認雲端結果</button>':'');
 }
@@ -21255,8 +21259,8 @@ function handleAction(action, target){
     // Ignore stale clicks, modal dismissal, and underlying actions while the flow owns the screen.
     return;
   }
-  if(action==='revert-match-start-check'){if(typeof revertMatchStartEntry==='function')void revertMatchStartEntry()?.check();return;}
-  if(action==='revert-match-start'){if(typeof revertMatchStartEntry==='function')void revertMatchStartEntry()?.open();return;}
+  if(action==='revert-match-start-check'){if(typeof revertMatchStartEntry==='function')void revertMatchStartEntry()?.check?.();return;}
+  if(action==='revert-match-start'){if(typeof revertMatchStartEntry==='function')void revertMatchStartEntry()?.open?.();return;}
   if(typeof revertMatchStartEntry==='function'&&revertMatchStartEntry()?.blocked()){showToast('請先確認撤銷開賽的雲端結果。',true);return;}
   if((action==='draw-bracket'||action==='admin-force-draw')&&window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)){
     showToast("本場請使用「分組抽籤」",true);return;

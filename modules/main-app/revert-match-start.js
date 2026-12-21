@@ -57,8 +57,15 @@ function liveMirrorsAgree(result){
   a.registrationFlowVersion===3?b.registrationFlowVersion===3&&a.meta?.registrationFlowVersion===3&&b.meta?.registrationFlowVersion===3&&Number.isSafeInteger(a.registrationRosterRevision)&&a.registrationRosterRevision>=0&&a.registrationRosterRevision===b.registrationRosterRevision&&['open','closed','full','scheduled'].includes(result.privateRegistrationStatus)&&result.privateRegistrationStatus===result.publicRegistrationStatus&&a.meta.registrationStatus===result.privateRegistrationStatus
   :result.privateRegistrationStatus==='started'&&result.publicRegistrationStatus==='started');
 }
+const pendingKey=key=>'bxh-revert-start-pending-v1:'+key;
+function hasPending(storage,key,{code,roomId}){
+ try{
+  const request=JSON.parse(storage.getItem(pendingKey(key))||'null');
+  return !!request&&request.code===code&&request.roomId===roomId&&typeof request.operationId==='string'&&!!request.operationId;
+ }catch{return false;}
+}
 function createConfirmationController(ctx){
- const key='bxh-revert-start-pending-v1:'+ctx.key;
+ const key=pendingKey(ctx.key);
  let pending=null,busy=false,error='';
  try{pending=JSON.parse(ctx.storage.getItem(key)||'null');}catch{error='pending-storage-unavailable';}
  const change=()=>ctx.changed?.();
@@ -245,7 +252,7 @@ function renderButton(model){
  return '<button type="button" class="btn btn-danger" data-action="revert-match-start"'+(model.disabled?' disabled':'')+hint+'>'+model.label+'</button>';
 }
 function buttonHtml(input){return renderButton(buttonModel(input));}
-const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice,createEntry,createTransport,localScoreQuiescent,combineStartController});
+const api=Object.freeze({dialog:Object.freeze(dialog),remakeDialog,buttonModel,buttonHtml,confirmed,createConfirmationController,createRemakeChoice,createEntry,createTransport,localScoreQuiescent,combineStartController,hasPending});
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.BXHRevertMatchStart=api;
 })(typeof window!=='undefined'?window:globalThis);

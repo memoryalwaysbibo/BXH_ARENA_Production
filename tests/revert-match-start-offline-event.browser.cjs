@@ -109,6 +109,24 @@ export class ReCaptchaEnterpriseProvider{};
  assert(await revert.isDisabled());
  await check.click();
  await check.waitFor();
+ await page.evaluate(()=>{
+   window.__heldTransport=window.cloudSync.revertMatchStartV1;
+   delete window.cloudSync.revertMatchStartV1;
+   window.BXH_REVERT_MATCH_START_RELEASE_V1=false;
+   revertMatchStartContext=null;
+   render();
+ });
+ assert.match(await panel.textContent(),/雲端確認服務暫停/);
+ assert.equal(await check.count(),0);
+ assert.equal(await page.evaluate(()=>bracketCommitBlocked()&&peopleRosterMutationLocked()),true);
+ await offlineComplete({startedAt:null,drawnAt:null,bracketSize:0,matches:[]});
+ assert.equal(await page.evaluate(()=>state.startedAt),1000);
+ await page.evaluate(()=>{
+   window.cloudSync.revertMatchStartV1=window.__heldTransport;
+   render();
+ });
+ await check.click();
+ await check.waitFor();
  assert.equal(await page.evaluate(()=>window.__revertCalls.length),1);
  assert.equal(await page.evaluate(()=>state.startedAt),1000);
  assert.match(await panel.textContent(),/比賽中/);
