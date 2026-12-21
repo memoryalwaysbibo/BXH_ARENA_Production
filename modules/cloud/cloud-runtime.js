@@ -1454,9 +1454,14 @@
   window.cloudSync = {
     // No release flag is set by this candidate. A reviewed release can install
     // the adapter; the server must independently authorize every request.
-    createRevertMatchStartV1Transport(current){
-      if(window.BXH_REVERT_MATCH_START_RELEASE_V1!==true||!window.BXHRevertMatchStart)return null;
-      return window.BXHRevertMatchStart.createTransport({current,invoke:envelope=>callEngagementFunction('revertMatchStartV1',envelope,30000)});
+    createRevertMatchStartV1Transport(current,{readbackOnly=false}={}){
+      const enabled=()=>window.BXH_REVERT_MATCH_START_RELEASE_V1===true;
+      const allowReadback=()=>!enabled()&&window.BXH_REVERT_MATCH_START_READBACK_V1===true;
+      if(!window.BXHRevertMatchStart||!(readbackOnly?allowReadback():enabled()))return null;
+      return window.BXHRevertMatchStart.createTransport({current,invoke:envelope=>{
+        if(readbackOnly?(!allowReadback()||envelope.action!=='read'):!enabled())throw Error('feature-disabled');
+        return callEngagementFunction('revertMatchStartV1',envelope,30000);
+      }});
     },
     readPlayerHonorC(force=false){return callEngagementFunction('readPlayerHonorC',{force:force===true},120000);},
     async connect(){ return await tryInitFirebase(); },

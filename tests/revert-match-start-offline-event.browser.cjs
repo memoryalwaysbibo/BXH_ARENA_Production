@@ -34,8 +34,20 @@ export class ReCaptchaEnterpriseProvider{};
  const page=await browser.newPage({viewport:{width:1440,height:1100},serviceWorkers:'block'});page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(e.message));
  await page.exposeFunction('__fixtureQuery',r=>db.list(r.path).filter(([,v])=>(r.filters||[]).every(f=>!Array.isArray(f)||f[1]!=='=='||v[f[0]]===f[2])).map(([path,value])=>({path,value})));
  await page.exposeFunction('__fixtureRead',p=>db.read(p)||null);
+ let shutdownSnapshot=null,mirrorsAgree=false;
  await page.exposeFunction('__fixtureCall',async(name,payload,options)=>{
   calls.push({name,payload,options});
+  if(name==='revertMatchStartV1'){
+   assert.equal(payload.action,'read');
+   const req=payload.payload;
+   const snapshot=shutdownSnapshot;
+   assert(snapshot);
+   return {ok:true,receipt:{ok:true,code:req.code,roomId:req.roomId,operationId:req.operationId,
+    oldDrawId:req.drawId,drawId:snapshot.bracketDraw.id,drawRevision:2},
+    privateData:snapshot,publicData:{...snapshot,startedAt:mirrorsAgree?null:req.startedAt},
+    privatePhase:'waiting',publicPhase:mirrorsAgree?'waiting':'live',
+    privateRegistrationStatus:'closed',publicRegistrationStatus:'closed'};
+  }
   if(name==='refereeCertificateService'){const result=await service({auth:{uid:'admin'},data:payload});if(payload.action==='get'&&payload.targetUid===holdUid){notifyHeld();await new Promise(resolve=>releaseHeld=resolve);}return result;}
   if(name==='refereeCertificatePublicSummary')return pub({auth:{uid:'admin'},data:payload});
   if(name==='playerCardService')return payload.action==='search'?{ok:true,players:[{uid:'alice',name:'測試裁判',playerId:'FIXTURE'}],hasMore:false}:{ok:true,card:{uid:'alice',name:'測試裁判',playerId:'FIXTURE'}};
@@ -121,16 +133,28 @@ export class ReCaptchaEnterpriseProvider{};
  assert.equal(await page.evaluate(()=>bracketCommitBlocked()&&peopleRosterMutationLocked()),true);
  await offlineComplete({startedAt:null,drawnAt:null,bracketSize:0,matches:[]});
  assert.equal(await page.evaluate(()=>state.startedAt),1000);
- await page.evaluate(()=>{
-   window.cloudSync.revertMatchStartV1=window.__heldTransport;
-   render();
- });
+ shutdownSnapshot=await page.evaluate(()=>({
+   ...state,startedAt:null,drawnAt:null,bracketSize:0,matches:[],courtAssignments:{},rosterLocked:false,
+   meta:{...state.meta,registrationStatus:'closed'},
+   bracketDraw:{id:'shutdown-reverted',revision:2,cancelled:true},updatedAt:2000
+ }));
+ await page.evaluate(()=>{window.BXH_REVERT_MATCH_START_READBACK_V1=true;render();});
+ assert.equal(await revert.count(),0);
+ assert.equal(calls.filter(c=>c.name==='revertMatchStartV1').length,0);
  await check.click();
+ await page.waitForFunction(()=>window.__fixtureCompletions?.filter(c=>c.name==='revertMatchStartV1').length===1);
  await check.waitFor();
+ assert.equal(await page.evaluate(()=>bracketCommitBlocked()&&state.startedAt===1000),true);
+ mirrorsAgree=true;
+ await check.click();
+ await page.waitForFunction(()=>state.startedAt===null&&!peopleRosterMutationLocked()&&!bracketCommitBlocked());
+ assert.equal(await check.count(),0);
+ assert.equal(await revert.count(),0);
  assert.equal(await page.evaluate(()=>window.__revertCalls.length),1);
- assert.equal(await page.evaluate(()=>state.startedAt),1000);
- assert.match(await panel.textContent(),/比賽中/);
+ const readonlyCalls=calls.filter(c=>c.name==='revertMatchStartV1');
+ assert.deepEqual(readonlyCalls.map(c=>c.payload.action),['read','read']);
+ assert.equal(readonlyCalls[0].payload.payload.operationId,readonlyCalls[1].payload.payload.operationId);
  assert.equal(external.length,0,external.join(','));
- console.log('PASS original management panel: current offline result applies; stale and pending results stay fenced');
+ console.log('PASS original management panel: stale results stay fenced; shutdown readback unlocks only after matched mirrors');
  } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

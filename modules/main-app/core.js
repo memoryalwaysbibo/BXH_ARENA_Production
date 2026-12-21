@@ -9253,17 +9253,22 @@ function revertMatchStartEntry(){
  if(!api||!code||!actorUid)return null;
  const snapshot=()=>({roomId:state.id,code:state.cloudCode,actorUid:currentAuthUid(),drawId:state.bracketDraw?.id,startedAt:state.startedAt,status:tournamentStatus()});
  const key=JSON.stringify([actorUid,code,roomId]);
- if(!adapter&&window.BXH_REVERT_MATCH_START_RELEASE_V1===true){
-  adapter=revertMatchStartContext?.key===key&&revertMatchStartContext.epoch===epoch&&revertMatchStartContext.cloud===cloud?revertMatchStartContext.adapter:cloud?.createRevertMatchStartV1Transport?.(snapshot);
- }
  let storage;try{storage=window.sessionStorage;}catch{}
+ const releaseEnabled=()=>window.BXH_REVERT_MATCH_START_RELEASE_V1===true;
+ const readbackEnabled=()=>!releaseEnabled()&&window.BXH_REVERT_MATCH_START_READBACK_V1===true;
+ const readbackOnly=!adapter&&readbackEnabled()&&api.hasPending?.(storage,key,{code,roomId})===true;
+ if(!adapter&&(releaseEnabled()||readbackOnly)){
+  const previous=revertMatchStartContext;
+  const same=previous?.key===key&&previous.epoch===epoch&&previous.cloud===cloud&&previous.readbackOnly===readbackOnly;
+  adapter=same?previous.adapter:cloud?.createRevertMatchStartV1Transport?.(snapshot,{readbackOnly});
+ }
  if(!adapter||!['capability','submit','read','preview'].every(k=>typeof adapter[k]==='function')){
   // Turning the feature off must not release an already-submitted operation.
   if(!api.hasPending?.(storage,key,{code,roomId}))return null;
   return {html:()=>'',blocked:()=>true,status:()=>({pending:true,transportUnavailable:true})};
  }
  if(revertMatchStartContext?.key===key&&revertMatchStartContext.epoch===epoch&&revertMatchStartContext.adapter===adapter)return revertMatchStartContext.entry;
- const current=()=>state.id===roomId&&state.cloudCode===code&&currentAuthUid()===actorUid&&engagementSessionEpoch===epoch&&window.cloudSync===cloud&&(cloud.revertMatchStartV1===adapter||window.BXH_REVERT_MATCH_START_RELEASE_V1===true);
+ const current=()=>state.id===roomId&&state.cloudCode===code&&currentAuthUid()===actorUid&&engagementSessionEpoch===epoch&&window.cloudSync===cloud&&(cloud.revertMatchStartV1===adapter||(readbackOnly?readbackEnabled():releaseEnabled()));
  const entry=api.createEntry({key,storage,current,
   snapshot,
   capability:snapshot=>{
@@ -9293,7 +9298,7 @@ function revertMatchStartEntry(){
   success:()=>{publicTournamentsCache=null;myRegistrationsCache=null;resetAdminRegistrationsCache();activeTab='people';peopleRosterSection='bracket';render();showToast('撤銷開賽成功');},
   rejected:()=>showToast('雲端已拒絕撤銷開賽，已核對原賽事狀態。',true),warn:message=>showToast(message,true)
  });
- revertMatchStartContext={key,epoch,cloud,adapter,entry,current,snapshot,requested:null};return entry;
+ revertMatchStartContext={key,epoch,cloud,adapter,entry,current,snapshot,readbackOnly,requested:null};return entry;
 }
 // One capability request when the operator enters a particular live draw's
 // existing management panel. No polling, listener or render-driven retry.
