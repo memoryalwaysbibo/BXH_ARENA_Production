@@ -78,5 +78,6 @@ function render(count,loading=false){
    await page.close();
   }
   console.log('PASS 36 layouts: full header at scroll top, last panel reachable, no horizontal overflow (2 themes × 6 viewports × 3 registration states).');
+  await require('./v19-registration-final-visual.cjs').run(browser,process.env.BXH_LAYOUT_SCREENSHOTS);
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

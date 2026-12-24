@@ -14477,15 +14477,21 @@ const {renderPlayerCommunityHostTab,renderCommunityCreateScreen,renderCommunityR
 
 const {REGISTRATION_STATUS_VALUES,REGISTRATION_STATUS_COMPAT,normalizeRegistrationStatusValue,normalizeDateTime,registrationCountdownText,registrationCountdownUrgency}=window.BXHRegistrationUtils;
 // Split the existing formatter's display output only; do not independently calculate time.
-function registrationDetailCountdownParts(text){
+function registrationDetailCountdownParts(text,markup=false){
  const m=/^(?:(\d+天) )?(\d{2}:\d{2}:\d{2})$/.exec(text);
- return m?{day:m[1]||"",clock:m[2],message:false}:{day:"",clock:text,message:true};
+ const parts=m?{day:m[1]||"",clock:m[2],message:false}:{day:"",clock:text,message:true};
+ if(markup){
+  parts.dayValue=m?(m[1]||"0").replace(/天$/,"").padStart(2,"0"):"00";
+  parts.clockMarkup=m?m[2].split(":").map((value,i)=>'<span class="registration-clock-digit" data-clock-unit="'+["時","分","秒"][i]+'">'+value+'</span>').join('<span class="registration-clock-separator" aria-hidden="true">:</span>'):null;
+ }
+ return parts;
 }
 function renderRegistrationCountdown(code,openAt,detail=false){
  const at=normalizeDateTime(openAt);if(at==null)return '';
  const text=registrationCountdownText(at);
- const parts=detail?registrationDetailCountdownParts(text):null;
- return `<span class="hint">距離開放時間為台灣時間 ${esc(new Date(at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))} 開放倒數 </span><span class="registration-countdown" data-registration-countdown="${at}" data-urgency="${registrationCountdownUrgency(at)}" data-code="${esc(code)}"${detail?' data-registration-detail-clock="1" data-clock-message="'+parts.message+'"':''}>${detail?'<span class="registration-clock-day"'+(parts.day?'':' hidden')+'>'+esc(parts.day)+'</span><span class="registration-clock-value">'+esc(parts.clock)+'</span>':esc(text)}</span>`;
+ if(!detail)return `<span class="hint">距離開放時間為台灣時間 ${esc(new Date(at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))} 開放倒數 </span><span class="registration-countdown" data-registration-countdown="${at}" data-urgency="${registrationCountdownUrgency(at)}" data-code="${esc(code)}">${esc(text)}</span>`;
+ const parts=registrationDetailCountdownParts(text,true);
+ return `<span class="registration-countdown" data-registration-countdown="${at}" data-urgency="${registrationCountdownUrgency(at)}" data-code="${esc(code)}" data-registration-detail-clock="1" data-clock-message="${parts.message}"><span class="registration-clock-day" data-day-value="${parts.dayValue}"${parts.day?'':' hidden'}>${esc(parts.day)}</span><span class="registration-clock-zero-day" aria-hidden="true">00</span><span class="registration-clock-value">${parts.clockMarkup||esc(parts.clock)}</span></span><span class="hint tournament-v19-clock-opening">開放時間　${esc(new Date(at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))}（台灣）</span>`;
 }
 function tickRegistrationCountdowns(){
  if(document.hidden)return;
@@ -14495,7 +14501,13 @@ function tickRegistrationCountdowns(){
   const at=Number(el.getAttribute('data-registration-countdown'));const compact=el.getAttribute('data-lobby-compact-countdown')==='1';const text=compact?(at<=Date.now()?'確認中':registrationCountdownText(at).replace(/^00:/,'')):registrationCountdownText(at);
   const detail=el.getAttribute('data-registration-detail-clock')==='1';
   const day=detail?el.querySelector('.registration-clock-day'):null,clock=detail?el.querySelector('.registration-clock-value'):null;
-  if(day&&clock){const parts=registrationDetailCountdownParts(text);day.hidden=!parts.day;if(day.textContent!==parts.day)day.textContent=parts.day;if(clock.textContent!==parts.clock)clock.textContent=parts.clock;el.dataset.clockMessage=String(parts.message);}
+  if(day&&clock){
+   const parts=registrationDetailCountdownParts(text,true);day.hidden=!parts.day;
+   if(day.textContent!==parts.day)day.textContent=parts.day;
+   if(day.getAttribute?.("data-day-value")!==parts.dayValue)day.setAttribute?.("data-day-value",parts.dayValue);
+   if(clock.textContent!==parts.clock){clock.textContent=parts.clock;if(!parts.message)clock.innerHTML=parts.clockMarkup;}
+   el.dataset.clockMessage=String(parts.message);
+  }
   else el.textContent=text;
   el.dataset.urgency=registrationCountdownUrgency(at);
   if(at<=Date.now()&&!el.dataset.expired){el.dataset.expired='true';expired=true;}
@@ -15819,7 +15831,7 @@ function renderTournamentDetailScreen(){
     const participantCards=activeMyRegs.map(row=>{
       const statusLabel=t.registrationSelection?.status==='drawing'?'抽籤處理中':t.registrationSelection?.status==='open'||row.status==='pending_draw'?'待抽籤':row.status==='confirmed'?'正取':'備取'+(row.waitRank?'第 '+row.waitRank+' 位（原始順位）':'');
       const participantName=row.participantName||row.displayName||row.realName||(!row.familyPlayerId?(userProfile?.displayName||userProfile?.realName):'家庭選手')||'參賽者';
-      return '<div class="stat-box"><div class="label">'+esc(participantName)+'</div><div class="value small">'+esc(statusLabel)+'</div></div>';
+      return '<div class="stat-box tournament-v19-registered-row" data-registration-row-status="'+esc(row.status)+'"><div class="label">'+esc(participantName)+'</div><div class="value small">'+esc(statusLabel)+'</div></div>';
     }).join('');
     const acceptingMore=additionalRegistrationAvailable&&!t.eventCancelled&&(effStatus==="open"||effStatus==="full")&&isLoggedIn&&!profileIncomplete;
     const addSelfButton=acceptingMore&&!hasSelfRegistration?`<button class="btn btn-primary" data-action="submit-tournament-registration" data-participant-mode="self" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${selfEntryLabel}</button>`:'';
@@ -15831,7 +15843,7 @@ function renderTournamentDetailScreen(){
         <div class="registration-result-grid">${participantCards}</div>
         ${requiresCheckin?`<div class="registration-next-step"><b>下一步｜現場繳費與報到</b><br>活動當日請向工作人員完成繳費；每位參賽者都要由工作人員確認報到後，才會正式進入對戰名單。</div>`:''}
         ${acceptingMore&&(addSelfButton||childRegistrationAllowed)?ageConfirmation:''}
-        <div class="btn-row" style="margin-top:12px;">${addSelfButton}${addChildButton}</div>
+        <div class="btn-row tournament-v19-registration-options" style="margin-top:12px;">${addSelfButton}${addChildButton}</div>
         <div class="registration-result-actions">${canCancel?`<button class="btn btn-sm registration-cancel-link" data-action="cancel-my-registration" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${activeMyRegs.length>1?'取消其中一位報名':'取消這場報名'}</button>`:`<span class="hint">${t.cancellationDeadline?"已超過取消期限，無法取消":"目前無法取消報名"}</span>`}</div>
       </div>
     `;
@@ -15905,13 +15917,16 @@ function renderTournamentDetailScreen(){
 
   const boundaryState=typeof tournamentDetailBoundaryState!=="undefined"?tournamentDetailBoundaryState:null;
   if(boundaryState?.code===code&&(boundaryState.pending||boundaryState.failed)){
-    actionHtml=boundaryState.pending?'<div class="tournament-v12-countdown" role="status">時間已到，確認報名狀態中…</div>':`<button class="btn btn-ghost" data-action="reload-tournament-detail" data-code="${esc(code)}">狀態確認失敗，重新整理</button>`;
+    actionHtml=boundaryState.pending?'<div class="tournament-v12-countdown tournament-v19-clock-wait" role="status"><span aria-hidden="true">◷</span><span>時間已到，確認報名狀態中…</span></div>':`<button class="btn btn-ghost" data-action="reload-tournament-detail" data-code="${esc(code)}">狀態確認失敗，重新整理</button>`;
   }
   const quotaLabel=t.registrationSelection?'報名／參賽名額':(isTeamBattle?'正取隊伍':'正取名額');
   const quotaValue=unlimitedCapacity?`${participantCount} 人已報名／不限人數`:t.registrationSelection?`${t.registeredCount||0} 人報名（不限額）／正取 ${t.registrationSelection.capacity} 人`:`${participantCount} / ${t.capacity||0}`;
   const quotaRemaining=unlimitedCapacity||t.registrationSelection?"":`剩餘 ${confirmedRemaining}${isTeamBattle?" 隊":" 人"}`;
   const waitValue=t.waitlistEnabled?`${t.waitlistCount||0} / ${t.waitlistCapacity||0}`:"未開放備取";
   const waitRemaining=t.waitlistEnabled?`剩餘 ${waitlistRemaining}${isTeamBattle?" 隊":" 人"}`:"";
+  // Native progress elements mirror the already displayed counts; never affect admission.
+  const confirmedProgress=!unlimitedCapacity&&!t.registrationSelection&&Number.isSafeInteger(Number(t.capacity))&&Number(t.capacity)>0&&Number.isSafeInteger(participantCount)&&participantCount>=0?`<progress class="arena-entry-progress tournament-v19-quota-progress" aria-label="正取名額使用量" value="${Math.max(0,Math.min(participantCount,Number(t.capacity)))}" max="${Number(t.capacity)}"></progress>`:"";
+  const waitProgress=t.waitlistEnabled&&Number.isSafeInteger(Number(t.waitlistCapacity))&&Number(t.waitlistCapacity)>0&&Number.isSafeInteger(t.waitlistCount||0)&&(t.waitlistCount||0)>=0?`<progress class="arena-entry-progress tournament-v19-quota-progress" aria-label="備取名額使用量" value="${Math.max(0,Math.min(t.waitlistCount||0,Number(t.waitlistCapacity)))}" max="${Number(t.waitlistCapacity)}"></progress>`:"";
   const viewUnknown=boundaryState?.code===code&&(boundaryState.failed||boundaryState.pending);
   const displayStatus=viewUnknown?(boundaryState.failed?"unconfirmed":"checking"):tournamentDetailError?"unconfirmed":registrationViewStatus;
   const displayLabel=({unconfirmed:"狀態待確認",checking:"狀態確認中","waitlist-open":"正取已滿・備取開放",unavailable:"尚未開放"})[displayStatus]||REGISTRATION_STATUS_LABELS[displayStatus]||displayStatus;
@@ -15922,20 +15937,19 @@ function renderTournamentDetailScreen(){
     <div class="tournament-v19-pagehead"><div class="arena-entry-title">${publicTournamentRegistrationLocked(t)?"賽事詳情":"賽事報名"}</div>
     ${publicTournamentRegistrationLocked(t)?"":`<button class="btn btn-ghost tournament-v12-back" data-action="back-to-find-events">← 返回賽事列表</button>`}</div>
     <div class="panel tournament-detail-panel tournament-summary-panel tournament-info-panel">
-      <div class="arena-entry-head">
+      <div class="arena-entry-head tournament-v19-event-heading">
       ${/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/bxh-arena\.firebasestorage\.app\/o\/room-(covers|posters)%2F/i.test(t.coverUrl||t.posterUrl||"")?`<img class="arena-entry-cover" src="${esc(t.coverUrl||t.posterUrl)}" alt="活動海報" referrerpolicy="no-referrer">`:""}
-      <div class="tournament-v12-title"><div class="panel-title">${esc(t.name||code)}</div><span class="badge badge-metal tournament-v19-status" data-registration-view-status="${esc(displayStatus)}">${esc(displayLabel)}</span></div>
+      <div class="tournament-v19-event-copy"><div class="tournament-v12-title"><div class="panel-title">${esc(t.name||code)}</div><span class="badge badge-metal tournament-v19-status" data-registration-view-status="${esc(displayStatus)}">${esc(displayLabel)}</span></div>
       <div class="tournament-v12-meta"><span>${esc(code)}</span><span>${esc(TARGET_GROUP_LABELS[t.targetGroup]||"公開組")}</span><span>${esc(publicEventLifecycleStatus(t).label)}</span></div>
-      <div class="arena-venue">${esc([typeof t.startAt==='number'?formatTournamentDetailDateTime(t.startAt):t.startAt,publicVenue.name||t.location].filter(Boolean).join("　│　"))}</div></div>
+      <div class="arena-venue">${esc([typeof t.startAt==='number'?formatTournamentDetailDateTime(t.startAt):t.startAt,publicVenue.name||t.location].filter(Boolean).join("　│　"))}</div></div></div>
       <div class="grid tournament-v12-two">
         <div class="stat-box"><div class="label">日期</div><div class="value small">${esc(t.eventDate||"—")}</div></div>
         <div class="stat-box"><div class="label">報名費</div><div class="value small">${t.fee!=null?esc(String(t.fee))+" 元":"免費"}</div></div>
       </div>
       <div class="grid tournament-v12-two tournament-v12-quota">
-        <div class="stat-box"><div class="label">${quotaLabel}</div><div class="value">${esc(quotaValue)}</div><p class="hint">${esc(quotaRemaining)}</p></div>
-        <div class="stat-box"><div class="label">${isTeamBattle?"備取隊伍":"備取名額"}</div><div class="value">${esc(waitValue)}</div><p class="hint">${esc(waitRemaining)}</p></div>
+        <div class="stat-box"><div class="label">${quotaLabel}</div><div class="value">${esc(quotaValue)}</div>${confirmedProgress}<p class="hint">${esc(quotaRemaining)}</p></div>
+        <div class="stat-box"><div class="label">${isTeamBattle?"備取隊伍":"備取名額"}</div><div class="value">${esc(waitValue)}</div>${waitProgress}<p class="hint">${esc(waitRemaining)}</p></div>
       </div>
-      ${!unlimitedCapacity&&!t.registrationSelection&&Number(t.capacity)>0&&Number.isSafeInteger(t.confirmedCount)?`<progress class="arena-entry-progress" aria-label="正取名額使用量" value="${Math.max(0,Math.min(t.confirmedCount,t.capacity))}" max="${Number(t.capacity)}"></progress>`:""}
       <div class="tournament-v12-action">${tournamentDetailBusy?'<p class="arena-check" role="status">正在確認報名資料，請稍候…</p>':""}${actionHtml}</div>
     </div>
     <div class="panel tournament-detail-panel tournament-info-panel">
