@@ -1,0 +1,41 @@
+name: V19 Registration Visual Evidence One Shot
+on:
+  push:
+    branches: [v19-registration-visual-20261224-once]
+    paths:
+      - '.github/workflows/v19-registration-visual-once.yml'
+      - 'tests/e2e/v19-registration-visual-once.cjs'
+permissions:
+  contents: read
+jobs:
+  visual-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble@sha256:b27e719ecbfef153e13fd24e8341736733bf2658b229677eb21ff57ff5d7fb29
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Isolated Playwright package
+        run: npm install --prefix "$RUNNER_TEMP/v19-playwright" --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0
+      - name: Fixed renderer visual matrix
+        run: |
+          NODE_PATH="$RUNNER_TEMP/v19-playwright/node_modules" node tests/e2e/v19-registration-visual-once.cjs
+      - name: Enforce evidence size fence
+        id: fence
+        if: always()
+        shell: bash
+        run: |
+          set -eu
+          test -s test-results/v19-visual-only/measurements.json
+          test "$(du -sb test-results/v19-visual-only | cut -f1)" -le 20000000
+      - name: Preserve synthetic screenshots and measurements
+        if: ${{ always() && steps.fence.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v19-registration-visual-once
+          path: test-results/v19-visual-only/
+          retention-days: 1
+          if-no-files-found: error
