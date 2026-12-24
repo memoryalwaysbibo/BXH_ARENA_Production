@@ -3,10 +3,10 @@
 // synthetic room and clock, no Firebase/remote runtime, no product writes.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const root=path.resolve(__dirname,'../..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
-const pin='1fddcdcdbe30417d3aaeb2c22e0d19eea189c665'; // source base; candidate blobs below
+const pin='a7e46becebda176090ac4c08606c2080575a95e8'; // formal base for the A+B candidate blobs below
 const core=read('modules/main-app/core.js'),hash=s=>crypto.createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 assert.equal(hash(core),'799c63c9b4953fb07a1bf6ce58a45d491e4fb36e');
-assert.equal(hash(read('client-entrance-theme.css')),'40d25c8fe7b238178c79ccd343ea3386fabc0f6a');
+assert.equal(hash(read('client-entrance-theme.css')),'7749193e33260821fb4b5e7e5a6d91e4480d23a1');
 function fn(name){
  const m=new RegExp('^function '+name+'\\(','m').exec(core);assert(m,name);
  const start=m.index,line=core.slice(start,core.indexOf('\n',start));
@@ -55,7 +55,13 @@ function renderState(state){
  if(state==='registered')tournamentDetailMyRegs=[{status:'confirmed',participantName:'合成長姓名測試選手'},{status:'waitlist',participantName:'家庭合成選手',familyPlayerId:'child',waitRank:4}];
  document.body.innerHTML=renderTournamentDetailScreen();
 }
-window.v19Visual={renderState,setClock:n=>{clock=n;tickRegistrationCountdowns();},open,start,getRefreshes:()=>refreshes};
+// Separate A-only long registration fixture: all existing eight visual states remain unchanged.
+function renderScrollFenceState(){
+ renderState('registered');
+ tournamentDetailMyRegs=Array.from({length:8},(_,i)=>({status:'confirmed',participantName:'合成捲動驗收選手 '+(i+1),...(i?{familyPlayerId:'scroll-child-'+i}:{})}));
+ document.body.innerHTML=renderTournamentDetailScreen();
+}
+window.v19Visual={renderState,renderScrollFenceState,setClock:n=>{clock=n;tickRegistrationCountdowns();},open,start,getRefreshes:()=>refreshes};
 `;
 const sources=[logo[0],labels[0],read('modules/main-app/registration-utils.js'),
  'const {normalizeRegistrationStatusValue,normalizeDateTime,registrationCountdownText,registrationCountdownUrgency}=window.BXHRegistrationUtils;',
@@ -188,7 +194,67 @@ async function observe(page,theme,width,state,T){
  }
  T.status=T.errors||T.notRun?'ERROR':T.failed?'FAIL':'PASS';
 }
-const batch=sampleRecord('batch',0,'summary');
+// A-only scroll evidence deliberately does not change the original 288-sample verdict.
+ const scrollThemes=['gold','directive','noel','gundam'];
+ const scrollRows=scrollThemes.flatMap(theme=>report.widths.map(width=>({theme,width,status:'NOT_RUN',checks:[],metrics:{},errors:[]})));
+ report.scrollA={scope:'isolated browser scroll fence; not physical iOS Safari',rows:scrollRows,summary:null};
+ async function observeScrollFence(page,T){
+  function check(label,fn){try{fn();T.checks.push({label,status:'PASS'})}catch(e){T.checks.push({label,status:'FAIL',...errorText(e)})}}
+  function problem(label,e){T.errors.push({label,...errorText(e)})}
+  const snapshot=()=>page.evaluate(()=>{
+   const shell=document.querySelector('.auth-shell.tournament-v19-registration-shell');
+   const scroll=shell.querySelector(':scope > .auth-scroll'),art=shell.querySelector(':scope > .auth-bg-layer');
+   const r=art.getBoundingClientRect(),sheet=getComputedStyle(shell);
+   return {outerOverflow:sheet.overflowY,outerOverscroll:sheet.overscrollBehaviorY,innerOverflow:getComputedStyle(scroll).overflowY,innerOverscroll:getComputedStyle(scroll).overscrollBehaviorY,nativePan:getComputedStyle(scroll).touchAction,
+    artInert:[art,...art.querySelectorAll('*')].every(n=>getComputedStyle(n).pointerEvents==='none'),
+    pseudoInert:['::before','::after'].every(p=>getComputedStyle(shell,p).pointerEvents==='none'),
+    sheet:[r.x,r.y,r.width,r.height],outerTop:shell.scrollTop,documentTop:window.scrollY,top:scroll.scrollTop,height:scroll.clientHeight,extent:scroll.scrollHeight};
+  });
+  const fixed=(a,b)=>a.sheet.every((v,i)=>Math.abs(v-b.sheet[i])<=1)&&b.outerTop===0&&b.documentTop===0;
+  try{
+   await page.evaluate(()=>window.v19Visual.renderScrollFenceState());
+   await page.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(img=>img.decode().catch(()=>{})));for(const a of document.getAnimations()){try{Number.isFinite(a.effect.getComputedTiming().endTime)?a.finish():a.cancel();}catch{}}});
+   const scroll=page.locator('.auth-shell.tournament-v19-registration-shell > .auth-scroll');
+   T.metrics.start=await snapshot();
+   const a=T.metrics.start;
+   check('exactly inner vertical scroll owner; overscroll fences',()=>assert(a.outerOverflow==='hidden'&&a.outerOverscroll==='none'&&a.innerOverflow==='auto'&&a.innerOverscroll==='none'&&a.nativePan==='pan-y'));
+   check('decorative layers and pseudo art not hit targets',()=>assert(a.artInert&&a.pseudoInert));
+   check('long genuine detail starts scrollable and clear',()=>assert(a.extent>a.height&&a.top===0&&a.outerTop===0&&a.documentTop===0));
+   try{
+    await page.mouse.move(T.width/2,Math.min(310,a.height/2));
+    await page.mouse.wheel(0,-650);await page.waitForTimeout(80);
+    T.metrics.topEdge=await snapshot();
+    check('top overscroll does not displace background or parent',()=>assert(fixed(a,T.metrics.topEdge)&&T.metrics.topEdge.top===0));
+   }catch(e){problem('top edge input',e)}
+   try{
+    await page.mouse.wheel(0,460);
+    await page.waitForFunction(()=>document.querySelector('.auth-shell.tournament-v19-registration-shell > .auth-scroll').scrollTop>0,null,{timeout:3000});
+    T.metrics.middle=await snapshot();
+    check('ordinary wheel scroll advances content only',()=>assert(T.metrics.middle.top>0&&fixed(a,T.metrics.middle)));
+   }catch(e){problem('ordinary inner scroll',e)}
+   try{
+    await scroll.evaluate(n=>{n.scrollTop=n.scrollHeight;});
+    await page.mouse.move(T.width/2,Math.min(310,a.height/2));await page.mouse.wheel(0,650);await page.waitForTimeout(80);
+    T.metrics.bottomEdge=await snapshot();
+    check('bottom remains reachable and background fixed',()=>assert(Math.abs(T.metrics.bottomEdge.top-(T.metrics.bottomEdge.extent-T.metrics.bottomEdge.height))<=2&&fixed(a,T.metrics.bottomEdge)));
+   }catch(e){problem('bottom edge input',e)}
+   try{
+    const cancel=page.locator('.tournament-v12-action [data-action="cancel-my-registration"]:enabled');
+    const count=await cancel.count();
+    check('registered cancel is still present',()=>assert.equal(count,1));
+    if(count===1){
+     // Trial click verifies real hit target/actionability without invoking any transaction.
+     await cancel.click({trial:true,timeout:3000});
+     const bounds=await cancel.boundingBox();
+     check('cancel remains at least 44px',()=>assert(bounds&&bounds.height>=44));
+     check('cancel is actionable without transaction',()=>true);
+    }
+   }catch(e){problem('registered cancel actionability',e)}
+  }catch(e){problem('scroll-fence fixture/measurement',e)}
+  T.status=T.errors.length?'ERROR':T.checks.length!==9||T.checks.some(x=>x.status==='FAIL')?'FAIL':'PASS';
+  console.log('SCROLL_A sample',JSON.stringify(T));
+ }
+ const batch=sampleRecord('batch',0,'summary');
 try{
  for(const theme of themes)for(const width of report.widths){
   const pair={theme,width,samples:Object.fromEntries(states.map(state=>[state,sampleRecord(theme,width,state)])),noelAssetServed:false};
@@ -232,6 +298,10 @@ try{
     const T=pair.samples[state];
     try{await page.evaluate(s=>window.v19Visual.renderState(s),state)}catch(e){fail(T,'NOT_RUN','render independently requested state',e);continue}
     await observe(page,theme,width,state,T);
+    if(state==='registered'){
+     const A=scrollRows.find(x=>x.theme===theme&&x.width===width);
+     if(A)await observeScrollFence(page,A);
+    }
    }
   }catch(e){
    fail(batch,'ERROR','unexpected pair execution error '+theme+'/'+width,e);
@@ -252,6 +322,9 @@ finally{
  report.blockedExternal=[...new Set(report.blockedExternal)];report.missingLocal=[...new Set(report.missingLocal)];
  const samples=report.rows.flatMap(p=>Object.values(p.samples));report.summary={expectedSamples:expected,observedSamples:samples.filter(T=>T.metrics!==null).length,sampleStatuses:samples.reduce((o,T)=>(o[T.status]=(o[T.status]||0)+1,o),{}),...report.totals,passedAll:report.totals.failed===0&&report.totals.errors===0&&report.totals.notRun===0&&samples.length===expected&&samples.every(T=>T.status==='PASS')};
  console.log('VISUAL aggregate',JSON.stringify(report.summary));
+  for(const T of scrollRows)if(T.status==='NOT_RUN')T.errors.push({label:'scroll-fence scene not executed',message:'original context setup or registered observation was interrupted'});
+  report.scrollA.summary={expectedSamples:12,observedSamples:scrollRows.filter(T=>T.metrics.start).length,sampleStatuses:scrollRows.reduce((o,T)=>(o[T.status]=(o[T.status]||0)+1,o),{}),passedAll:scrollRows.length===12&&scrollRows.every(T=>T.status==='PASS')};
+  console.log('SCROLL_A aggregate',JSON.stringify(report.scrollA.summary));
  if(output){
   let bytes=Buffer.from(JSON.stringify(report));
   if(report.artifactBytes+bytes.length>cap){
@@ -265,6 +338,7 @@ finally{
  }
 }
 assert(report.summary.passedAll,'visual matrix has failed, errored or not-run observations; inspect measurements.json');
+ assert(report.scrollA.summary.passedAll,'A scroll fence has failed, errored or not-run observations; inspect scrollA in measurements.json');
 console.log('PASS 36 skin/width pairs; eight samples each; real embedded logo and countdown renderer/tick; external requests blocked. Synthetic room/context; not full live product or role authorization.');
 }
 module.exports={run};
