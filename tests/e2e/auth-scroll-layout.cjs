@@ -24,7 +24,7 @@ function render(count,loading=false){
   renderVenueNavigationMenu:()=>'',formatTournamentDetailDateTime:()=> '11/12 20:00',renderTournamentStandardTemplate:()=>'',renderModal:()=>'',
   TARGET_GROUP_LABELS:{open:'公開組'},TARGET_GROUP_DESCRIPTIONS:{open:'不限年齡，符合活動規則者皆可參加。'},FORMAT_LABELS:{single:'單淘汰賽'},REGISTRATION_STATUS_LABELS:{open:'開放報名'}
  });
- for(const name of ['authShellOpen','authBrandHeader','renderTournamentDetailScreen'])vm.runInContext(fn(name),ctx);
+ for(const name of ['authShellOpen','authBrandHeader','renderTournamentDetailBrand','renderTournamentDetailScreen'])vm.runInContext(fn(name),ctx);
  return ctx.renderTournamentDetailScreen();
 }
 (async()=>{
