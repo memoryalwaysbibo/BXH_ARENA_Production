@@ -34,7 +34,7 @@ function row(overrides = {}) {
 }
 
 function fresh(items, metadata = {}) {
-  return { ok: true, items, fromCache: false, hasPendingWrites: false, excluded: [], ...metadata };
+  return { ok: true, items, rawCount: items.length, fromCache: false, hasPendingWrites: false, excluded: [], ...metadata };
 }
 
 // This VM executes production coordinator/projection/status functions, not a
@@ -177,7 +177,7 @@ test('metadata-only server/cache/pending transitions change eligibility and sche
   const actions = () => h.actions(h.summary(items[0]), true);
   h.apply(items, { source: fresh(items, { fromCache: true }) }); h.frame();
   assert.doesNotMatch(actions(), />前往報名</);
-  assert.match(actions(), />查看資訊（報名狀態待確認）</);
+  assert.match(actions(), />查看資訊（待確認）</);
   assert.equal(h.apply(items, { source: fresh(items) }), true);
   assert.equal(h.frames.size, 1); h.frame();
   assert.match(actions(), />前往報名</);
@@ -195,7 +195,14 @@ test('missing eligibility fields and omitted rooms never preserve a false signup
   h.apply([missing], { source: fresh([missing]) }); h.frame();
   assert.doesNotMatch(h.actions(h.summary(missing), true), />前往報名</);
   h.apply([], { source: fresh([], { fromCache: true }) }); h.frame();
-  assert.deepEqual(Array.from(h.state().cache), [], 'Cache must remain faithful to the actual snapshot');
+  assert.equal(h.state().freshness,'unknown');
+  assert.equal(h.state().cache[0],missing,'Unconfirmed cache emptiness must not withdraw the last valid preview');
+  const preview=h.run('renderTournamentLobby({loggedIn:true})');
+  assert.match(preview,/上次公開列表預覽/);
+  assert.match(preview,/待確認/);
+  assert.doesNotMatch(preview,/前往報名|cancel-my-registration|lobby-roster-player|class="arena-quota"/);
+  h.apply([], { source: fresh([]) }); h.frame();
+  assert.deepEqual(Array.from(h.state().cache), [], 'Cache must remain faithful to the actual authoritative server snapshot');
   assert.doesNotMatch(h.run('renderTournamentLobby({loggedIn:true})'), /data-lobby-code=/);
 });
 

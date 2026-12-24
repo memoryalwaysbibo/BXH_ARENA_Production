@@ -4498,6 +4498,26 @@ button.btn-primary,
 }
 :root[data-bxh-theme="directive"] .auth-shell.tournament-v19-registration-shell{--v19-accent:#a05aff;--v19-accent-ink:#100a1c}
 .tournament-v19-registration-shell .auth-scroll{padding:max(10px,env(safe-area-inset-top,0px)) 14px max(20px,env(safe-area-inset-bottom,0px))!important}
+/* Registration detail has one vertical scroll owner. Theme rules must not
+   turn the art shell into a second scroller; keep native pan-y on auth-scroll. */
+.auth-shell.tournament-v19-registration-shell,
+:root[data-bxh-theme] .auth-shell.tournament-v19-registration-shell{
+  overflow:hidden!important;
+  overscroll-behavior:none;
+}
+.auth-shell.tournament-v19-registration-shell>.auth-scroll{
+  overscroll-behavior-y:none;
+}
+/* Decorative layers are never independent pointer/drag targets. */
+.auth-shell.tournament-v19-registration-shell>.auth-bg-layer,
+.auth-shell.tournament-v19-registration-shell>.auth-bg-layer *,
+.auth-shell.tournament-v19-registration-shell::before,
+.auth-shell.tournament-v19-registration-shell::after{
+  pointer-events:none!important;
+  -webkit-user-select:none;
+  user-select:none;
+}
+.auth-shell.tournament-v19-registration-shell>.auth-bg-layer img{-webkit-user-drag:none}
 .tournament-v19-registration-shell .auth-content{justify-content:flex-start;min-height:0}
 :root[data-bxh-theme="gundam"] .tournament-v19-registration-shell .auth-content{padding:0!important}
 .tournament-v19-registration-shell .tournament-detail-brand{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;align-self:stretch;min-height:48px;max-width:100%;padding:0;margin:0 0 6px;box-sizing:border-box;background:none!important;border:0!important;box-shadow:none!important;border-radius:0;text-align:left}

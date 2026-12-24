@@ -8,19 +8,20 @@ function sanitizeItem(t){
   ["code","visibility","lobbyListed","name","eventName","location","region","format","formatType","eventAuthority","ownerUid","tournamentPhase","registrationStatus","eventDate","date","startAt","registrationOpenAt","registrationCloseAt","updatedAt","confirmedCount","waitlistCount","capacity","bracketView"].forEach(k=>{if(t[k]!==undefined)out[k]=t[k]});
   return out;
 }
-function write(items){
+function write(items,owner){
   try{
     const st=storage();if(!st)return false;
     const safe=(Array.isArray(items)?items:[]).slice(0,MAX_ITEMS).map(sanitizeItem).filter(Boolean);
-    st.setItem(KEY,JSON.stringify({schema:SCHEMA,savedAt:Date.now(),items:safe}));
+    st.setItem(KEY,JSON.stringify({schema:SCHEMA,savedAt:Date.now(),items:safe,...(typeof owner==="string"?{owner}:{})}));
     return true;
   }catch(e){return false}
 }
-function read(){
+function read(owner){
   try{
     const st=storage();if(!st)return null;
     const raw=st.getItem(KEY);if(!raw)return null;
     const d=JSON.parse(raw);if(!d||d.schema!==SCHEMA||!Array.isArray(d.items))return null;
+    if(typeof owner==="string"&&d.owner!==owner)return null;
     const age=Date.now()-Number(d.savedAt||0);if(age<0||age>MAX_AGE_MS)return null;
     return {items:d.items,savedAt:Number(d.savedAt||0),age};
   }catch(e){return null}

@@ -4,7 +4,8 @@ const {readFileSync}=require('node:fs'),{runInNewContext}=require('node:vm');
 const {createMeasurement}=require('../modules/main-app/homepage-r2.js');
 const core=readFileSync(require('node:path').join(__dirname,'../modules/main-app/core.js'),'utf8');
 const slice=(a,b)=>{const start=core.indexOf(a),end=core.indexOf(b,start);assert(start>=0&&end>start);return core.slice(start,end);};
-const load=slice('  if(action==="load-public-tournaments" || action==="refresh-public-tournaments"){','    if(publicTournamentsLoading) return;')+'return;\n}';
+const load=slice('  if(action==="load-public-tournaments" || action==="refresh-public-tournaments"){','    if(publicTournamentsLoading||publicTournamentsReconcilePromise) return;')+'return;\n}';
+const bounded=slice('function boundedLobbyRead(', 'function rememberLobbyDetailReturn(');
 const filters=slice('  if(action==="apply-find-events-filter"){','  if(action==="toggle-find-events-filters"){');
 const tick=()=>new Promise(r=>setImmediate(r));
 function fixture(){
@@ -14,13 +15,14 @@ function fixture(){
  const sandbox={window:{BXHHomepageR2:{measurement:meter},cloudSync:{connect:()=>connection}},
   document:{getElementById:id=>({value:values[id]||''})},meter,findEventsFilters:{keyword:'',region:'',date:'',format:'all'},
   findEventsFiltersOpen:false,homepageR2Controller:null,homepageR2FallbackGeneration:-1,lobbyGeneration:1,
-  publicTournamentsLoading:false,beginCalls:0,controllerSwitches:0,
+  publicTournamentsLoading:false,publicTournamentsReconcilePromise:null,beginCalls:0,controllerSwitches:0,
+  LOBBY_READ_DEADLINE_MS:8000,setTimeout,clearTimeout,
   captureLobbyContext:()=>({generation:1}),lobbyContextIsCurrent:()=>true,
   cloudAvailable:()=>true,renderPreservingScroll:()=>{}};
  sandbox.homepageR2Eligible=()=>{const f=sandbox.findEventsFilters;return sandbox.homepageR2FallbackGeneration!==1&&!f.keyword&&!f.date&&!f.region&&(!f.format||f.format==='all');};
  sandbox.beginHomepageR2=()=>{sandbox.beginCalls++;if(!sandbox.homepageR2Eligible())return false;meter.start();return true;};
  sandbox.useR1HomepageForContext=reason=>{sandbox.controllerSwitches++;meter.finish(reason);};
- runInNewContext('function handleAction(action,target){\n'+load+'\n'+filters+'\n}',sandbox);
+ runInNewContext(bounded+'\nfunction handleAction(action,target){\n'+load+'\n'+filters+'\n}',sandbox);
  return {meter,sandbox,values,resolve,reject,act:(a)=>sandbox.handleAction(a,null)};
 }
 for(const [action,field] of [['apply-find-events-quick-search','fe-quick-search'],['apply-find-events-filter','fe-region']]){
