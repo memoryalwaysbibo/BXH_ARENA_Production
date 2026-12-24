@@ -4560,7 +4560,7 @@ button.btn-primary,
 .tournament-v19-registration-shell .registration-clock-day::after,.tournament-v19-registration-shell .registration-clock-zero-day::after,.tournament-v19-registration-shell .registration-clock-digit::after{display:block;color:#aeb5bd;font:500 11px/1.6 var(--font-d,sans-serif)}
 .tournament-v19-registration-shell .registration-clock-day::after,.tournament-v19-registration-shell .registration-clock-zero-day::after{content:"天"}
 .tournament-v19-registration-shell .registration-clock-day[hidden],.tournament-v19-registration-shell .registration-clock-zero-day{display:none!important}
-.tournament-v19-registration-shell .registration-clock-day[hidden]+.registration-clock-zero-day{display:block!important;font-size:clamp(22px,6.3vw,29px);line-height:1.15}
+.tournament-v19-registration-shell [data-registration-detail-clock="1"][data-clock-message="false"] .registration-clock-day[hidden]+.registration-clock-zero-day{display:block!important;font-size:clamp(22px,6.3vw,29px);line-height:1.15}
 .tournament-v19-registration-shell .registration-clock-value{display:grid;grid-column:2;grid-template-columns:repeat(3,minmax(0,1fr));min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums;word-break:normal;overflow-wrap:normal}
 .tournament-v19-registration-shell .registration-clock-digit{display:block;min-width:0;font-size:clamp(22px,6.3vw,29px);line-height:1.15;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tournament-v19-registration-shell .registration-clock-digit::after{content:attr(data-clock-unit)}

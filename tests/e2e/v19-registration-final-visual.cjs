@@ -6,7 +6,7 @@ const root=path.resolve(__dirname,'../..'),read=p=>fs.readFileSync(path.join(roo
 const pin='1fddcdcdbe30417d3aaeb2c22e0d19eea189c665'; // source base; candidate blobs below
 const core=read('modules/main-app/core.js'),hash=s=>crypto.createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 assert.equal(hash(core),'799c63c9b4953fb07a1bf6ce58a45d491e4fb36e');
-assert.equal(hash(read('client-entrance-theme.css')),'31656319aded04feb325bc124845f3346e86010f');
+assert.equal(hash(read('client-entrance-theme.css')),'709e73c755085d35273ba24cc5a462020a83eb74');
 function fn(name){
  const m=new RegExp('^function '+name+'\\(','m').exec(core);assert(m,name);
  const start=m.index,line=core.slice(start,core.indexOf('\n',start));
