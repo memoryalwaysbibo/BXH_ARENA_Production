@@ -5,7 +5,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'../..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const pin='d90791b925eea999e056b9822ac107c4ba450f16';
-assert.equal(cp.execFileSync('git',['rev-parse','HEAD^'],{cwd:root,encoding:'utf8'}).trim(),pin);
+// Trust only this checkout for these Git subprocesses; never write global config.
+const git=(...args)=>cp.execFileSync('git',['-c','safe.directory='+fs.realpathSync(root),...args],{cwd:root,encoding:'utf8'}).trim();
+assert.equal(git('rev-parse','HEAD^'),'6329f6c8c5a1599ad3b7c0982c5035e2a1a39056');
+assert.equal(git('rev-parse','HEAD~2'),pin);
+assert.deepEqual(git('diff','--name-only','--no-renames',pin,'HEAD','--').split('\n').sort(),[
+ '.github/workflows/v19-registration-visual-once.yml','tests/e2e/v19-registration-visual-once.cjs'
+]);
+git('diff','--quiet','HEAD','--');
 const core=read('modules/main-app/core.js'),hash=s=>crypto.createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 assert.equal(hash(core),'4cef650af20d36f9294725e477c4c1bb57bdcd5c');
 assert.equal(hash(read('client-entrance-theme.css')),'f67c27d41e9232b3b4817e7d3323cb8b59f849e1');

@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Isolated Playwright package
         run: npm install --prefix "$RUNNER_TEMP/v19-playwright" --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.55.0
