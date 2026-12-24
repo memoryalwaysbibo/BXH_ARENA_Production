@@ -42,7 +42,7 @@ async function openLobby(page, options = {}) {
   });
   await page.addInitScript(() => {
     const copy = value => JSON.parse(JSON.stringify(value));
-    const fresh = items => ({ ok: true, items: copy(items), fromCache: false, hasPendingWrites: false, excluded: [] });
+    const fresh = items => ({ ok: true, items: copy(items), rawCount: items.length, fromCache: false, hasPendingWrites: false, excluded: [] });
     const fixture = window.lobbyFixture = {
       rows: [], subscriptions: [], publicQueries: [], registrationQueries: [], detailReads: [], writes: [],
       holdPublic: false, holdRegistrations: false, registrations: [], authCallback: null,
@@ -159,7 +159,10 @@ async function openLobby(page, options = {}) {
       if (!subscription) throw Error('No active public subscription');
       subscription.callback({ ...fixture.fresh(rows), ...metadata });
     };
-    fixture.publish(fixture.rows, cached ? { fromCache: true } : {});
+    // The cached branch now models a prior trusted same-identity receipt.
+    // The safety check still exercises cache/pending metadata and no signup.
+    fixture.publish(fixture.rows);
+    if(cached)fixture.publish(fixture.rows,{fromCache:true});
     fixture.readState = () => ({ phase: appPhase, uid: currentAuthUid(), code: tournamentDetailCode,
       cache: publicTournamentsCache, registrations: myRegistrationsCache, loading: publicTournamentsLoading });
     const originalFlush = flushLobbyRender;
@@ -367,16 +370,16 @@ test('presentation-only changes patch without an updatedAt change', async ({ pag
 test('cached and pending snapshots cannot claim fresh signup eligibility', async ({ page }) => {
   await openLobby(page, { cached: true });
   await expandCard(page);
-  await expect(action(page)).toHaveText('查看資訊（報名狀態待確認）');
+  await expect(action(page)).toHaveText('查看資訊（待確認）');
   await page.evaluate(() => lobbyFixture.publish());
   await settle(page);
   await expect(action(page)).toHaveText('前往報名');
   await page.evaluate(() => lobbyFixture.publish(lobbyFixture.rows, { fromCache: true }));
   await settle(page);
-  await expect(action(page)).toHaveText('查看資訊（報名狀態待確認）');
+  await expect(action(page)).toHaveText('查看資訊（待確認）');
   await page.evaluate(() => lobbyFixture.publish(lobbyFixture.rows, { hasPendingWrites: true }));
   await settle(page);
-  await expect(action(page)).toHaveText('查看資訊（報名狀態待確認）');
+  await expect(action(page)).toHaveText('查看資訊（待確認）');
 });
 
 test('capacity and cutoff updates immediately withdraw signup wording', async ({ page }) => {
@@ -520,10 +523,16 @@ test('poster permission hooks and async control text survive unrelated count cha
   expect(await page.evaluate(() => lobbyFixture.writes)).toEqual([]);
 });
 
-test('missing-room cached snapshots withdraw old actions and keep the raw cache faithful', async ({ page }) => {
+test('missing-room cached snapshots withdraw old actions and authoritative snapshots remove the room', async ({ page }) => {
   await openLobby(page);
   await expandCard(page);
   await page.evaluate(() => lobbyFixture.publish(lobbyFixture.rows.slice(1), { fromCache: true }));
+  await settle(page);
+  await expect(card(page)).toHaveCount(1);
+  await expect(action(page)).toHaveText('查看資訊（待確認）');
+  await expect(card(page)).not.toContainText('剩 30 名');
+  await expect(card(page).locator('.lobby-direct-roster')).toHaveCount(0);
+  await page.evaluate(() => lobbyFixture.publish(lobbyFixture.rows));
   await settle(page);
   await expect(card(page)).toHaveCount(0);
   expect(await page.evaluate(() => lobbyFixture.readState().cache.some(row => row.code === 'BXH-FIXTURE-1'))).toBe(false);

@@ -2730,6 +2730,65 @@ let lobbyMountedContext="", lobbyTemplates=new WeakMap(), lobbyGestureTarget=nul
 let lobbyReleaseTimer=null, publicTournamentsDataRevision=0;
 const lobbyInputBindings=new WeakMap();
 let publicTournamentsFreshness="unknown", myRegistrationsOwner="", myRegistrationsRequest=0;
+let lobbyTrustedR1=null,lobbyReturnView=null;
+const LOBBY_READ_DEADLINE_MS=8000;
+// A public server receipt is an in-memory preview only, never a registration
+// authorization. Explicit invalidation, identity/role epoch change or age wins.
+function lobbyPersistentPreviewOwner(){
+  // Stable across a reload of the same verified identity; never use the
+  // persisted preview as a server receipt. Identity change wipes it below.
+  return JSON.stringify([currentAuthUid()||"",userProfile?.role||"",currentRole||"",userProfile?.active===false?"inactive":"active"]);
+}
+function validLobbyR1Preview(now=Date.now()){
+  return !!lobbyTrustedR1&&lobbyTrustedR1.owner===lobbyAuthKey()&&
+    lobbyTrustedR1.items===publicTournamentsCache&&now>=lobbyTrustedR1.at&&now-lobbyTrustedR1.at<=PUBLIC_TOURNAMENTS_RECONCILE_MS;
+}
+function clearLobbyR1Preview(){
+  lobbyTrustedR1=null;
+  publicTournamentsCache=null;publicTournamentsLastSignature="";publicTournamentsError=null;
+  publicTournamentsFreshness="unknown";publicTournamentsDataRevision++;
+}
+function boundedLobbyRead(context,work,deadline=LOBBY_READ_DEADLINE_MS){
+  let timer,expired=false;
+  const live=()=>!expired&&lobbyContextIsCurrent(context);
+  return Promise.race([
+    Promise.resolve().then(()=>work(live)),
+    new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(new Error("lobby-read-timeout"));},deadline);})
+  ]).finally(()=>clearTimeout(timer));
+}
+function rememberLobbyDetailReturn(){
+  lobbyReturnView=null;
+  if(!isTournamentLobbyVisible())return;
+  const root=document.querySelector("[data-lobby-root]");if(!root)return;
+  const scroll=root.closest(".auth-scroll");
+  lobbyReturnView={owner:lobbyAuthKey(),phase:appPhase,tab:appPhase==="guest-lobby"?guestActiveTab:playerActiveTab,
+    filters:{...findEventsFilters},filtersOpen:findEventsFiltersOpen,sections:{...lobbySectionExpanded},
+    expanded:[...root.querySelectorAll("details[data-lobby-code][open]")].map(el=>el.getAttribute("data-lobby-code")),
+    x:scroll?scroll.scrollLeft:window.scrollX,y:scroll?scroll.scrollTop:window.scrollY,returning:false};
+}
+function prepareLobbyDetailReturn(){
+  const saved=lobbyReturnView;
+  if(!saved||saved.owner!==lobbyAuthKey()||saved.phase!==appPhase||
+    saved.tab!==(appPhase==="guest-lobby"?guestActiveTab:playerActiveTab)){lobbyReturnView=null;return;}
+  findEventsFilters={...saved.filters};findEventsFiltersOpen=saved.filtersOpen;lobbySectionExpanded={...saved.sections};
+  saved.returning=true;
+}
+function restoreLobbyDetailReturn(app){
+  const saved=lobbyReturnView;
+  if(!saved?.returning)return false;
+  if(saved.owner!==lobbyAuthKey()||saved.phase!==appPhase||
+    saved.tab!==(appPhase==="guest-lobby"?guestActiveTab:playerActiveTab)){lobbyReturnView=null;return false;}
+  // R2 must re-confirm its server version. Never restore its stale cards.
+  if(publicTournamentsFreshness!=="server"&&(homepageR2Controller||homepageR2Eligible()||!validLobbyR1Preview()))return false;
+  const root=app.querySelector("[data-lobby-root]");if(!root)return false;
+  const scroll=root.closest(".auth-scroll");
+  for(const el of root.querySelectorAll("details[data-lobby-code]")){
+    if(saved.expanded.includes(el.getAttribute("data-lobby-code")))el.open=true;
+  }
+  if(scroll){scroll.scrollLeft=saved.x;scroll.scrollTop=saved.y;}
+  else window.scrollTo(saved.x,saved.y);
+  lobbyReturnView=null;return true;
+}
 let lobbyRegistrationBoundaryAt=Infinity;
 function lobbyAuthKey(){
   return [currentAuthUid()||"",userProfile?.role||"",currentRole||"",userProfile?.active===false?"inactive":"active",lobbyAuthEpoch].join("|");
@@ -2746,9 +2805,13 @@ function reconcileLobbyContext(){
     lobbyRenderPending=false;
     stopPublicTournamentsRealtime();
     publicTournamentsReconcilePromise=null;publicTournamentsLoading=false;
+    // A stopped stream cannot authorize current registration or roster state.
+    if(publicTournamentsFreshness==="server")publicTournamentsFreshness="unknown";
   }
   const owner=lobbyAuthKey();
   if(myRegistrationsOwner!==owner){
+    if(myRegistrationsOwner){clearLobbyR1Preview();lobbyReturnView=null;try{window.BXHLobbyFastCache?.clear();}catch{}}
+
     myRegistrationsOwner=owner;myRegistrationsRequest++;myRegistrationsFirstMatch=null;
     myRegistrationsCache=null;myRegistrationsLoading=false;myRegistrationsError=null;myRegistrationsTournamentInfo={};
     publicTournamentsFreshness="unknown";
@@ -2804,10 +2867,17 @@ function lobbyRegistrationStateKnown(t){
   return true;
 }
 function publicTournamentSourceState(source){
-  return source&&source.ok===true&&source.fromCache===false&&source.hasPendingWrites===false?"server":"unknown";
+  return source&&source.ok===true&&source.fromCache===false&&source.hasPendingWrites===false&&
+    !(!source.r2&&Array.isArray(source.items)&&source.items.length===0&&source.rawCount!==0)?"server":"unknown";
 }
-function markLobbySourceUnknown(){
+function markLobbySourceUnknown(reason){
   publicTournamentsRealtimeCanSkipPoll=false;
+  if(reason==="permission-denied"||reason==="failed-precondition"){
+    clearLobbyR1Preview();publicTournamentsCache=[];
+    try{window.BXHLobbyFastCache?.clear();}catch{}
+    publicTournamentsError=PUBLIC_TOURNAMENTS_ERROR_MESSAGES[reason]||PUBLIC_TOURNAMENTS_ERROR_MESSAGES.network;
+    requestLobbyRender();
+  }
   schedulePublicTournamentsReconcile();
   if(publicTournamentsFreshness!=="unknown"){publicTournamentsFreshness="unknown";requestLobbyRender();}
 }
@@ -2887,11 +2957,13 @@ function renderStableLobbyScreen(app,html){
   const context=captureLobbyContext(),fragment=document.createElement("template");fragment.innerHTML=html;
   if(!isTournamentLobbyVisible()||!fragment.content.querySelector("[data-lobby-root]")||lobbyMountedContext!==context.key||!app.querySelector("[data-lobby-root]")){
     app.innerHTML=html;lobbyTemplates=new WeakMap();rememberLobbyTemplate(app);
-    lobbyMountedContext=isTournamentLobbyVisible()?context.key:"";reconcileLobbyRosterWatches();return false;
+    lobbyMountedContext=isTournamentLobbyVisible()?context.key:"";
+    const restored=restoreLobbyDetailReturn(app);reconcileLobbyRosterWatches();return restored;
   }
   const focused=document.activeElement;
-  const anchor=[...app.querySelectorAll("[data-lobby-code]")].find(n=>n.getBoundingClientRect().bottom>0);
-  const anchorTop=anchor?.getBoundingClientRect().top,scrollX=window.scrollX,scrollY=window.scrollY;
+  const scrollHost=app.querySelector("[data-lobby-root]")?.closest(".auth-scroll");
+  const anchor=[...app.querySelectorAll("[data-lobby-code]")].find(n=>n.getBoundingClientRect().bottom>(scrollHost?.getBoundingClientRect().top||0));
+  const anchorTop=anchor?.getBoundingClientRect().top,scrollX=scrollHost?scrollHost.scrollLeft:window.scrollX,scrollY=scrollHost?scrollHost.scrollTop:window.scrollY;
   const hold=!!(lobbyGestureTarget&&lobbyGestureTarget.isConnected&&app.contains(lobbyGestureTarget));
   const patch={hold,deferred:false,cards:new Map([...app.querySelectorAll("[data-lobby-code]")].map(n=>[lobbyNodeKey(n),n]))};
   // An action removed by fresh state becomes inert immediately, even if its
@@ -2911,8 +2983,10 @@ function renderStableLobbyScreen(app,html){
   for(const card of app.querySelectorAll("details[data-lobby-roster-view][open]"))syncLobbyRosterView(card);
   if(focused?.isConnected&&app.contains(focused)&&document.activeElement!==focused)focused.focus?.({preventScroll:true});
   const delta=anchor?.isConnected?anchor.getBoundingClientRect().top-anchorTop:0;
-  if(delta||window.scrollY!==scrollY)window.scrollTo(scrollX,scrollY+delta);
+  if(scrollHost){if(delta||scrollHost.scrollTop!==scrollY){scrollHost.scrollLeft=scrollX;scrollHost.scrollTop=scrollY+delta;}}
+  else if(delta||window.scrollY!==scrollY)window.scrollTo(scrollX,scrollY+delta);
   if(patch.deferred)lobbyRenderPending=true;
+  restoreLobbyDetailReturn(app);
   reconcileLobbyRosterWatches();
   return true;
 }
@@ -2921,7 +2995,7 @@ function releaseLobbyGesture(){
   // Run after native activation/click; never move the target between down/up.
   lobbyReleaseTimer=setTimeout(()=>{lobbyReleaseTimer=null;lobbyGestureTarget=null;if(lobbyRenderPending)requestLobbyRender();},0);
 }
-document.addEventListener("pointerdown",e=>{if(isTournamentLobbyVisible()&&e.target.closest?.("[data-lobby-root]"))lobbyGestureTarget=e.target;},true);
+document.addEventListener("pointerdown",e=>{if(isTournamentLobbyVisible()&&e.target.closest?.("[data-lobby-root]")){if(lobbyReturnView?.returning)lobbyReturnView=null;lobbyGestureTarget=e.target;}},true);
 document.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&isTournamentLobbyVisible()&&e.target.closest?.("[data-lobby-root]"))lobbyGestureTarget=e.target;},true);
 document.addEventListener("pointerup",releaseLobbyGesture,true);
 document.addEventListener("pointercancel",releaseLobbyGesture,true);
@@ -3076,6 +3150,8 @@ function homepageR2Eligible(){
 }
 function clearHomepageR2View(){
   homepageR2DetailReads.clear();homepageR2PageVersion=null;
+  // R2 withdrawal/version invalidation stays fail-closed.
+  lobbyTrustedR1=null;
   publicTournamentsCache=null;publicTournamentsLastSignature=null;publicTournamentsFreshness="unknown";publicTournamentsDataRevision++;
 }
 function useR1HomepageForContext(reason="full_list"){
@@ -3136,17 +3212,27 @@ document.addEventListener("toggle",e=>{
 
 function applyPublicTournamentItems(items,{renderIfChanged=true,source=null}={}){
   const previousFreshness=publicTournamentsFreshness;
+  const server=publicTournamentSourceState(source)==="server";
+  // A cache/pending R1 receipt is not evidence that rooms disappeared. Keep
+  // only a still-valid same-identity public preview; all live actions use
+  // freshness and original gates. R2 never takes this branch.
+  if(!source?.r2&&!server&&validLobbyR1Preview()){
+    publicTournamentsFreshness="unknown";
+    if(previousFreshness!==publicTournamentsFreshness&&renderIfChanged&&isTournamentLobbyVisible())requestLobbyRender();
+    return previousFreshness!==publicTournamentsFreshness;
+  }
   if(source)publicTournamentsFreshness=publicTournamentSourceState(source);
-  const next=Array.isArray(items)?items:[];
+  const next=Array.isArray(items)&&(server||source?.r2)?items:[];
   const signature=publicTournamentListSignature(next);
   const changed=publicTournamentsCache===null || signature!==publicTournamentsLastSignature || previousFreshness!==publicTournamentsFreshness;
   publicTournamentsCache=next;
+  lobbyTrustedR1=!source?.r2&&server?{owner:lobbyAuthKey(),items:next,at:Date.now()}:null;
   lobbyRegistrationBoundaryAt=nextLobbyRegistrationBoundary(next);
   publicTournamentsDataRevision++;
   publicTournamentsLastSignature=signature;
   publicTournamentsError=null;
   publicTournamentsLastRefreshAt=Date.now();
-  try{ if(!source?.r2&&window.BXHLobbyFastCache) window.BXHLobbyFastCache.write(next); }catch(e){}
+  try{ if(!source?.r2&&server&&window.BXHLobbyFastCache) window.BXHLobbyFastCache.write(next,lobbyPersistentPreviewOwner()); }catch(e){}
   if(changed && renderIfChanged && isTournamentLobbyVisible())requestLobbyRender();
   return changed;
 }
@@ -3193,18 +3279,21 @@ async function reconcilePublicTournamentsNow(reason="manual"){
   if(homepageR2Controller){await homepageR2Controller.refresh();return true;}
   if(homepageR2Eligible()&&isTournamentLobbyVisible()){handleAction("load-public-tournaments",{getAttribute:()=>null});return true;}
   if(publicTournamentsReconcilePromise)return publicTournamentsReconcilePromise;
-  if(!isTournamentLobbyVisible())return false;
+  if(publicTournamentsLoading||!isTournamentLobbyVisible())return false;
   const revision=publicTournamentsDataRevision;
   const healthyReceipt=publicTournamentsRealtimeHealthyReceipt;
   const superseded=()=>reason==="timer"&&healthyReceipt!==publicTournamentsRealtimeHealthyReceipt&&shouldSkipLobbyIdlePoll();
   publicTournamentsReconcilePromise=(async()=>{
     try{
-      if(window.cloudSync&&window.cloudSync.connect)await window.cloudSync.connect();
-      if(!lobbyContextIsCurrent(context)||!cloudAvailable()||!window.cloudSync?.queryPublicTournaments)return false;
-      const result=await window.cloudSync.queryPublicTournaments();
-      if(!lobbyContextIsCurrent(context)||revision!==publicTournamentsDataRevision||superseded())return false;
+      const result=await boundedLobbyRead(context,async live=>{
+        if(window.cloudSync&&window.cloudSync.connect)await window.cloudSync.connect();
+        if(!live()||!cloudAvailable()||!window.cloudSync?.queryPublicTournaments)return null;
+        if(revision!==publicTournamentsDataRevision||superseded())return null;
+        return window.cloudSync.queryPublicTournaments();
+      });
+      if(!lobbyContextIsCurrent(context)||revision!==publicTournamentsDataRevision||superseded()||!result)return false;
       if(result?.ok){applyPublicTournamentItems(result.items,{source:result});return true;}
-      markLobbySourceUnknown();
+      markLobbySourceUnknown(result?.reason);
       if(publicTournamentsCache===null){
         publicTournamentsCache=[];
         publicTournamentsError=PUBLIC_TOURNAMENTS_ERROR_MESSAGES[result?.reason]||PUBLIC_TOURNAMENTS_ERROR_MESSAGES.network;
@@ -3235,10 +3324,10 @@ function startPublicTournamentsRealtime(){
   const epoch=++publicTournamentsRealtimeEpoch;
   publicTournamentsRealtimeStarting=true;
   const active=()=>epoch===publicTournamentsRealtimeEpoch&&lobbyContextIsCurrent(context)&&isTournamentLobbyVisible();
-  const terminal=()=>{
+  const terminal=reason=>{
     detachPublicTournamentsRealtime();
     publicTournamentsRealtimeRetryPending=true; // The existing 90s fallback is the only retry slot.
-    markLobbySourceUnknown();
+    markLobbySourceUnknown(reason);
   };
   try{
     const dispose=window.cloudSync.subscribePublicTournaments((result)=>{
@@ -3250,7 +3339,7 @@ function startPublicTournamentsRealtime(){
         applyPublicTournamentItems(result.items,{source:result});
       }else{
         // Firestore onSnapshot error is terminal, unlike cache/pending metadata.
-        terminal();
+        terminal(result?.reason);
         if(publicTournamentsCache===null){
           publicTournamentsCache=[];
           publicTournamentsError=PUBLIC_TOURNAMENTS_ERROR_MESSAGES[result&&result.reason]||PUBLIC_TOURNAMENTS_ERROR_MESSAGES.network;
@@ -14686,13 +14775,16 @@ function lobbyLists(rawList){
     .filter(lobbyMatchesActiveFilters);
   const live=all.filter(t=>t.phase==="live").sort(lobbyNewestFirst);
   const settling=all.filter(t=>t.phase==="settling").sort(lobbyNewestFirst);
-  const registration=all.filter(t=>t.phase==="waiting" && !t.eventCancelled && (t.regStatus==="open" || t.regStatus==="full")).sort(lobbyNewestFirst);
-  const waiting=all.filter(t=>t.phase==="waiting" && !t.eventCancelled && !(t.regStatus==="open" || t.regStatus==="full")).sort(lobbyNewestFirst);
+  // Group-only preview classification: never feeds lobbyRegistrationButtons.
+  const groupedStatus=t=>publicTournamentsFreshness!=="server"&&validLobbyR1Preview()?getEffectiveRegistrationStatus(t.raw):t.regStatus;
+  const registration=all.filter(t=>t.phase==="waiting" && !t.eventCancelled && ["open","full"].includes(groupedStatus(t))).sort(lobbyNewestFirst);
+  const waiting=all.filter(t=>t.phase==="waiting" && !t.eventCancelled && !["open","full"].includes(groupedStatus(t))).sort(lobbyNewestFirst);
   const ended=all.filter(t=>t.phase==="done" || t.phase==="cancelled").sort(lobbyNewestFirst).slice(0,5);
   return { live, settling, registration, waiting, ended, total:all.length };
 }
 function lobbyRegistrationButtons(t, loggedIn){
   const infoButton=(label="查看賽事")=>`<button class="btn btn-ghost btn-sm" data-action="view-public-tournament" data-code="${esc(t.code)}">${label}</button>`;
+  if(publicTournamentsFreshness!=="server")return infoButton("查看資訊（待確認）");
   if(t.phase==="live"){
     return `<button class="btn btn-ghost btn-sm" data-action="switch-to-player-watch" data-view="live" data-code="${esc(t.code)}">觀看比賽</button>`;
   }
@@ -14846,6 +14938,18 @@ function lobbyV121Dynamic(t){
   return ["尚未開放","muted"];
 }
 function lobbyCard(t, kind, loggedIn, expanded=false){
+  if(publicTournamentsFreshness!=="server"){
+    const authorityClass=t.authority==="community"?"community":"official";
+    return `<details data-lobby-code="${esc(t.code)}" class="lobby-compact-card lobby-v12-card ${authorityClass}" ${expanded?"open":""}>
+      <summary>
+        <div class="arena-kicker"><time>${esc(lobbyCompactDate(t.date||t.startAt))}</time></div>
+        <div class="lobby-card-main"><div class="lobby-room"><div class="lobby-room-name">${esc(t.name)}</div></div>
+          <div class="arena-venue">${esc(t.location||"")}</div></div>
+        <div class="lobby-v12-stats"><div><span>正取名額</span><strong>待確認</strong></div><div><span>備取名額</span><strong>待確認</strong></div><div><span>賽事動態</span><strong>待確認</strong></div></div>
+        <div class="lobby-v12-actions"><span class="btn btn-ghost lobby-expand-label">詳細資料⌄</span><div class="lobby-card-actions">${lobbyRegistrationButtons(t,loggedIn)}</div></div>
+      </summary><div class="lobby-card-detail"><p class="hint">上次公開列表預覽；名額、名單及狀態待伺服器確認。</p></div>
+    </details>`;
+  }
   if(expanded&&t.raw?.__r2Summary&&!t.raw.__r2DetailLoaded)setTimeout(()=>hydrateHomepageR2Card(t.code),0);
   const authorityLabel=t.authority==="community"?"COMMUNITY":t.authority==="ticket"&&t.code?.startsWith("PTN-")?"合作賽事":"BXH OFFICIAL";
   const authorityClass=t.authority==="community"?"community":"official";
@@ -14977,6 +15081,8 @@ function renderTournamentLobby(opts={}){
 function renderTournamentLobbyContent(opts={}){
   const loggedIn=!!opts.loggedIn;
   if(homepageR2Controller&&publicTournamentsFreshness!=="server")return `<div class="panel"><div class="empty-state">正在確認最新賽事摘要……</div><button class="btn btn-ghost" data-action="refresh-public-tournaments">重新整理</button><button class="btn btn-ghost" data-action="homepage-r2-full-list">查看完整賽事列表</button></div>`;
+  if(lobbyTrustedR1&&lobbyTrustedR1.items===publicTournamentsCache&&
+    publicTournamentsFreshness!=="server"&&!validLobbyR1Preview())clearLobbyR1Preview();
   if(publicTournamentsCache!==null && typeof queuePublicTournamentsBackgroundRefresh==="function") queuePublicTournamentsBackgroundRefresh();
   if(publicTournamentsCache===null){
     if(!publicTournamentsLoading) setTimeout(()=>handleAction("load-public-tournaments",{getAttribute:()=>null}),0);
@@ -14987,6 +15093,7 @@ function renderTournamentLobbyContent(opts={}){
     setTimeout(()=>handleAction("load-my-registrations",{getAttribute:()=>null}),0);
   }
   if(publicTournamentsError) return `<div class="panel"><div class="empty-state">${esc(publicTournamentsError)}</div><div class="btn-row" style="justify-content:center;margin-top:12px;"><button class="btn btn-ghost" data-action="refresh-public-tournaments">重新整理</button></div></div>`;
+  if(publicTournamentsFreshness!=="server"&&publicTournamentsCache.length===0)return `<div class="panel"><div class="empty-state">尚未確認最新賽事列表</div><button class="btn btn-ghost" data-action="refresh-public-tournaments">重新整理</button></div>`;
   const {live,settling,registration,waiting,ended,total}=lobbyLists(publicTournamentsCache);
   const filtered=!!(findEventsFilters.keyword||findEventsFilters.date||findEventsFilters.region||(findEventsFilters.format&&findEventsFilters.format!=="all"));
   const own=list=>loggedIn&&list.some(t=>lobbyMyRegistration(t.code)?.status==="confirmed");
@@ -15005,6 +15112,7 @@ function renderTournamentLobbyContent(opts={}){
       </div>
     </div>
     ${lobbyFilterPanelHtml()}
+    ${publicTournamentsFreshness!=="server"?'<div class="lobby-filter-summary" role="status">上次公開列表預覽，正在確認最新資料</div>':""}
     ${homepageR2Controller?`<div class="lobby-filter-summary">首頁精簡列表 <button class="link-btn" data-action="homepage-r2-full-list">查看完整賽事列表</button></div>`:""}
     ${filtered?`<div class="lobby-filter-summary">目前篩選結果 ${total} 場 <button class="link-btn" data-action="clear-find-events-filter">清除篩選</button></div>`:""}
     ${lobbySectionHtml("live","🟡 比賽中",live.length,liveBody,initialSection==="live"&&live.length>0)}
@@ -22672,19 +22780,21 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       publicTournamentsLoading=true;
       window.BXHHomepageR2?.measurement?.start();
       (async()=>{
-        try{await window.cloudSync?.connect?.();if(lobbyContextIsCurrent(context)&&cloudAvailable()&&beginHomepageR2(context))return;}catch{}
+        try{await boundedLobbyRead(context,()=>window.cloudSync?.connect?.());if(lobbyContextIsCurrent(context)&&cloudAvailable()&&beginHomepageR2(context))return;}catch{}
         finally{if(lobbyContextIsCurrent(context))publicTournamentsLoading=false;}
         if(!lobbyContextIsCurrent(context))return;window.BXHHomepageR2?.measurement?.finish("connect");homepageR2FallbackGeneration=lobbyGeneration;
         handleAction(action,target);
       })();return;
     }
-    if(publicTournamentsLoading) return;
+    if(publicTournamentsLoading||publicTournamentsReconcilePromise) return;
     const refresh=()=>{if(isTournamentLobbyVisible())requestLobbyRender();else render();};
-    if(action==="load-public-tournaments" && publicTournamentsCache===null && window.BXHLobbyFastCache){
+    if(action==="load-public-tournaments" && publicTournamentsCache===null && window.BXHLobbyFastCache&&
+      !(currentRole==="guest"&&homepageR2FallbackGeneration===lobbyGeneration)){
       try{
-        const cached=window.BXHLobbyFastCache.read();
-        if(cached&&Array.isArray(cached.items)){
+        const cached=window.BXHLobbyFastCache.read(lobbyPersistentPreviewOwner());
+        if(cached&&Array.isArray(cached.items)&&cached.age<=PUBLIC_TOURNAMENTS_RECONCILE_MS){
           publicTournamentsCache=cached.items;
+          lobbyTrustedR1={owner:lobbyAuthKey(),items:cached.items,at:cached.savedAt};
           publicTournamentsLastSignature=publicTournamentListSignature(cached.items);
           publicTournamentsLastRefreshAt=cached.savedAt||Date.now();
           publicTournamentsError=null;
@@ -22702,25 +22812,24 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     (async ()=>{
       let changed=false;
       try{
-        if(window.cloudSync&&window.cloudSync.connect) await window.cloudSync.connect();
-        if(!lobbyContextIsCurrent(context))return;
-        if(cloudAvailable()&&window.cloudSync.queryPublicTournaments){
-          const result=await window.cloudSync.queryPublicTournaments();
-          if(!lobbyContextIsCurrent(context)||revision!==publicTournamentsDataRevision)return;
+        const result=await boundedLobbyRead(context,async live=>{
+          if(window.cloudSync&&window.cloudSync.connect) await window.cloudSync.connect();
+          if(!live()||revision!==publicTournamentsDataRevision)return null;
+          if(cloudAvailable()&&window.cloudSync.queryPublicTournaments)return window.cloudSync.queryPublicTournaments();
+          return {ok:false,reason:"network"};
+        });
+        if(!lobbyContextIsCurrent(context)||revision!==publicTournamentsDataRevision||!result)return;
+        {
           if(result.ok){
             changed=applyPublicTournamentItems(result.items,{renderIfChanged:false,source:result});
-          }else if(!initialLoad){markLobbySourceUnknown();
+          }else if(!initialLoad){markLobbySourceUnknown(result.reason);
           }else if(initialLoad){
+            if(result.reason==="permission-denied"||result.reason==="failed-precondition")markLobbySourceUnknown(result.reason);
             publicTournamentsCache=[];
             publicTournamentsLastSignature=publicTournamentListSignature([]);
             publicTournamentsError=PUBLIC_TOURNAMENTS_ERROR_MESSAGES[result.reason]||PUBLIC_TOURNAMENTS_ERROR_MESSAGES.network;
             changed=true;
           }
-        }else if(initialLoad){
-          publicTournamentsCache=[];
-          publicTournamentsLastSignature=publicTournamentListSignature([]);
-          publicTournamentsError=PUBLIC_TOURNAMENTS_ERROR_MESSAGES.network;
-          changed=true;
         }
       }catch(e){
         if(!lobbyContextIsCurrent(context)||revision!==publicTournamentsDataRevision)return;
@@ -22787,6 +22896,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   if(action==="view-public-tournament"){
     const code = target.getAttribute("data-code");
     if(!code) return;
+    rememberLobbyDetailReturn();
     resetTournamentDetailState();
     tournamentDetailCode = code;
     tournamentDetailLoading = true;
@@ -22808,6 +22918,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     resetTournamentDetailState();
     if(currentRole==="guest") appPhase="guest-lobby";
     else { appPhase = "player-center"; playerActiveTab = "home"; }
+    prepareLobbyDetailReturn();
     render();
     return;
   }

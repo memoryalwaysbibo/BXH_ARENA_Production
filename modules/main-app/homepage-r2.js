@@ -40,19 +40,28 @@ function createMeasurement(now=()=>root.performance.now(),onCompleted=()=>{}){
 }
 const transport=createSampledTransport({enabled:TRANSPORT_ENABLED,send:event=>root.cloudSync?.submitHomepageR2BrowserMeasurement?.(event)});
 const measurement=createMeasurement(undefined,event=>{if(transportWindowActive())transport.submit(event);});
-function create({watch,read,notify,fallback,retryMs=2000}){
- let active=false,epoch=0,seq=0,state=null,observed=null,unsubscribe=null,timer=null,confirmed=false,privacyPending=false,attempts=0;
+function create({watch,read,notify,fallback,retryMs=2000,readDeadlineMs=8000}){
+ let active=false,epoch=0,seq=0,state=null,observed=null,unsubscribe=null,timer=null,confirmed=false,privacyPending=false,attempts=0,flight=null;
+ const cancelFlight=()=>{const old=flight;flight=null;old?.abort();};
  const cancel=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
  const publish=(cards,server)=>notify({cards,server,version:server?state?.version??null:null});
- function stop(){active=false;epoch++;seq++;cancel();const end=unsubscribe;unsubscribe=null;end?.();state=null;observed=null;confirmed=false;privacyPending=false;attempts=0;}
+ function stop(){active=false;epoch++;seq++;cancel();cancelFlight();const end=unsubscribe;unsubscribe=null;end?.();state=null;observed=null;confirmed=false;privacyPending=false;attempts=0;}
  function fail(reason){if(!active)return;stop();fallback(reason);}
  function schedule(){cancel();if(active&&confirmed)timer=setTimeout(()=>refresh(),Math.min(30000,retryMs*2**Math.min(attempts++,4)));}
- async function refresh(){
-  if(!active||!confirmed)return;
+ function refresh(){
+  if(!active||!confirmed)return Promise.resolve();
+  if(flight?.epoch===epoch&&flight.minimum===observed&&flight.sequence===seq)return flight.promise;
   cancel();const e=epoch,t=++seq,known=state?.version??null,minimum=observed;
+  cancelFlight();
   const live=()=>active&&e===epoch&&t===seq&&confirmed;
+  let deadline,abort;
+  const bounded=new Promise((_,reject)=>{
+   abort=()=>reject(Error("r2-read-ended"));
+   deadline=setTimeout(abort,readDeadlineMs);
+  });
+  const promise=(async()=>{
   try{
-   const r=await read({mode:'page',knownVersion:known});if(!live())return;
+   const r=await Promise.race([Promise.resolve().then(()=>live()?read({mode:'page',knownVersion:known}):null),bounded]);if(!live())return;
    if(r?.kind==='pending'){privacyPending=true;state=null;publish([],false);schedule();return;}
    if(!validVersion(r?.version)||r.version<minimum){state=null;publish([],false);schedule();return;}
    let cards;
@@ -65,11 +74,15 @@ function create({watch,read,notify,fallback,retryMs=2000}){
    if(!cards){state=null;publish([],false);schedule();return;}
    state={version:r.version,cards};privacyPending=false;attempts=0;observed=Math.max(observed,r.version);publish(cards,true);
   }catch{if(live()){if(privacyPending){state=null;publish([],false);schedule();}else fail("read");}}
+  finally{clearTimeout(deadline);if(flight?.sequence===t&&flight.epoch===e)flight=null;}
+  })();
+  flight={epoch:e,minimum,sequence:t,promise,abort};
+  return promise;
  }
  function signal(s){
   if(!active)return;
   if(s?.fromCache!==false||s?.hasPendingWrites!==false||!validVersion(s.version)){
-   confirmed=false;seq++;cancel();state=null;publish([],false);return;
+   confirmed=false;seq++;cancel();cancelFlight();state=null;publish([],false);return;
   }
   const reconnect=!confirmed;confirmed=true;
   if(observed!==null&&s.version<observed)return;
@@ -78,7 +91,7 @@ function create({watch,read,notify,fallback,retryMs=2000}){
   if(state&&s.version!==state.version&&s.previous!==state.version){state=null;publish([],false);}
   if(reconnect||changed||!state)void refresh();
  }
- return {start(){if(active)return;active=true;epoch++;try{const off=watch(signal,()=>fail("watch"));if(active)unsubscribe=off;else off?.();}catch{fail("watch");}},stop,refresh,invalidate(){if(!active)return;state=null;publish([],false);void refresh();}};
+ return {start(){if(active)return;active=true;epoch++;try{const off=watch(signal,()=>fail("watch"));if(active)unsubscribe=off;else off?.();}catch{fail("watch");}},stop,refresh,invalidate(){if(!active)return;seq++;cancelFlight();privacyPending=true;state=null;publish([],false);void refresh();}};
 }
 function toLobbyItem(card){
  if(!card||!validID(card.id))throw Error('invalid R2 card');
