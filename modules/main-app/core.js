@@ -14476,16 +14476,28 @@ document.addEventListener('toggle',e=>{const key=e.target?.dataset?.foldKey;if(k
 const {renderPlayerCommunityHostTab,renderCommunityCreateScreen,renderCommunityRoomApp}=window.BXHCommunityHostFeature;
 
 const {REGISTRATION_STATUS_VALUES,REGISTRATION_STATUS_COMPAT,normalizeRegistrationStatusValue,normalizeDateTime,registrationCountdownText,registrationCountdownUrgency}=window.BXHRegistrationUtils;
-function renderRegistrationCountdown(code,openAt){
+// Split the existing formatter's display output only; do not independently calculate time.
+function registrationDetailCountdownParts(text){
+ const m=/^(?:(\d+天) )?(\d{2}:\d{2}:\d{2})$/.exec(text);
+ return m?{day:m[1]||"",clock:m[2],message:false}:{day:"",clock:text,message:true};
+}
+function renderRegistrationCountdown(code,openAt,detail=false){
  const at=normalizeDateTime(openAt);if(at==null)return '';
- return `<span class="hint">距離開放時間為台灣時間 ${esc(new Date(at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))} 開放倒數 </span><span class="registration-countdown" data-registration-countdown="${at}" data-urgency="${registrationCountdownUrgency(at)}" data-code="${esc(code)}">${esc(registrationCountdownText(at))}</span>`;
+ const text=registrationCountdownText(at);
+ const parts=detail?registrationDetailCountdownParts(text):null;
+ return `<span class="hint">距離開放時間為台灣時間 ${esc(new Date(at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))} 開放倒數 </span><span class="registration-countdown" data-registration-countdown="${at}" data-urgency="${registrationCountdownUrgency(at)}" data-code="${esc(code)}"${detail?' data-registration-detail-clock="1" data-clock-message="'+parts.message+'"':''}>${detail?'<span class="registration-clock-day"'+(parts.day?'':' hidden')+'>'+esc(parts.day)+'</span><span class="registration-clock-value">'+esc(parts.clock)+'</span>':esc(text)}</span>`;
 }
 function tickRegistrationCountdowns(){
  if(document.hidden)return;
  tickLobbyRegistrationBoundary();
  let expired=false;
  document.querySelectorAll('[data-registration-countdown]').forEach(el=>{
-  const at=Number(el.getAttribute('data-registration-countdown'));const compact=el.getAttribute('data-lobby-compact-countdown')==='1';el.textContent=compact?(at<=Date.now()?'確認中':registrationCountdownText(at).replace(/^00:/,'')):registrationCountdownText(at);el.dataset.urgency=registrationCountdownUrgency(at);
+  const at=Number(el.getAttribute('data-registration-countdown'));const compact=el.getAttribute('data-lobby-compact-countdown')==='1';const text=compact?(at<=Date.now()?'確認中':registrationCountdownText(at).replace(/^00:/,'')):registrationCountdownText(at);
+  const detail=el.getAttribute('data-registration-detail-clock')==='1';
+  const day=detail?el.querySelector('.registration-clock-day'):null,clock=detail?el.querySelector('.registration-clock-value'):null;
+  if(day&&clock){const parts=registrationDetailCountdownParts(text);day.hidden=!parts.day;if(day.textContent!==parts.day)day.textContent=parts.day;if(clock.textContent!==parts.clock)clock.textContent=parts.clock;el.dataset.clockMessage=String(parts.message);}
+  else el.textContent=text;
+  el.dataset.urgency=registrationCountdownUrgency(at);
   if(at<=Date.now()&&!el.dataset.expired){el.dataset.expired='true';expired=true;}
  });
  if(!expired)return;
@@ -15737,7 +15749,7 @@ function renderTeamRegistrationAction(t,code,effStatus,now,isGuestMode,isLoggedI
   }
   if(effStatus==="cancelled"||t.eventCancelled)return '<div class="hint">此賽事已取消。</div><button class="btn btn-ghost" disabled>不可報名</button>';
   if(effStatus==="closed")return '<div class="hint">團體報名已截止。</div><button class="btn btn-ghost" disabled>不可報名</button>';
-  if(effStatus==="scheduled")return '<div>'+renderRegistrationCountdown(code,t.registrationOpenAt)+'</div><button class="btn btn-ghost" disabled>尚未開放</button>';
+  if(effStatus==="scheduled")return '<div class="tournament-v12-countdown">'+renderRegistrationCountdown(code,t.registrationOpenAt,true)+'</div><button class="btn btn-ghost" disabled>尚未開放</button>';
   if(!isLoggedIn)return '<div class="hint">請先登入，由隊長帳號建立隊伍報名。</div><button class="btn btn-primary" data-action="switch-to-player-mode">登入後報名</button>';
   if(profileIncomplete)return '<div class="hint">隊長需先完成會員資料才能建立隊伍。</div><button class="btn btn-primary" data-action="player-edit-profile">前往完成資料</button>';
   if(effStatus==="full"&&!(t.waitlistEnabled&&waitlistRemaining>0))return t.registrationFlowVersion===3?'<div class="hint">隊伍名額已全部保留（含待審核）。</div><button class="btn btn-ghost" disabled>已額滿</button>':'<div class="hint">正取與備取隊伍皆已額滿。</div><button class="btn btn-ghost" disabled>已額滿</button>';
@@ -15746,11 +15758,15 @@ function renderTeamRegistrationAction(t,code,effStatus,now,isGuestMode,isLoggedI
   return '<div class="team-registration-form"><div class="banner"><span><b>'+size+'V'+size+' 團體戰</b>｜本場每隊必須剛好 '+size+' 人，不接受不同人數隊伍。</span></div><div class="field"><label>隊名</label><input id="team-registration-name" type="text" maxlength="40" autocomplete="off" placeholder="輸入隊伍名稱"></div><div class="settings-mini-title">隊伍成員</div><div class="grid grid-2">'+memberFields+'</div><p class="hint">目前登入帳號會成為本隊「隊長」並負責每場提交出場順序；隊長是否同時出賽，取決於是否有填在上方 '+size+' 名隊員內。</p><button class="btn btn-primary" data-action="submit-team-registration" data-code="'+esc(code)+'" '+(tournamentDetailBusy?'disabled':'')+'>'+(t.registrationFlowVersion===3?(t.availableCount===0?'整隊加入備取':'整隊卡位・待審核'):willWait?'整隊加入備取':'送出整隊報名')+'</button></div>';
 }
 
+function renderTournamentDetailBrand(){
+ return `<header class="tournament-detail-brand"><img class="tournament-v19-brand-logo" src="${LOGO_SRC}" alt="BXH"><div class="tournament-v19-brand-text"><strong>ARENA</strong><span>戰鬥陀螺賽事系統</span></div></header>`;
+}
+
 function renderTournamentDetailScreen(){
   const code = tournamentDetailCode;
   if(tournamentDetailLoading || !tournamentDetailData){
-    return authShellOpen() + `
-      <div class="tournament-detail-brand">${authBrandHeader()}</div>
+    return authShellOpen("", "", "tournament-v19-registration-shell") + `
+      ${renderTournamentDetailBrand()}
       <div class="panel"><div class="empty-state">${tournamentDetailError?esc(tournamentDetailError):"正在讀取賽事資訊……"}</div></div>
       ${tournamentDetailError ? `<div class="btn-row" style="justify-content:center;"><button class="btn btn-ghost" data-action="reload-tournament-detail" data-code="${esc(code||'')}">重新整理</button></div>` : ""}
       <div class="tournament-detail-bottom-actions is-single"><button class="btn btn-ghost" data-action="back-to-find-events">← 返回賽事列表</button></div>
@@ -15784,7 +15800,8 @@ function renderTournamentDetailScreen(){
   const childEntryLabel=isChildrenGroup?(willBeWaitlist?'替孩子加入備取':'替孩子報名'):(willBeWaitlist?'兒童加入備取':'兒童報名');
   const additionalRegistrationAvailable=confirmedRemaining>0||(t.waitlistEnabled&&waitlistRemaining>0);
 
-  let actionHtml;
+  // Presentation only; the action branches below remain the authority.
+  let actionHtml,registrationViewStatus=effStatus;
   if(t.registrationFlowVersion===3&&(t.eventCancelled||effStatus==="cancelled")){
     actionHtml='<div class="hint">此賽事已取消。</div><button class="btn btn-ghost" disabled>不可報名</button>';
   } else if(publicTournamentRegistrationLocked(t)||(isCommunityQuickRegistration(t)&&communityRegistrationLocked(t))){
@@ -15828,7 +15845,7 @@ function renderTournamentDetailScreen(){
       ? `<div class="hint">本場目前未開放線上報名，請依主辦公告參加。</div><button class="btn btn-ghost" disabled>未開放線上報名</button>`
       : `<div class="hint">報名已截止。</div><button class="btn btn-ghost" disabled>不可報名</button>`;
   } else if(effStatus==="scheduled"){
-    actionHtml = `<div class="tournament-v12-countdown">${renderRegistrationCountdown(code,t.registrationOpenAt)}</div>`;
+    actionHtml = `<div class="tournament-v12-countdown">${renderRegistrationCountdown(code,t.registrationOpenAt,true)}</div>`;
   } else if(!isLoggedIn){
     actionHtml = `<div class="hint">請先登入才能報名。</div><button class="btn btn-primary" data-action="switch-to-player-mode">登入後報名</button>`;
   } else if(profileIncomplete){
@@ -15842,12 +15859,14 @@ function renderTournamentDetailScreen(){
     // tournament with open waitlist slots would incorrectly look closed.
     actionHtml = `<div class="hint">正取與備取皆已額滿。</div><button class="btn btn-ghost" disabled>已額滿</button>`;
   } else {
+    if(effStatus==="full"&&willBeWaitlist&&t.waitlistEnabled&&waitlistRemaining>0)registrationViewStatus="waitlist-open";
     actionHtml=`${ageConfirmation}<div class="btn-row tournament-v12-primary-row">
       <button class="btn btn-primary" data-action="submit-tournament-registration" data-participant-mode="self" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${selfEntryLabel}</button>
       ${childRegistrationAllowed?`<button class="btn btn-primary" data-action="submit-tournament-registration" data-participant-mode="children" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${childEntryLabel}</button>`:''}
     </div>`;
   }
   if(t.registrationFlowVersion===3&&!isGuestMode&&!publicTournamentRegistrationLocked(t)){
+    registrationViewStatus=effStatus;
     const mine=tournamentDetailMyReg;
     const active=mine&&['pending_review','confirmed','waitlist'].includes(mine.status);
     const status=({waitlist:'備取排隊中',pending_review:'卡位成功・待審核',confirmed:'審核通過・正取成功',rejected:'審核未通過・名額已釋放',cancelled:'已取消報名'})[mine?.status];
@@ -15860,13 +15879,13 @@ function renderTournamentDetailScreen(){
     if(!active){
       if(tournamentDetailError)v3Entry='<p class="hint">無法確認目前報名狀態，請重新整理後再報名。</p>';
       else if(t.eventCancelled||effStatus==="cancelled")v3Entry='<p class="hint">此賽事已取消。</p><button class="btn btn-ghost" disabled>不可報名</button>';
-      else if(t.registrationEnabled!==true||!t.publishedAt||t.registrationVisibility!=="public"||t.visibility!=="public")v3Entry='<p class="hint">主辦尚未公開開放線上報名。</p><button class="btn btn-ghost" disabled>尚未開放</button>';
-      else if(effStatus==="scheduled")v3Entry='<div class="tournament-v12-countdown">'+renderRegistrationCountdown(code,t.registrationOpenAt)+'</div>';
+      else if(t.registrationEnabled!==true||!t.publishedAt||t.registrationVisibility!=="public"||t.visibility!=="public"){registrationViewStatus="unavailable";v3Entry='<p class="hint">主辦尚未公開開放線上報名。</p><button class="btn btn-ghost" disabled>尚未開放</button>';}
+      else if(effStatus==="scheduled")v3Entry='<div class="tournament-v12-countdown">'+renderRegistrationCountdown(code,t.registrationOpenAt,true)+'</div>';
       else if(effStatus==="closed")v3Entry='<p class="hint">報名已截止。</p><button class="btn btn-ghost" disabled>不可報名</button>';
       else if(!isLoggedIn)v3Entry='<p class="hint">請先登入玩家帳號才能報名。</p><button class="btn btn-primary" data-action="v3-entry-login" data-code="'+esc(code)+'">登入後報名</button>';
       else if(v3ProfileIncomplete)v3Entry='<p class="hint">請先完成玩家資料（本名、手機及會員資料）才能報名。</p><button class="btn btn-primary" data-action="v3-entry-profile" data-code="'+esc(code)+'">前往完成資料</button>';
-      else if(full&&!hasWaitlist)v3Entry='<p class="hint">正取名額已全部保留（含待審核），目前沒有備取名額。</p><button class="btn btn-ghost" disabled>已額滿</button>';
-      else if(['open','full'].includes(effStatus))v3Entry=`<button class="btn btn-primary" data-action="v3-join" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${full?'加入備取':'本人報名'}</button>`;
+      else if(full&&!hasWaitlist){registrationViewStatus="full";v3Entry='<p class="hint">正取名額已全部保留（含待審核），目前沒有備取名額。</p><button class="btn btn-ghost" disabled>已額滿</button>';}
+      else if(['open','full'].includes(effStatus)){registrationViewStatus=full?"waitlist-open":effStatus;v3Entry=`<button class="btn btn-primary" data-action="v3-join" data-code="${esc(code)}" ${tournamentDetailBusy?'disabled':''}>${full?'加入備取':'本人報名'}</button>`;}
       else v3Entry='<p class="hint">目前無法報名，請確認賽事狀態。</p><button class="btn btn-ghost" disabled>不可報名</button>';
     }
     const canCancel=active&&t.cancellationDeadline&&now<t.cancellationDeadline;
@@ -15879,6 +15898,7 @@ function renderTournamentDetailScreen(){
       <button class="btn btn-ghost" data-action="reload-tournament-detail" data-code="${esc(code)}">重新整理狀態</button></div>`;
   }
   if(isTeamBattle){
+    registrationViewStatus=effStatus;
     actionHtml=renderTeamRegistrationAction(t,code,t.registrationFlowVersion===3&&t.availableCount===0&&effStatus==="open"?"full":effStatus,now,isGuestMode,isLoggedIn,profileIncomplete,activeMyRegs,confirmedRemaining,waitlistRemaining);
     if(isLoggedIn&&!isGuestMode&&activeMyRegs.some(r=>r.status==="confirmed"))actionHtml+='<div class="tournament-detail-bottom-actions"><button class="btn btn-primary" data-action="switch-to-team-lineup" data-code="'+esc(code)+'">本隊出場順序｜隊長排陣</button></div>';
   }
@@ -15892,16 +15912,19 @@ function renderTournamentDetailScreen(){
   const quotaRemaining=unlimitedCapacity||t.registrationSelection?"":`剩餘 ${confirmedRemaining}${isTeamBattle?" 隊":" 人"}`;
   const waitValue=t.waitlistEnabled?`${t.waitlistCount||0} / ${t.waitlistCapacity||0}`:"未開放備取";
   const waitRemaining=t.waitlistEnabled?`剩餘 ${waitlistRemaining}${isTeamBattle?" 隊":" 人"}`:"";
-  return authShellOpen() + `
-    <div class="tournament-detail-brand">${authBrandHeader()}</div>
+  const viewUnknown=boundaryState?.code===code&&(boundaryState.failed||boundaryState.pending);
+  const displayStatus=viewUnknown?(boundaryState.failed?"unconfirmed":"checking"):tournamentDetailError?"unconfirmed":registrationViewStatus;
+  const displayLabel=({unconfirmed:"狀態待確認",checking:"狀態確認中","waitlist-open":"正取已滿・備取開放",unavailable:"尚未開放"})[displayStatus]||REGISTRATION_STATUS_LABELS[displayStatus]||displayStatus;
+  return authShellOpen("", "", "tournament-v19-registration-shell") + `
+    ${renderTournamentDetailBrand()}
     ${isLoggedIn&&!isGuestMode?window.BXHGroupStageUi?.slot(code,"player")||"":""}
     <div class="tournament-v12-detail">
-    <div class="arena-entry-title">${publicTournamentRegistrationLocked(t)?"賽事詳情":"賽事報名"}</div>
-    ${publicTournamentRegistrationLocked(t)?"":`<button class="btn btn-ghost tournament-v12-back" data-action="back-to-find-events">← 返回賽事列表</button>`}
+    <div class="tournament-v19-pagehead"><div class="arena-entry-title">${publicTournamentRegistrationLocked(t)?"賽事詳情":"賽事報名"}</div>
+    ${publicTournamentRegistrationLocked(t)?"":`<button class="btn btn-ghost tournament-v12-back" data-action="back-to-find-events">← 返回賽事列表</button>`}</div>
     <div class="panel tournament-detail-panel tournament-summary-panel tournament-info-panel">
       <div class="arena-entry-head">
       ${/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/bxh-arena\.firebasestorage\.app\/o\/room-(covers|posters)%2F/i.test(t.coverUrl||t.posterUrl||"")?`<img class="arena-entry-cover" src="${esc(t.coverUrl||t.posterUrl)}" alt="活動海報" referrerpolicy="no-referrer">`:""}
-      <div class="tournament-v12-title"><div class="panel-title">${esc(t.name||code)}</div><span class="badge badge-metal">${esc(boundaryState?.code===code&&boundaryState.failed?"狀態待確認":boundaryState?.code===code&&boundaryState.pending?"狀態確認中":REGISTRATION_STATUS_LABELS[effStatus]||effStatus)}</span></div>
+      <div class="tournament-v12-title"><div class="panel-title">${esc(t.name||code)}</div><span class="badge badge-metal tournament-v19-status" data-registration-view-status="${esc(displayStatus)}">${esc(displayLabel)}</span></div>
       <div class="tournament-v12-meta"><span>${esc(code)}</span><span>${esc(TARGET_GROUP_LABELS[t.targetGroup]||"公開組")}</span><span>${esc(publicEventLifecycleStatus(t).label)}</span></div>
       <div class="arena-venue">${esc([typeof t.startAt==='number'?formatTournamentDetailDateTime(t.startAt):t.startAt,publicVenue.name||t.location].filter(Boolean).join("　│　"))}</div></div>
       <div class="grid tournament-v12-two">
