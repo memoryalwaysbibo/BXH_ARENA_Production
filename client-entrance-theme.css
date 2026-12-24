@@ -4499,6 +4499,7 @@ button.btn-primary,
 :root[data-bxh-theme="directive"] .auth-shell.tournament-v19-registration-shell{--v19-accent:#a05aff;--v19-accent-ink:#100a1c}
 .tournament-v19-registration-shell .auth-scroll{padding:max(10px,env(safe-area-inset-top,0px)) 14px max(20px,env(safe-area-inset-bottom,0px))!important}
 .tournament-v19-registration-shell .auth-content{justify-content:flex-start;min-height:0}
+:root[data-bxh-theme="gundam"] .tournament-v19-registration-shell .auth-content{padding:0!important}
 .tournament-v19-registration-shell .tournament-detail-brand{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;align-self:stretch;min-height:48px;max-width:100%;padding:0;margin:0 0 6px;box-sizing:border-box;background:none!important;border:0!important;box-shadow:none!important;border-radius:0;text-align:left}
 .tournament-v19-registration-shell .tournament-v19-brand-logo{display:block;width:60px;height:48px;flex:0 0 60px;object-fit:contain;filter:none!important;background:none!important;border:0!important;box-shadow:none!important;mask:none!important}
 .tournament-v19-registration-shell .tournament-v19-brand-text{display:grid;align-content:center;min-height:48px;min-width:0;gap:2px;text-align:left;text-shadow:0 1px 3px #000}

@@ -6,7 +6,7 @@ const root=path.resolve(__dirname,'../..'),read=p=>fs.readFileSync(path.join(roo
 const pin='1fddcdcdbe30417d3aaeb2c22e0d19eea189c665'; // source base; candidate blobs below
 const core=read('modules/main-app/core.js'),hash=s=>crypto.createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
 assert.equal(hash(core),'799c63c9b4953fb07a1bf6ce58a45d491e4fb36e');
-assert.equal(hash(read('client-entrance-theme.css')),'19107999fe71e5f33cc24d328f0dbb62e911e859');
+assert.equal(hash(read('client-entrance-theme.css')),'40d25c8fe7b238178c79ccd343ea3386fabc0f6a');
 function fn(name){
  const m=new RegExp('^function '+name+'\\(','m').exec(core);assert(m,name);
  const start=m.index,line=core.slice(start,core.indexOf('\n',start));
@@ -116,7 +116,13 @@ function baseChecks(row,width,theme,T){
  check(()=>assert.deepEqual(row.quota.map(x=>[x.label,x.max]),[['正取名額使用量',16],['備取名額使用量',8]]));
  check(()=>assert.equal(row.quota[1].value,3));
  if(theme==='noel'){
-  check(()=>assert(row.shellBackground.includes('noel.webp')&&row.shellBackgroundSize.includes('100% auto'),'original Noel portrait scale'));
+  check(()=>{
+   // Computed CSS may omit the second auto in each background-size layer.
+   // Require exactly the original gradient + Noel portrait, in that order.
+   const layers=row.shellBackgroundSize.split(',').map(s=>s.trim().replace(/\s+/g,' '));
+   const background=/^linear-gradient\((?:[^()]|\([^()]*\))*\),\s*url\("([^"]+)"\)$/.exec(row.shellBackground);
+   assert(background&&/\/assets\/noel\.webp\?v=20261216$/.test(background[1])&&layers.length===2&&/^(?:auto|auto auto)$/.test(layers[0])&&/^(?:100%|100% auto)$/.test(layers[1]),'original Noel portrait scale');
+  });
   check(()=>assert(row.sectionTop>=width*.42,'Noel shared art space insufficient'));
  }
  check(()=>assert.equal(row.theme,theme));
