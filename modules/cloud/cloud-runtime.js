@@ -935,7 +935,7 @@
     try{
       const v3Call=name==='createRegistrationRoomV3'||name==='registrationFlowV3';
       const ptnChargeReview=name==='commerceService'&&(payload?.action==='admin-ptn-charge-review'||/^(admin-)?ptn-case-/.test(payload?.action||''));
-      if(v3Call||ptnChargeReview||['ptnAdminReset','hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamRead','teamCommand','teamEmblemUpload','readPlayerHonorC','ladderTeamDisplay','registrationDrawV2','registrationStartV2','setOfficialLobbyListing'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-member-search','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop','ticket-room-member-add','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand'].includes(payload?.action))){
+      if(v3Call||ptnChargeReview||['ptnAdminReset','hunterClashCommand','groupStageCommand','manageOnsiteWaitlist','tournamentCheckin','adminOverrideCheckin','adminOverrideRoster','adminRecoverOnsiteWaitlist','teamPreviewRead','teamRead','teamCommand','teamEmblemUpload','readPlayerHonorC','ladderTeamDisplay','registrationDrawV2','registrationStartV2','setOfficialLobbyListing','revertMatchStartV1'].includes(name)||(name==='registrationRosterQueueV2'&&['create-ticket-room','ticket-ptn-status','ticket-room-state','ticket-room-schedule','ticket-room-lobby-listing','ticket-room-stations','ticket-room-delegate','ticket-room-delegate-search','ticket-room-member-search','ticket-room-member-hold','ticket-room-member-link','ticket-room-member-drop','ticket-room-member-add','ticket-room-remove','ticket-room-forfeit','ticket-room-score','ticket-room-referee','ticket-room-expand'].includes(payload?.action))){
         const verification=ensureHunterClashAppCheck().then(()=>true);
         const verified = await withTimeout((v3Call||ptnChargeReview)?verification.catch(()=>false):verification,15000,false);
         if(!verified){const err=new Error('網站驗證未完成，請重新嘗試。');err.code='functions/permission-denied';err.details={reason:'app-check-unavailable'};throw err;}
@@ -1452,6 +1452,17 @@
   window.addEventListener('pageshow',()=>fourCourtLifecycle?.resume());
 
   window.cloudSync = {
+    // No release flag is set by this candidate. A reviewed release can install
+    // the adapter; the server must independently authorize every request.
+    createRevertMatchStartV1Transport(current,{readbackOnly=false}={}){
+      const enabled=()=>window.BXH_REVERT_MATCH_START_RELEASE_V1===true;
+      const allowReadback=()=>!enabled()&&window.BXH_REVERT_MATCH_START_READBACK_V1===true;
+      if(!window.BXHRevertMatchStart||!(readbackOnly?allowReadback():enabled()))return null;
+      return window.BXHRevertMatchStart.createTransport({current,invoke:envelope=>{
+        if(readbackOnly?(!allowReadback()||envelope.action!=='read'):!enabled())throw Error('feature-disabled');
+        return callEngagementFunction('revertMatchStartV1',envelope,30000);
+      }});
+    },
     readPlayerHonorC(force=false){return callEngagementFunction('readPlayerHonorC',{force:force===true},120000);},
     async connect(){ return await tryInitFirebase(); },
     isConfigured(){ return isConfigPresent(); },
@@ -3634,6 +3645,11 @@
       catch (e) { if (typeof logTournamentOperationFailure === 'function') logTournamentOperationFailure('checkin-save',payload?.code,e); throw e; }
     },
 
+    async commitRevertEligibleStart(payload){
+      if(window.BXH_REVERT_MATCH_START_RELEASE_V1!==true||!window.BXH_REVERT_MATCH_START_START_ROOMS?.includes(payload?.code))throw Error('feature-disabled');
+      return callEngagementFunction('revertMatchStartV1',{action:'start',payload},30000);
+    },
+
     async commitRegistrationLifecycle(kind,payload){
       if(!['draw','start'].includes(kind)||!window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(payload?.code))throw Error('registration-queue-disabled');
       try { return await callEngagementFunction(kind==='draw'?'registrationDrawV2':'registrationStartV2',payload,30000); }
@@ -4700,7 +4716,7 @@ if(testerSession){
     delete m.offlinePendingSync;delete m.offlineOperationQueuedAt;rebuildPropagationForState(remoteState);return{ok:true,state:remoteState};
   },op.auditMeta||{});
 };
-window.addEventListener("bxh-offline-operation-synced",(e)=>{try{const d=e.detail||{},op=d.op||{},r=d.result||{};if(state.cloudCode&&String(state.cloudCode).toUpperCase()===String(op.tournamentCode||"").toUpperCase()&&r.state){const keep=state.cloudCode;state=Object.assign(defaultState(r.state.id),r.state);state.cloudCode=keep;rebuildPropagation();saveRecord(state);cloudStatus="connected";cloudLastSyncAt=Date.now();render();}showToast("離線賽事資料已完成雲端同步");}catch(err){}});
+window.addEventListener("bxh-offline-operation-synced",(e)=>{try{const d=e.detail||{},op=d.op||{},r=d.result||{};if(state.cloudCode&&String(state.cloudCode).toUpperCase()===String(op.tournamentCode||"").toUpperCase()&&r.state){if(typeof shouldDeferOfflineScoreSnapshot==="function"&&shouldDeferOfflineScoreSnapshot(r.state))return;const keep=state.cloudCode;state=Object.assign(defaultState(r.state.id),r.state);state.cloudCode=keep;rebuildPropagation();saveRecord(state);cloudStatus="connected";cloudLastSyncAt=Date.now();render();}showToast("離線賽事資料已完成雲端同步");}catch(err){}});
 window.addEventListener("bxh-offline-operation-conflict",()=>{cloudStatus="error";render();showToast("離線資料與雲端賽事發生衝突，系統已停止自動覆寫，請由管理員確認。",true);});
 window.addEventListener("bxh-offline-operation-failed",()=>{cloudStatus="error";render();showToast("離線資料多次同步失敗，已停止自動重試並保留紀錄，請確認網路後再處理。",true);});
 

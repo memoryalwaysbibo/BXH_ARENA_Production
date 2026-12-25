@@ -361,7 +361,7 @@ function createServer(ctx){
   const snapshot=ctx.state();action=kind;
   const data={code:ctx.code,roomId:ctx.roomId,rosterRevision:options.rosterRevision??snapshot.registrationRosterRevision??0,
    operationId:ctx.operationId(),...(kind==='draw'?{baseDrawId:options.baseDrawId===undefined?(snapshot.bracketDraw?.id??null):options.baseDrawId}:
-    {drawId:snapshot.bracketDraw?.id,confirmEarlyStart:options.confirmEarlyStart===true})};
+    {drawId:snapshot.bracketDraw?.id,confirmEarlyStart:options.confirmEarlyStart===true,...(ctx.includeStartDrawRevision===true?{drawRevision:snapshot.bracketDraw?.revision}: {})})};
   try{
    if(!ctx.storage)throw Error('pending-storage-unavailable');
    ctx.storage.setItem(key,JSON.stringify({action:kind,data}));pending={action:kind,data};
