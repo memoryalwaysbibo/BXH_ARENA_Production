@@ -20,20 +20,20 @@ test('error messages and malformed trace headers are excluded; closed watchdog i
  d.failed(Object.assign(Error('PRIVATE_ERROR'),{code:10}));d.close();const count=f.records.length;f.alarm();assert.equal(f.records.length,count);
  assert.equal(f.records.at(-1).errorCode,10);assert(!JSON.stringify(f.records).includes('SECRET'));assert(!JSON.stringify(f.records).includes('PRIVATE_ERROR'));
 });
-function serviceFixture({attempts=1,failure=null,loggerFailure=false}={}){
- const f=diagnostics(loggerFailure?{emit:()=>{throw Error('logger unavailable');}}:{}),req=request(),docs=new Map(),operations=[];
+function serviceFixture({attempts=1,failure=null,loggerFailure=false,batchReads=false}={}){
+ const f=diagnostics(loggerFailure?{emit:()=>{throw Error('logger unavailable');}}:{}),req=request(),docs=new Map(),operations=[],reads=[];
  const state={id:'r',cloudCode:'BXH-TEST',startedAt:1,meta:{eventAuthority:'official',formatType:'single',stations:1,scoringMode:'standard'},players:[{id:'a',name:'A'},{id:'b',name:'B'}],matches:[{id:'m1',station:1,round:0,indexInRound:0,seq:0,bracket:'SE',a:{type:'player',playerId:'a'},b:{type:'player',playerId:'b'},scoreA:0,scoreB:0,log:[],faultActions:[],completed:false,status:'in_progress',refereeSeatScoreRevision:0}]};
  docs.set('tournaments/BXH-TEST',{createdBy:'PRIVATE_UID',eventAuthority:'official',assignedStaffUids:['PRIVATE_UID'],data:JSON.stringify(state),refereeSeatsV1:{version:1,courts:{1:{revision:1,main:{uid:'PRIVATE_UID',name:'Private'},backup1:null,backup2:null}}}});
  docs.set('publicTournaments/BXH-TEST',{bracketView:JSON.stringify({meta:{},matches:[]})});docs.set('users/PRIVATE_UID',{active:true,role:'super_admin'});docs.set('systemConfig/refereeSeatsV1',{enabled:true,perCourtScoringVerified:true});
  const ref=path=>({path,collection:name=>({doc:id=>ref(path+'/'+name+'/'+id)})});
  const db={doc:ref,async runTransaction(callback){let result;for(let i=0;i<attempts;i++){
-  const writes=[];result=await callback({get:async r=>({exists:docs.has(r.path),data:()=>docs.get(r.path)}),update:(r,v)=>writes.push(['update',r.path,v]),create:(r,v)=>writes.push(['create',r.path,v]),set:(r,v)=>writes.push(['set',r.path,v])});
+  const writes=[],snap=r=>({exists:docs.has(r.path),data:()=>docs.get(r.path)});result=await callback({get:async r=>{reads.push(1);return snap(r);},...(batchReads?{getAll:async (...refs)=>{reads.push(refs.length);return refs.map(snap);}}:{}),update:(r,v)=>writes.push(['update',r.path,v]),create:(r,v)=>writes.push(['create',r.path,v]),set:(r,v)=>writes.push(['set',r.path,v])});
   if(failure)throw failure;
   if(i===attempts-1){operations.push(...writes);for(const [type,path,value] of writes)docs.set(path,type==='update'?{...docs.get(path),...value}:value);}
  }return result;}};
  const path=require.resolve('./functions/scoring-service.cjs'),localRequire=createRequire(path),context={module:{exports:{}},require:name=>name==='./score-diagnostics.cjs'?{createScoreDiagnostics:r=>createScoreDiagnostics(r,f.opts)}:localRequire(name)};
  vm.runInNewContext(fs.readFileSync(path,'utf8'),context,{filename:path});
- return {...f,req,docs,operations,handle:context.module.exports.createScoringHandler(db,{clock:()=>1000})};
+ return {...f,req,docs,operations,reads,handle:context.module.exports.createScoringHandler(db,{clock:()=>1000})};
 }
 test('real scoring handler logs commit only after transaction resolves; retried callback scores once',async()=>{
  const f=serviceFixture({attempts:2}),result=await f.handle(f.req);assert.equal(result.ok,true);assert.equal(result.state.matches[0].scoreA,1);assert.equal(result.state.matches[0].log.length,1);
@@ -48,4 +48,13 @@ test('transaction rejection preserves original error and writes no score or succ
 test('broken logging does not prevent a valid score; invalid requests create no timer',async()=>{
  const f=serviceFixture({loggerFailure:true});assert.equal((await f.handle(f.req)).state.matches[0].scoreA,1);
  const g=serviceFixture();g.req.auth=null;await assert.rejects(g.handle(g.req),/unauthenticated/);assert.equal(g.records.length,0);
+});
+test('batched scoring read retains all five documents and exact score and receipt behavior',async()=>{
+ const baseline=serviceFixture(),candidate=serviceFixture({batchReads:true});
+ const a=await baseline.handle(baseline.req),b=await candidate.handle(candidate.req);
+ assert.deepEqual(JSON.parse(JSON.stringify(b)),JSON.parse(JSON.stringify(a)));
+ assert.deepEqual(baseline.reads,[1,1,1,1,1]);assert.deepEqual(candidate.reads,[5]);
+ assert.deepEqual(JSON.parse(JSON.stringify(candidate.operations)),JSON.parse(JSON.stringify(baseline.operations)));
+ await candidate.handle(candidate.req);
+ assert.deepEqual(candidate.reads,[5,5]);assert.equal(candidate.operations.length,4);
 });

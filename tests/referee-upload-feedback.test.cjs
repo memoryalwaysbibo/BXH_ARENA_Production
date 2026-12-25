@@ -74,3 +74,22 @@ test('winning-score confirmation remains disabled until the score transaction ac
  c.finishRefereeUpload(token,{ok:true});assert(!/id="modal-confirm-btn"[^>]*disabled/.test(c.renderModal()));
  assert.match(c.renderModal(),/分數已儲存/);
 });
+test('same-court commands for different matches cannot overlap while another court remains independent',async()=>{
+ const h=harness(),{c}=h;
+ c.state.matches.push({...c.state.matches[0],id:'m-next'});
+ const first=c.executeRefereeSeatCommand('m1',{action:'score'});
+ assert.equal(await c.executeRefereeSeatCommand('m-next',{action:'score'}),false);
+ const other=c.executeRefereeSeatCommand('m2',{action:'score'});
+ assert.equal(h.writes.length,2);
+ h.pending.shift().resolve({ok:false,reason:'deadline-exceeded'});
+ h.pending.shift().resolve({ok:false,reason:'score-stale'});
+ await Promise.all([first,other]);assert.equal(h.writes.length,2);
+});
+test('failed score confirmation reads authoritative server state and never resends score',async()=>{
+ const h=harness(),calls=[];
+ h.c.window.cloudSync.joinRoom=async (...args)=>{calls.push(args);return {ok:false};};
+ const p=h.c.executeRefereeSeatCommand('m1',{action:'score'});
+ h.pending.shift().resolve({ok:false,reason:'deadline-exceeded'});
+ assert.equal(await p,false);assert.equal(h.writes.length,1);assert.equal(calls.length,1);
+ assert.equal(calls[0][1].serverOnly,true);assert.match(h.c.refereeUploadStatusHtml(1),/結果尚未確認/);
+});

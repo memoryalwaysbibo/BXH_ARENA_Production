@@ -1,0 +1,24 @@
+{
+  "scope": "local synthetic source integration; not production rules or authorization validation",
+  "drawSucceeded": true,
+  "startSucceeded": true,
+  "receiptFields": [
+    "drawId",
+    "ok",
+    "startedAt"
+  ],
+  "beforeQrRevision": 2,
+  "afterQrRevision": 3,
+  "observation": {
+    "classification": "consistent-with-qr-fence",
+    "changes": {
+      "waitlist": 0,
+      "roster": 0,
+      "qr": 1,
+      "formal": 0
+    },
+    "receiptObserved": true,
+    "versionBinding": "unavailable",
+    "authority": "diagnostic-only"
+  }
+}

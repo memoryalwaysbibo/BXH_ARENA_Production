@@ -13,7 +13,11 @@ function createScoringHandler(db,{clock=Date.now}={}){return async request=>{
  const committed=await db.runTransaction(async tx=>{
   diagnostic.beginAttempt();
   const now=clock();
-  const [roomSnap,pubSnap,userSnap,releaseSnap,receipt]=await Promise.all([tx.get(ref),tx.get(pub),tx.get(db.doc('users/'+uid)),tx.get(db.doc('systemConfig/refereeSeatsV1')),tx.get(receiptRef)]);
+  // Fetch the same five mandatory snapshots together when supported by the
+  // transaction SDK; all authorization, receipt and mirror checks remain.
+  const refs=[ref,pub,db.doc('users/'+uid),db.doc('systemConfig/refereeSeatsV1'),receiptRef];
+  const [roomSnap,pubSnap,userSnap,releaseSnap,receipt]=typeof tx.getAll==='function'
+   ?await tx.getAll(...refs):await Promise.all(refs.map(r=>tx.get(r)));
   diagnostic.phase('authorization');
   if(!roomSnap.exists||!pubSnap.exists)throw Error('not-found');
   if(releaseSnap.data()?.enabled!==true||releaseSnap.data()?.perCourtScoringVerified!==true)throw Error('release-not-ready');

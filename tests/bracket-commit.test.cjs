@@ -433,9 +433,10 @@ test('ordinary redraw refuses a fence refresh if checked-in membership changed',
  h.remote=clone(base);h.pub=clone(base);h.ctx.state=()=>base;
  h.ctx.generate=()=>({...clone(base),drawnAt:100,bracketSize:2,matches:[{id:'original',bracket:'SE',round:0,indexInRound:0,a:{playerId:'a'},b:{playerId:'b'}}]});
  h.ctx.rebaseRosterFence=rosterRebase;h.ctx.writeFailureCode=()=> 'qr-checkin-state-stale';
+ let reads=0;const read=h.ctx.read;h.ctx.read=async()=>{reads++;return read();};
  let calls=0;h.ctx.write=async()=>{calls++;h.remote={...h.remote,qrCheckinRevision:6,players:[...h.remote.players,{id:'c',checkedIn:true}]};h.pub=clone(h.remote);return false;};
  const c=h.make();assert.equal(await c.begin(),false);assert.equal(c.status().error,'bracket-roster-changed');
- assert.equal(calls,1);assert(c.blocked());assert.equal(h.remote.matches.length,0);
+ assert.equal(calls,1);assert.equal(reads,3);assert(c.status().difference);assert(c.blocked());assert.equal(h.remote.matches.length,0);
 });
 test('cancelled ninth player stays out of an eight-player redraw while current room fields survive',()=>{
  const players=Array.from({length:9},(_,i)=>({id:'p'+(i+1),checkedIn:i!==0}));
@@ -600,4 +601,15 @@ test('draw diagnostics and write fixes share a fresh browser asset version',()=>
   assert.equal(sources.length,1,asset);
   assert.equal(sources[0].searchParams.get('draw-permission'),'20261130.2',asset);
  }
+});
+test('V2 confirmation timeout does not fan out overlapping server reads',async()=>{
+ const storage=new Map(),pending=deferred();let reads=0,writes=0;
+ const snapshot={id:'r',registrationRosterRevision:1,bracketDraw:{id:'d'},matches:[]};
+ const c=api.createServer({key:'single-flight',code:'DEMO',roomId:'r',current:()=>true,state:()=>snapshot,
+  storage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+  operationId:()=> 'demo-op',send:async()=>{writes++;return {ok:true,drawId:'d'};},
+  read:()=>{reads++;return pending.promise;},changed:()=>{},apply:()=>{},success:()=>{},
+  readTimeoutMs:5,confirmationAttempts:3,confirmationDelayMs:1});
+ assert.equal(await c.begin(),false);assert.equal(reads,1);assert.equal(writes,1);assert(c.blocked());
+ pending.resolve({ok:true,data:snapshot,publicData:snapshot});
 });
