@@ -75,7 +75,55 @@
  function date(ms){try{return new Date(Number(ms)||Date.now()).toLocaleString("zh-TW",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})}catch(e){return "—"}}
  async function snapshot(){if(state.loading)return;state.loading=true;state.error="";paint();try{const rev=winterRevision,r=await api({action:"snapshot"});if(rev!==winterRevision)return;if(!r?.ok)throw Error();state.snapshot=r;writeCachedBalance(r?.wallet?.balance);state.snapshotFailures=0;state.nextSnapshotAt=0;}catch(e){state.snapshotFailures=Math.min(state.snapshotFailures+1,5);state.nextSnapshotAt=Date.now()+Math.min(300000,15000*(2**(state.snapshotFailures-1)));const code=String(e?.code||e?.message||"unknown").replace(/^functions\//,"");state.error="活躍積分載入失敗（"+code+"）";console.error("[activityPoints snapshot]",e)}finally{state.loading=false;paint();summary()}}
  async function board(mode){if(state.loading)return;state.mode=mode;state.visible[mode]=10;state.loading=true;state.error="";paint();try{const rev=winterRevision,r=await api({action:"leaderboard",mode});if(rev!==winterRevision)return;state.rows=r?.rows||[]}catch(e){const code=String(e?.code||e?.message||"unknown").replace(/^functions\//,"");state.error="活躍榜載入失敗（"+code+"）";console.error("[activityPoints leaderboard]",e)}finally{state.loading=false;paint()}}
- function task(name,key,max,note){const n=Math.max(0,Number(state.snapshot?.today?.bySource?.[key]||0)),limited=Number.isFinite(Number(max))&&Number(max)>0;return `<div class="ap-task"><div><b>${name}</b><small>${limited?`${n}／${Number(max)} 分`:`${n} 分`}</small></div>${limited?`<div class="ap-bar"><i style="width:${Math.min(100,n/Number(max)*100)}%"></i></div>`:""}<span>${note}</span></div>`}
+ function task(name,key,max,note,controls=""){const n=Math.max(0,Number(state.snapshot?.today?.bySource?.[key]||0)),limited=Number.isFinite(Number(max))&&Number(max)>0;return `<div class="ap-task"><div><b>${name}</b><small>${limited?`${n}／${Number(max)} 分`:`${n} 分`}</small></div>${limited?`<div class="ap-bar"><i style="width:${Math.min(100,n/Number(max)*100)}%"></i></div>`:""}<span>${note}</span>${controls}</div>`}
+ // The engagement snapshot owns today's status; the shortcut only navigates.
+ function checkinAccess(){
+  try{
+   const owner=currentAuthUid(),epoch=engagementSessionEpoch;
+   if(!signedIn()||!owner||firebaseUser.uid!==owner||!Number.isSafeInteger(epoch)||epoch<0||
+    currentRole!=="player"||appPhase!=="player-center"||
+    typeof roleAllowsMode!=="function"||!roleAllowsMode(userProfile.role,"player",userProfile))return null;
+   return {owner,epoch};
+  }catch(e){return null;}
+ }
+ function checkinLink(){
+  const access=checkinAccess();
+  let status="簽到狀態待確認",label="查看簽到頁",disabled=!access;
+  if(!access){status="請在玩家中心使用簽到";label="前往簽到";}
+  else if(typeof engagementSnapshotUid!=="undefined"&&engagementSnapshotUid===access.owner&&engagementSnapshot?.ok===true){
+   const ci=engagementSnapshot.checkIn,enabled=engagementSettings().dailyCheckInEnabled;
+   const today=new Date(Date.now()+28800000).toISOString().slice(0,10);
+   if(enabled===false){status="簽到尚未開放";disabled=true;}
+   else if(enabled===true&&!engagementLoading&&!engagementError&&!engagementActionBusy&&ci?.today===today&&typeof ci.checkedIn==="boolean"){
+    status=ci.checkedIn?"今日已簽到":"今日尚未簽到";
+    label=ci.checkedIn?"查看日曆":"前往簽到";
+   }
+  }
+  return {status,label,disabled,owner:access?.owner||"",epoch:access?.epoch??null};
+ }
+ function sameCheckinView(a,b){
+  return !!a&&!!b&&a.owner===b.owner&&a.epoch===b.epoch&&a.status===b.status&&a.label===b.label&&a.disabled===b.disabled;
+ }
+ let checkinView;
+ function checkinTask(){
+  checkinView=checkinLink();
+  const {status,label,disabled}=checkinView;
+  const controls=
+   '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px"><span>'+status+'</span>'+
+   '<button type="button" class="btn btn-primary btn-sm" data-ap-checkin data-action="player-switch-tab" data-tab="checkin"'+
+   (disabled?' disabled':'')+'>'+label+'</button></div>';
+  return task("每日簽到","daily_checkin",15,"每日一次 +15",controls);
+ }
+ document.addEventListener("click",e=>{
+  const target=e.target.closest?.("#activity-points-overlay [data-ap-checkin]");
+  if(!target)return;
+  const live=checkinLink();
+  if(!state.open||target.disabled||live.disabled||!sameCheckinView(live,checkinView)){
+   e.preventDefault();e.stopImmediatePropagation();paint();return;
+  }
+  // Keep the existing delegated player-switch-tab; no account-mode switch or check-in action.
+  state.open=false;paint();
+ },true);
  function paint(){
   let root=document.getElementById("activity-points-overlay");if(!state.open){root?.remove();return}if(!root){root=document.createElement("div");root.id="activity-points-overlay";document.body.appendChild(root)}
   const w=state.snapshot?.wallet||{},records=state.snapshot?.records||[];
@@ -86,7 +134,7 @@
   const total=state.mode==="records"?records.length:state.rows.length,shown=Math.min(limit,total),remaining=Math.max(0,total-shown);
   const more=remaining>0?`<div class="ap-more"><button class="btn btn-ghost" data-activity="more">展開更多（${Math.min(20,remaining)} 筆）</button><span>已顯示 ${shown}／${total}</span></div>`:(total>10?`<div class="ap-more ap-more-done"><span>已顯示全部 ${total} 筆</span></div>`:"");
   const table=(state.mode==="records"?`<table class="ap-table"><thead><tr><th>日期</th><th>來源／原因</th><th>異動</th><th>餘額</th></tr></thead><tbody>${history||'<tr><td colspan="4">目前沒有積分紀錄</td></tr>'}</tbody></table>`:`<table class="ap-table"><thead><tr><th>名次</th><th>玩家</th><th>積分</th></tr></thead><tbody>${ranking||'<tr><td colspan="3">目前沒有排行資料</td></tr>'}</tbody></table>`)+more;
-  root.innerHTML=`<section class="ap-shell"><div class="ap-head"><div><div class="hint">玩家 ID｜${esc(playerId())}</div><h2>我的活躍積分</h2></div><button class="btn btn-ghost" data-activity="close">關閉</button></div><div class="ap-balance">${Number(w.balance||0)} <small>分</small></div><p class="hint">累積獲得 ${Number(w.lifetimeEarned||0)}｜累積扣除 ${Number(w.lifetimeDeducted||0)}</p>${w.testAccount?'<p class="hint">封測帳號可完整體驗活躍積分；移轉正式環境時將清除封測積分資料，只保留「開拓者」稱號。</p>':""}${state.error?`<p class="auth-error">${esc(state.error)}</p>`:""}<h3>我的任務</h3>${task("每日簽到","daily_checkin",15,"每日一次 +15")}${task("完成賽事","tournament_completed",null,"每場完賽 +10")}${task("我是房主","host_completed",null,"每場完賽 +10")}${task("在線時間","online_time",30,"每 30 分鐘 +5｜每日上限 +30")}${task("累積簽到","cumulative_checkin",5,"每日簽到後 +5")}${task("心情小棧留言","mood_message",15,"每則 +5｜每日上限 +15")}<div class="ap-tabs"><button class="btn ${state.mode==='records'?'btn-primary':'btn-ghost'}" data-activity="records">我的積分紀錄</button><button class="btn ${state.mode==='daily'?'btn-primary':'btn-ghost'}" data-activity="daily">每日活躍榜</button><button class="btn ${state.mode==='cumulative'?'btn-primary':'btn-ghost'}" data-activity="cumulative">累積活躍榜</button><button class="btn btn-ghost" data-activity="refresh">重新整理</button></div>${state.loading?'<p>讀取中…</p>':table}</section>`;
+  root.innerHTML=`<section class="ap-shell"><div class="ap-head"><div><div class="hint">玩家 ID｜${esc(playerId())}</div><h2>我的活躍積分</h2></div><button class="btn btn-ghost" data-activity="close">關閉</button></div><div class="ap-balance">${Number(w.balance||0)} <small>分</small></div><p class="hint">累積獲得 ${Number(w.lifetimeEarned||0)}｜累積扣除 ${Number(w.lifetimeDeducted||0)}</p>${w.testAccount?'<p class="hint">封測帳號可完整體驗活躍積分；移轉正式環境時將清除封測積分資料，只保留「開拓者」稱號。</p>':""}${state.error?`<p class="auth-error">${esc(state.error)}</p>`:""}<h3>我的任務</h3>${checkinTask()}${task("完成賽事","tournament_completed",null,"每場完賽 +10")}${task("我是房主","host_completed",null,"每場完賽 +10")}${task("在線時間","online_time",30,"每 30 分鐘 +5｜每日上限 +30")}${task("累積簽到","cumulative_checkin",5,"每日簽到後 +5")}${task("心情小棧留言","mood_message",15,"每則 +5｜每日上限 +15")}<div class="ap-tabs"><button class="btn ${state.mode==='records'?'btn-primary':'btn-ghost'}" data-activity="records">我的積分紀錄</button><button class="btn ${state.mode==='daily'?'btn-primary':'btn-ghost'}" data-activity="daily">每日活躍榜</button><button class="btn ${state.mode==='cumulative'?'btn-primary':'btn-ghost'}" data-activity="cumulative">累積活躍榜</button><button class="btn btn-ghost" data-activity="refresh">重新整理</button></div>${state.loading?'<p>讀取中…</p>':table}</section>`;
  }
  function signedIn(){try{return !!Function('return firebaseUser&&firebaseUser.uid&&userProfile&&(appPhase==="player-center"||currentRole==="admin"&&["app","account-management"].includes(appPhase))')()}catch(e){return false}}
  function summary(){
@@ -135,6 +183,7 @@
   summary();
  };
  function activityTick(){
+  if(state.open&&!document.hidden&&checkinView&&!sameCheckinView(checkinLink(),checkinView))paint();
   if(document.hidden||!signedIn())return;
   if(!document.querySelector(".player-main,.pm-admin"))return;
   summary();
