@@ -29,7 +29,7 @@ const functionNames = [
   'boardStageSummary', 'boardExportLabel', 'renderBoardStageSwitch', 'setBoardStage',
   'getMatch', 'orderedMatches', 'refereeMatches', 'displayMatchNumber', 'displayMatchLabel',
   'matchesInRound', 'numRoundsTotal', 'singleRoundTitle', 'effectiveSingleBracketLayout',
-  'seMatchBoxHtml', 'renderCompactSingleElimBracket', 'renderSingleElimBracket',
+  'seCourtPillHtml', 'seMatchBoxHtml', 'renderCompactSingleElimBracket', 'renderSingleElimBracket',
   'layoutSingleElimBracket', 'positionSingleElimFinalDecorations', 'drawSingleElimConnectors',
   'singleBracketPathRoom', 'singleBracketPathPlayer', 'singleBracketPlayerHtml',
   'singleBracketPlayerHistory', 'applySingleBracketPlayerPath', 'selectSingleBracketPlayerPath',
@@ -210,7 +210,8 @@ async function snapshot(page) {
         if(badge&&turn.x>=badge.left-2*scale)violations.push('turn behind match badge');
       }
       const style=getComputedStyle(path);
-      if(style.vectorEffect!=='non-scaling-stroke'||parseFloat(style.strokeWidth)>2)violations.push('oversized/scaling route');
+      const gold=path.matches('.se-v19 .se-path-advanced.se-player-path-selected');
+      if(style.vectorEffect!=='non-scaling-stroke'||(gold ? parseFloat(style.strokeWidth)!==3 : parseFloat(style.strokeWidth)>2))violations.push('oversized/scaling route');
       const from=getMatch(path.dataset.sourceMatch),to=getMatch(path.dataset.targetMatch);
       const advanced=!!(from.completed&&from.winnerId===(path.dataset.targetSide==='A'?to.a:to.b)?.playerId&&from.winnerId);
       if(path.classList.contains('se-path-advanced')!==advanced)violations.push('unconfirmed winner route');
@@ -263,7 +264,7 @@ async function selectAndCheck(page, size, bracketSize) {
     for (const count of [128,320,34]) {
       const model = fixture(count);
       await page.evaluate(model=>mount(model),model);
-      for (const stage of [128,64,32,16,0].filter(stage=>stage<=model.bracketSize)) {
+      for (const stage of [128,64,32,16,8,0].filter(stage=>stage<=model.bracketSize)) {
         await page.evaluate(()=>{boardZoom=1.3;boardPanX=-500;boardPanY=-800;flushBoardTransform()});
         // A no-op selection intentionally preserves pan/zoom; force a different stage first.
         if (await page.evaluate(stage=>selectedBoardStage()===stage,stage)) {
@@ -291,21 +292,21 @@ async function selectAndCheck(page, size, bracketSize) {
     assert.equal(collisions,false,'champion overlaps final or bronze');
     await page.locator('.se-player-path-button[data-player-id="p1"]').last().click();
     const selected=await page.evaluate(()=>{
-      return {message:document.querySelector('.se-player-path-dialog p').textContent,history:singleBracketPlayerHistory('p1').length,
+      return {dialog:!!document.querySelector('.se-player-path-dialog'),history:singleBracketPlayerHistory('p1').length,
         paths:document.querySelectorAll('.se-player-path-selected').length,
         buttons:document.querySelectorAll('.se-player-path-button[aria-pressed="true"]').length,
         unchanged:JSON.stringify(state)===window.__originalState};
     });
     assert.equal(selected.history,7,'history must include rounds hidden by the 16-stage filter');
     assert.ok(selected.paths>0&&selected.buttons>0,'selected confirmed route is highlighted');
-    assert.ok(selected.message.includes('128強')&&selected.message.includes('冠軍賽'));
+    assert.equal(selected.dialog,false);
     assert.equal(selected.unchanged,true,'path selection must not mutate tournament state');
-    await capture(page,'desktop-player-path-dialog.png');
-    await page.getByRole('button',{name:'返回樹狀圖',exact:true}).click();
+    await capture(page,'desktop-player-path-inline.png');
+    assert.equal(await page.locator('.se-player-path-dialog').count(),0);
     await page.evaluate(()=>selectSingleBracketPlayerPath('p1'));
     assert.equal(await page.locator('.se-player-path-selected').count(),0,'repeat selection clears route');
     await page.evaluate(()=>selectSingleBracketPlayerPath('p1'));
-    await page.getByRole('button',{name:'返回樹狀圖',exact:true}).click();
+    assert.equal(await page.locator('.se-player-path-dialog').count(),0);
     await capture(page,'desktop-128-completed-show16.png');
     console.log('PASS completed tournament retains bronze, champion and nonoverlapping final geometry');passed++;
 
@@ -318,12 +319,12 @@ async function selectAndCheck(page, size, bracketSize) {
       });
       assert.ok(fit.groupLeft>=0&&fit.groupRight<=width+1,JSON.stringify(fit));
       assert.ok(fit.scrollWidth<=fit.clientWidth+1,JSON.stringify(fit));
-      assert.equal(fit.buttons.length,5);
+      assert.equal(fit.buttons.length,6);
       assert.ok(fit.buttons.every(b=>b.left>=fit.groupLeft-1&&b.right<=fit.groupRight+1&&b.height>=32),JSON.stringify(fit));
-      await selectAndCheck(page,16,128);
-      await capture(page,'mobile-'+width+'-show16.png');
+      await selectAndCheck(page,8,128);
+      await capture(page,'mobile-'+width+'-show8.png');
     }
-    console.log('PASS 320/390/430px: all five stage buttons fit and remain operable');passed++;
+    console.log('PASS 320/390/430px: all six stage buttons fit and remain operable');passed++;
 
     await page.setViewportSize({width:1440,height:1000});await page.evaluate(model=>mount(model),fixture(128,{completed:true}));
     await page.locator('[data-action="board-fullscreen"]').click();
@@ -334,15 +335,11 @@ async function selectAndCheck(page, size, bracketSize) {
       await page.locator('.se-player-path-button[data-player-id="p1"]').last().click();
     }
     await page.locator('.se-player-path-button[data-player-id="p1"]').last().click();
-    assert.equal(await page.locator('.se-player-path-dialog').isVisible(),true);
-    assert.equal(await page.evaluate(()=>document.fullscreenElement===window.__originalNodes.shell),true,'opening path details exited fullscreen');
-    await page.getByRole('button',{name:'返回樹狀圖',exact:true}).click();
-    assert.equal(await page.evaluate(()=>document.fullscreenElement===window.__originalNodes.shell),true,'closing path details exited fullscreen');
+    assert.equal(await page.locator('.se-player-path-dialog').count(),0);
+    assert.equal(await page.evaluate(()=>document.fullscreenElement===window.__originalNodes.shell),true,'selection exited fullscreen');
     await page.locator('.se-player-path-button[data-player-id="p1"]').last().click();
-    await page.locator('.se-player-path-button[data-player-id="p1"]').last().click();
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(()=>!document.querySelector('.se-player-path-dialog'));
-    assert.equal(await page.evaluate(()=>document.fullscreenElement===window.__originalNodes.shell),true,'Escape from path dialog exited fullscreen');
+    assert.equal(await page.locator('.se-player-path-button[aria-pressed="true"]').count(),0);
+    assert.equal(await page.evaluate(()=>document.fullscreenElement===window.__originalNodes.shell),true,'clearing selection exited fullscreen');
     await capture(page,'native-fullscreen-show32.png');
     await page.evaluate(()=>document.exitFullscreen());
     console.log('PASS native fullscreen survives stage change with the same shell');passed++;
