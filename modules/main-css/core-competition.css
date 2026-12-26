@@ -2421,6 +2421,7 @@ body:has(.board-expanded) .toast-wrap{z-index:2200;}
 /* Reserve actual turn space before the match-number gutter. */
 .board-canvas .se-bracket-cols{gap:16px;}
 @media(max-width:640px){.board-canvas .se-bracket-cols{gap:14px;}}
+.board-shell.se-v19 .board-header:has(> .board-share-menu[open]){z-index:2;}
 .board-share-menu{position:relative;flex-shrink:0;z-index:8;}
 .board-share-menu>summary{list-style:none;width:31px;height:31px;box-sizing:border-box;}
 .board-share-menu>summary::-webkit-details-marker{display:none;}
