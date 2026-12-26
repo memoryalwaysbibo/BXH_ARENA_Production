@@ -20820,7 +20820,6 @@ function bindBoardModeInteractions(){
         if(e.isPrimary){consumed=false;held=false;}
         else consume();
       },true);
-      listen(window,"blur",cancelHolds);
       listen(window,"pagehide",cancelHolds);
       listen(window,"pointerdown",e=>{if(!e.isPrimary)cancelHolds();},true);
       listen(window,"touchstart",e=>{if(e.touches.length>1)cancelHolds();},{capture:true,passive:true});
