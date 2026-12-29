@@ -103,7 +103,7 @@ test('forced draw selection never clears or invents canonical check-ins',()=>{
  const a=core.indexOf('let bracketCommitContext=null;'),b=core.indexOf('function bracketCommitBlocked()',a);
  const initial={...clone(before),cloudCode:'BXH-X',players:[{id:'a',checkedIn:true,checkinAt:100},{id:'b',checkedIn:false}],meta:{}};
  let captured;
- const s={state:clone(initial),firebaseUser:{uid:'admin'},currentRole:'admin',currentAuthUid:()=> 'admin',adminOverrideCurrent:()=>true,
+ const s={state:clone(initial),appPhase:'app',firebaseUser:{uid:'admin'},currentRole:'admin',currentAuthUid:()=> 'admin',adminOverrideCurrent:()=>true,
   window:{BXHBracketCommit:{create:ctx=>{captured=ctx;return {};}},sessionStorage:{},crypto:{}},
   generateBracket:()=>{assert(s.state.players.every(p=>p.checkedIn));s.state.bracketSize=2;s.state.matches=clone(after.matches);return true;},
   saveRecord:async()=>true,render(){},renderPreservingScroll(){},showToast(){}};
@@ -112,4 +112,7 @@ test('forced draw selection never clears or invents canonical check-ins',()=>{
  assert.deepEqual(JSON.parse(JSON.stringify(snapshot.players)),initial.players);
  assert.deepEqual(JSON.parse(JSON.stringify(s.state)),initial);
  assert.equal(snapshot.matches.length,1);
+ assert.equal(captured.totalTimeoutMs,undefined,'Unscoped room keeps the existing timeout');
+ s.state.meta.eventAuthority='official';s.state.cloudCode='BXH-OFFICIAL';s.bracketCommitController();
+ assert.equal(captured.totalTimeoutMs,40000,'Scoped official room receives the 40s network-stage budget');
 });

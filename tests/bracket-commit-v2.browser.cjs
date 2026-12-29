@@ -60,7 +60,7 @@ function section(from,to){
     function openModal(value){pendingModal=value;render();}
     function showToast(value){document.querySelector('#notice').textContent=value;}
     function renderPreservingScroll(){render();}
-    ${section('function bracketCommitController(){','function currentRoundLabelForBoard(){')}
+    ${section('function bracketDrawSafetyActive(){','function currentRoundLabelForBoard(){')}
     function handle(action){
      ${section('  if(action==="start-tournament"){','  if(action==="reset-bracket"){')}
      ${section('  if(action==="draw-bracket"){','  if(action==="view-changelog"){')}

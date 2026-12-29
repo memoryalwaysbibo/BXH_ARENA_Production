@@ -482,14 +482,15 @@ function coreFunction(name){
 }
 function rosterFixture(){
  const c={state:{id:'r',meta:{checkinRequired:true,stations:2,refereeSeatsV1:{version:1,courts:{1:{revision:3,main:{uid:'ref'},backup1:{uid:'backup'}}}}},players:['a','b','c','d'].map(id=>({id,checkedIn:true})),bracketSize:4,matches:[{id:'old',a:{playerId:'a'},b:{playerId:'b'}},{id:'old2',a:{playerId:'c'},b:{playerId:'d'}}]},
-  window:{},canOperateCurrentTournament:()=>true,bracketCommitBlocked:()=>false,
+  appPhase:'app',firebaseUser:{uid:'fixture'},window:{},canOperateCurrentTournament:()=>true,bracketCommitBlocked:()=>false,
+  adminOverrideButtonsHtml:()=>'',entryRosterValid:()=>true,esc:String,canOfferAdminOperationalOverride:()=>false,adminOperationalOverrideBusy:false,
   bracketCommitController:()=>({status:()=>({result:'success',pending:false,busy:false})}),
   sameStringSet:(a,b)=>a.size===b.size&&[...a].every(id=>b.has(id)),
   shuffle:xs=>[...xs].reverse(),nextPow2:n=>2**Math.ceil(Math.log2(n)),seedOrder:n=>Array.from({length:n},(_,i)=>i+1),
   uid:()=>String(Math.random()),applyChallongeSingleElimOrder:()=>{},rebuildPropagationSingle:()=>{},syncMatchStatuses:()=>{},showToast:()=>{}};
  c.orderedMatches=()=>c.state.matches;
  vm.createContext(c);
- for(const name of ['tournamentEligiblePlayers','eligiblePlayers','currentBracketParticipantIds','eligibleRosterIds','bracketRosterIsCurrent','bracketRosterUpdateHtml','bracketCommitStatusHtml','generateSingleElim'])vm.runInContext(coreFunction(name),c);
+ for(const name of ['tournamentEligiblePlayers','eligiblePlayers','currentBracketParticipantIds','eligibleRosterIds','bracketRosterIsCurrent','bracketDrawSafetyActive','bracketRosterUpdateHtml','bracketCommitStatusHtml','bracketDrawButtonHtml','generateSingleElim'])vm.runInContext(coreFunction(name),c);
  return c;
 }
 test('check-in cancellation replaces saved-success with stale warning until the new roster is drawn',()=>{
@@ -514,6 +515,40 @@ test('stale warning survives a refresh without an upload controller and gives ob
  c.canOperateCurrentTournament=()=>false;const html=c.bracketCommitStatusHtml();assert.match(html,/請主辦更新對戰表/);assert(!html.includes('data-action="draw-bracket"'));
  c.canOperateCurrentTournament=()=>true;c.bracketCommitBlocked=()=>true;assert.match(c.bracketCommitStatusHtml(),/data-action="draw-bracket" disabled/);
  c.state.archiveStatus='completed';assert.equal(c.bracketCommitStatusHtml(),'');
+});
+test('official legacy individual draw hides redraw and retains retry without discard',()=>{
+ const c=rosterFixture();c.state.cloudCode='FIXTURE';c.state.meta.eventAuthority='official';
+ assert.equal(c.bracketDrawSafetyActive(),true);
+ const prior=JSON.stringify(c.state);
+ assert.equal(c.bracketDrawButtonHtml(),'');
+ assert.match(c.bracketCommitStatusHtml(),/上傳成功/);
+ assert.equal(JSON.stringify(c.state),prior);
+ c.state.players[0].checkedIn=false;
+ const stale=c.bracketRosterUpdateHtml();assert.match(stale,/對戰表待更新/);assert.doesNotMatch(stale,/data-action="draw-bracket"/);
+ c.state.players[0].checkedIn=true;
+ c.canOfferAdminOperationalOverride=()=>true;
+ c.bracketCommitController=()=>({status:()=>({pending:true,busy:false,result:'failed',canDiscard:true,error:'cloud-save-unconfirmed'})});
+ const failed=c.bracketCommitStatusHtml();
+ assert.match(failed,/data-action="bracket-commit-submit"/);
+ assert.match(failed,/data-action="bracket-commit-manage"/);
+ assert.doesNotMatch(failed,/data-action="(?:bracket-commit-discard|admin-force-reconfirm|draw-bracket)"/);
+ assert.equal(c.bracketDrawButtonHtml(),'');
+ assert.equal(JSON.stringify(c.state),prior);
+ c.bracketCommitController=()=>({status:()=>({pending:false})});
+ c.state.bracketSize=0;
+ assert.match(c.bracketDrawButtonHtml(),/data-action="draw-bracket" [^>]*>抽籤<\/button>/);
+});
+test('temporary draw UI restriction does not affect V2, team, group, test or non-official rooms',()=>{
+ for(const patch of [{meta:{eventAuthority:'community'}},{meta:{battleMode:'team'}},{meta:{formatType:'double'}},{groupStage:{parentCode:'GROUP'}},{testMode:true}]){
+  const c=rosterFixture();c.state.cloudCode='FIXTURE';c.state.meta.eventAuthority='official';
+  Object.assign(c.state,patch,{meta:{...c.state.meta,...patch.meta}});
+  assert.equal(c.bracketDrawSafetyActive(),false);
+  assert.match(c.bracketDrawButtonHtml(),/重新抽籤/);
+ }
+ const c=rosterFixture();c.state.cloudCode='FIXTURE';c.state.meta.eventAuthority='official';
+ c.window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS=['FIXTURE'];
+ assert.equal(c.bracketDrawSafetyActive(),false);
+ assert.match(c.bracketDrawButtonHtml(),/重新抽籤/);
 });
 test('cancel, redraw, late check-in and redraw retain existing referee main and backup seats',()=>{
  const c=rosterFixture(),before=JSON.stringify(c.state.meta);
