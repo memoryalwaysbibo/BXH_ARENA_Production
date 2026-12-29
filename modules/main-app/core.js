@@ -9181,6 +9181,13 @@ function rebaseOrdinaryBracketRosterFence(fresh,snapshot){
  }
  rebased.updatedAt=Date.now();return rebased;
 }
+// Temporary UI-only draw safety for official legacy individual single-elimination rooms.
+function bracketDrawSafetyActive(){
+ return appPhase==='app'&&!!state.cloudCode&&state.meta?.eventAuthority==='official'&&
+  !state.testMode&&state.meta?.battleMode!=='team'&&(state.meta?.formatType||'single')==='single'&&
+  !state.groupStage?.parentCode&&!window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)&&
+  !window.BXH_REGISTRATION_LIFECYCLE_V2_ROOMS?.includes(state.cloudCode);
+}
 function bracketCommitController(){
  if(!window.BXHBracketCommit)return null;
  const roomId=state.id,code=state.cloudCode,actorUid=firebaseUser?.uid||null;
@@ -9206,6 +9213,7 @@ function bracketCommitController(){
   bracketCommitContext={key,controller};return controller;
  }
  const controller=window.BXHBracketCommit.create({key,actorUid,storage,current,
+  ...(bracketDrawSafetyActive()?{totalTimeoutMs:40000}:{}),
   state:()=>state,cloud:()=>!!code,
   operationId:()=>window.crypto.randomUUID(),
   authorizeOverride:approval=>adminOverrideCurrent(approval),
@@ -9260,6 +9268,7 @@ function bracketCommitController(){
 function bracketCommitBlocked(){return bracketCommitController()?.blocked()||false;}
 function bracketRosterUpdateHtml(){
  if(state.startedAt||state.archiveStatus==='completed'||!state.bracketSize||!(state.matches||[]).length||bracketRosterIsCurrent())return '';
+ if(bracketDrawSafetyActive())return '<section class="panel banner warn" role="alert"><div><b>對戰表待更新</b><p>參賽名單已異動，請保留原配對，由主辦核實後處理。</p></div></section>';
  const action=canOperateCurrentTournament()?'<button class="btn btn-primary" data-action="draw-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>依最新名單重新抽籤</button>':'<p>請主辦更新對戰表。</p>';
  return '<section class="panel banner warn" role="alert"><div><b>對戰表待更新</b><p>報到或參賽名單已有異動，目前顯示的是先前配對。開賽前請依最新名單重新抽籤並確認儲存；重新抽籤會更動配對。</p>'+action+'</div></section>';
 }
@@ -9292,11 +9301,11 @@ function bracketCommitStatusHtml(inRosterOverview=false){
  failureDetail+diffDetail+
  (s.pending&&(appPhase==='app'||appPhase==='community-room')?'<button class="btn btn-ghost" data-action="bracket-commit-manage" data-section="confirmed">停止等待，返回管理</button>':'')+
  (s.pending?'<button class="btn btn-primary" data-action="bracket-commit-submit" '+(s.busy?'disabled':'')+'>'+(s.action==='start'?(s.busy?'確認開賽中…':'重試確認開賽'):(s.busy?(cloud?'上傳中…':'儲存中…'):(cloud?'重試上傳':'重試儲存')))+'</button>':'')+
- (cloud&&s.canDiscard?'<button class="btn btn-ghost" data-action="bracket-commit-discard">'+(diffLines.length?'載入雲端名單並解除等待':'取消上傳')+'</button>':'')+
- (s.pending&&!s.busy&&s.result==='failed'&&canOfferAdminOperationalOverride()&&!adminOperationalOverrideBusy?'<button class="btn btn-danger" data-action="admin-force-reconfirm">管理員強制提交原配對</button>':'')+'</section>';
+ (cloud&&s.canDiscard&&!bracketDrawSafetyActive()?'<button class="btn btn-ghost" data-action="bracket-commit-discard">'+(diffLines.length?'載入雲端名單並解除等待':'取消上傳')+'</button>':'')+
+ (s.pending&&!s.busy&&s.result==='failed'&&!bracketDrawSafetyActive()&&canOfferAdminOperationalOverride()&&!adminOperationalOverrideBusy?'<button class="btn btn-danger" data-action="admin-force-reconfirm">管理員強制提交原配對</button>':'')+'</section>';
 }
 function bracketDrawButtonHtml(){
- if(bracketCommitController()?.status().pending)return '';
+ if(bracketCommitController()?.status().pending||(bracketDrawSafetyActive()&&state.bracketSize))return '';
  const rosterSave=window.__BXH_TEST_ROSTER_SAVE_STATUS;
  const rosterSaving=rosterSave&&rosterSave.roomId===state.id&&rosterSave.roomCode===state.cloudCode&&(rosterSave.status==='saving'||(rosterSave.status==='failed'&&rosterSave.players===state.players));
  const groupDrawRequired=window.BXHGroupStageUi?.enabled(state.cloudCode,state.groupStage?.parentCode,firebaseUser?.uid)===true;
@@ -12072,7 +12081,7 @@ function renderPeopleManagement(){
     !!state.startedAt || !!state.bracketSize || bracketCommitBlocked() ||
     (typeof adminRosterBusyOrPending==="function" && adminRosterBusyOrPending()),firebaseUser?.uid)||"" : "";
   const bracketPanel=`
-    ${testRosterStatusHtml}${bracketCommitStatusHtml()}<div class="panel people-bracket-card"><div class="panel-title">對戰表</div><div class="grid grid-3 people-bracket-facts"><div class="stat-box"><div class="label">對戰形式</div><div class="value small">${esc(BATTLE_MODE_LABELS[state.meta.battleMode]||"個人戰")}${state.meta.battleMode==="team"?" "+Math.max(3,Number(state.meta.teamSize)||3)+"V"+Math.max(3,Number(state.meta.teamSize)||3):""}</div></div><div class="stat-box"><div class="label">賽事制度</div><div class="value small">${esc(FORMAT_LABELS[state.meta.formatType]||"單淘汰賽")}</div></div><div class="stat-box"><div class="label">對戰表</div><div class="value small">${state.bracketSize?"已產生":"尚未產生"}</div></div></div><div class="btn-row people-bracket-actions">${bracketDrawButtonHtml()}${groupStageDraw}${state.bracketSize&&!state.startedAt?'<button class="btn btn-danger" data-action="reset-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>重設對戰表</button>':''}${state.bracketSize&&!state.startedAt?'<button class="btn btn-primary" data-action="start-tournament" '+(bracketCommitBlocked()?'disabled':'')+'>賽事開始</button>':''}${state.startedAt?'<span class="badge badge-neon">'+(tournamentStatus()==="settling"?"🟠 結算中":tournamentStatus()==="done"?"⚪ 已結束":tournamentStatus()==="cancelled"?"🔴 已取消":"🟡 比賽中")+'</span>':''}</div></div>
+    ${testRosterStatusHtml}${bracketCommitStatusHtml()}<div class="panel people-bracket-card"><div class="panel-title">對戰表</div><div class="grid grid-3 people-bracket-facts"><div class="stat-box"><div class="label">對戰形式</div><div class="value small">${esc(BATTLE_MODE_LABELS[state.meta.battleMode]||"個人戰")}${state.meta.battleMode==="team"?" "+Math.max(3,Number(state.meta.teamSize)||3)+"V"+Math.max(3,Number(state.meta.teamSize)||3):""}</div></div><div class="stat-box"><div class="label">賽事制度</div><div class="value small">${esc(FORMAT_LABELS[state.meta.formatType]||"單淘汰賽")}</div></div><div class="stat-box"><div class="label">對戰表</div><div class="value small">${state.bracketSize?"已產生":"尚未產生"}</div></div></div><div class="btn-row people-bracket-actions">${bracketDrawButtonHtml()}${groupStageDraw}${state.bracketSize&&!state.startedAt&&!bracketDrawSafetyActive()?'<button class="btn btn-danger" data-action="reset-bracket" '+(bracketCommitBlocked()?'disabled':'')+'>重設對戰表</button>':''}${state.bracketSize&&!state.startedAt?'<button class="btn btn-primary" data-action="start-tournament" '+(bracketCommitBlocked()?'disabled':'')+'>賽事開始</button>':''}${state.startedAt?'<span class="badge badge-neon">'+(tournamentStatus()==="settling"?"🟠 結算中":tournamentStatus()==="done"?"⚪ 已結束":tournamentStatus()==="cancelled"?"🔴 已取消":"🟡 比賽中")+'</span>':''}</div></div>
     ${groupStagePanel}
     ${groupStageUi?.rehearsalProbe(state)||""}
     ${renderEntrySelection()}`;
