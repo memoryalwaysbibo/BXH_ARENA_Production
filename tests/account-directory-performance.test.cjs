@@ -39,13 +39,13 @@ test('statistics-only entry builds zero account cards or contract forms and neve
  await t.ctx.loadAccountDirectorySummary();html=t.view();assert.match(html,/data-account-stat="total">908/);assert.equal(t.renders(),0,'partial statistics patch numbers, never rerender search/forms');
  assert.doesNotMatch(html,/data-account-uid=/);
 });
-test('even an oversized query response renders 30 summaries and creates details only when opened',async()=>{
+test('even an oversized query response renders 50 summaries and creates details only when opened',async()=>{
  const t=ui();t.ctx.window.cloudAuth.queryManagedAccounts=async()=>({users:fixture,truncated:true});
  await t.ctx.searchAccountDirectory();let html=t.view();
- assert.equal((html.match(/class="account-user-card"/g)||[]).length,30);assert.doesNotMatch(html,/class="account-user-detail"/);assert.match(html,/部分結果/);
+ assert.equal((html.match(/class="account-user-card"/g)||[]).length,50);assert.doesNotMatch(html,/class="account-user-detail"/);assert.match(html,/部分結果/);
  t.run("accountDirectoryContext().opened.add('user-907')");html=t.view();
  assert.equal((html.match(/class="account-user-detail"/g)||[]).length,1);assert.equal((html.match(/partner-contract-terms/g)||[]).length,1);
- t.run('accountDirectoryContext().page=1');html=t.view();assert.equal((html.match(/class="account-user-card"/g)||[]).length,30);assert.doesNotMatch(html,/data-account-uid="user-907"/);
+ t.run('accountDirectoryContext().page=1');html=t.view();assert.equal((html.match(/class="account-user-card"/g)||[]).length,50);assert.doesNotMatch(html,/data-account-uid="user-907"/);
 });
 test('clear, newer search, identity change and privilege loss reject delayed private results',async()=>{
  for(const change of ['clear','new-search','actor','privilege','navigation']){
@@ -68,10 +68,10 @@ function cloudHarness(rows){
  const reads=[],aggregates=[];
  const field=(o,k)=>k.split('.').reduce((a,p)=>a?.[p],o);
  const matches=(row,f)=>f.type==='or'?f.filters.some(x=>matches(row,x)):f.op==='=='?field(row,f.key)===f.value:f.op==='in'?f.value.includes(field(row,f.key)):f.op==='>='?field(row,f.key)>=f.value:field(row,f.key)<=f.value;
- const select=q=>rows.filter(r=>(q.filters||[]).every(f=>matches(r,f))).sort((a,b)=>q.order?String(field(a,q.order)).localeCompare(String(field(b,q.order))):0).slice(0,q.limit||Infinity);
+ const select=q=>{const ordered=rows.filter(r=>(q.filters||[]).every(f=>matches(r,f))).sort((a,b)=>q.order?String(field(a,q.order)).localeCompare(String(field(b,q.order))):0);const i=q.after?ordered.findIndex(r=>r.uid===q.after.id)+1:0;return ordered.slice(i,i+(q.limit||ordered.length));};
  const snapshot=records=>({docs:records.map(r=>({id:r.uid,data:()=>({...r}),exists:()=>true}))});
- const fx={collection:()=>({collection:true}),where:(key,op,value)=>({key,op,value}),or:(...filters)=>({type:'or',filters}),orderBy:key=>({order:key}),limit:n=>({limit:n}),
-  query:(collection,...parts)=>({collection,filters:parts.filter(x=>x.key||x.type),order:parts.find(x=>x.order)?.order,limit:parts.find(x=>x.limit)?.limit}),
+ const fx={startAfter:after=>({after}),collection:()=>({collection:true}),where:(key,op,value)=>({key,op,value}),or:(...filters)=>({type:'or',filters}),orderBy:key=>({order:key}),limit:n=>({limit:n}),
+  query:(collection,...parts)=>({collection,after:parts.find(x=>x.after)?.after,filters:parts.filter(x=>x.key||x.type),order:parts.find(x=>x.order)?.order,limit:parts.find(x=>x.limit)?.limit}),
   getDocs:async q=>{reads.push(q);assert.ok(q.filters?.length||q.limit,'never download the whole collection');return snapshot(select(q));},
   getCountFromServer:async q=>{aggregates.push(q);return {data:()=>({count:select(q).length})};},
   doc:(_db,_col,id)=>({id}),getDoc:async ref=>{const row=rows.find(r=>r.uid===ref.id);return {id:ref.id,exists:()=>!!row,data:()=>row};}};
@@ -122,4 +122,59 @@ test('server search returns bounded indexed matches; large categories require a 
 test('incomplete counts keep unavailable values unknown and expose a retry state',async()=>{
  const h=cloudHarness(fixture);h.ctx.fx.getCountFromServer=async()=>{throw Error('unavailable');};
  const s=await h.ctx.service.getManagedAccountSummary();assert.equal(s.total,null);assert.equal(s.enabled,null);assert.ok(s.errors.includes('total'));
+});
+
+function paged(rows){
+ const t=ui(),h=cloudHarness(rows);
+ t.ctx.window.cloudAuth.queryManagedAccounts=h.ctx.service.queryManagedAccounts.bind(h.ctx.service);
+ return {t,h,count:()=> (t.view().match(/class="account-user-card"/g)||[]).length};
+}
+test('50, 100, 200 and all consume cursors once and collapse without reloading',async()=>{
+ const {t,h,count}=paged(fixture);
+ await t.ctx.searchAccountDirectory();assert.equal(count(),50);
+ for(const [size,n] of [['100',100],['200',200],['all',908],['50',50],['all',908]]){
+   await t.ctx.changeAccountSize(size);assert.equal(count(),n);
+ }
+ assert.equal(h.reads.length,19);
+ assert.equal(new Set(t.ctx.accountMgmtUsers.map(u=>u.uid)).size,908);
+ assert.doesNotMatch(t.view(),/部分結果|data-action="account-page-next"/);
+ assert.equal(t.ctx.accountDirectoryContext().opened.size,0);
+ assert.ok(h.reads.every(q=>q.limit<=51));
+});
+test('next page keeps earlier summaries in order and exact multiples need no extra read',async()=>{
+ const {t,h,count}=paged(fixture.slice(0,100));
+ await t.ctx.searchAccountDirectory();const c=t.ctx.accountDirectoryContext();
+ await t.ctx.loadAccountRows(c,1,false);assert.equal(count(),50);assert.match(t.view(),/data-account-uid="user-99"/);
+ assert.doesNotMatch(t.view(),/data-account-uid="user-49"/);
+ await t.ctx.loadAccountRows(c,0,false);assert.match(t.view(),/data-account-uid="user-49"/);
+ assert.equal(h.reads.length,2);assert.equal(c.truncated,false);
+});
+test('all follows matching prefix streams, deduplicates UID and respects status filters',async()=>{
+ const {t,count}=paged(fixture.slice(0,127).map((u,i)=>({...u,nickname:u.realName,active:i%2===0})));
+ t.ctx.accountMgmtStatusFilter='active';
+ await t.ctx.changeAccountSize('all','玩家');assert.equal(count(),64);assert.equal(t.ctx.accountMgmtUsers.length,127);
+ assert.equal(t.ctx.accountDirectoryContext().truncated,false);
+});
+test('superseded and failed continuations never publish a complete directory',async()=>{
+ const {t}=paged(fixture);await t.ctx.searchAccountDirectory();
+ const c=t.ctx.accountDirectoryContext(),pending=deferred();c.more=()=>pending.promise;
+ const p=t.ctx.changeAccountSize('all');t.ctx.resetAccountDirectorySearch();
+ pending.resolve({users:fixture,truncated:false});await p;
+ assert.equal(t.ctx.accountMgmtUsers.length,0);
+ await t.ctx.searchAccountDirectory();c.more=async()=>{throw Error('offline')};
+ await t.ctx.changeAccountSize('all');assert.match(t.view(),/資料未完整載入/);assert.equal(t.ctx.accountMgmtUsers.length,0);
+});
+test('selection stays within 50, lower roles cannot expand or read',async()=>{
+ const {t,h}=paged(fixture);t.ctx.allowed=false;await t.ctx.changeAccountSize('all');assert.equal(h.reads.length,0);
+ assert.match(core,/accountPageRows\(accountDirectoryContext\(\),accountRowsInOrder.*slice\(0,50\)/);
+});
+test('sparse status search does not silently scan every account for the first page',async()=>{
+ const {t,h,count}=paged(fixture.map((r,i)=>({...r,active:i<55})));
+ t.ctx.accountMgmtStatusFilter='inactive';
+ await t.ctx.searchAccountDirectory();
+ assert.equal(h.reads.length,1);assert.equal(count(),0);assert.match(t.view(),/繼續載入/);
+ const c=t.ctx.accountDirectoryContext();
+ await t.ctx.loadAccountRows(c,0,false);assert.equal(h.reads.length,2);assert.equal(count(),45);
+ await t.ctx.changeAccountSize('all');assert.equal(count(),853);
+ t.ctx.accountMgmtStatusFilter='active';assert.equal(count(),55);assert.equal(h.reads.length,19);
 });
