@@ -3638,7 +3638,7 @@ const COMMUNITY_OWNER_ACTIONS = new Set([
 const COMMUNITY_OWNER_TIER_ACTIONS = new Set(["set-round-scoring-mode","correct-quick-result"]);
 const SUPER_ADMIN_ONLY_ACTIONS = new Set([
   "open-account-management","super-admin-page","create-managed-user-submit","set-user-role","toggle-user-active",
-  "account-filter-toggle","account-create-open","account-create-close","account-role-filter","account-search-apply","account-search-clear","account-clear-filters","account-summary-refresh","account-page-prev","account-page-next",
+  "account-export-excel","account-filter-toggle","account-create-open","account-create-close","account-role-filter","account-search-apply","account-search-clear","account-clear-filters","account-summary-refresh","account-page-prev","account-page-next",
   "unarchive-current","unarchive-record","preview-cleanup-public-mirrors","run-cleanup-public-mirrors","ladder-new-season",
   "admin-refresh-engagement","admin-seed-initial-titles","admin-save-engagement-settings","admin-grant-title","admin-revoke-title",
   "admin-load-engagement-overview","admin-update-title-definition","admin-backfill-preview","admin-backfill-execute","admin-backfill-restart","admin-engagement-diagnose",
@@ -12884,6 +12884,28 @@ const ACCOUNT_ROLE_FILTERS = [
 
 
 
+let accountExcelBusy=false;
+async function openAccountExcel(){
+  const uid=currentAuthUid(),epoch=engagementSessionEpoch;
+  const valid=()=>!!uid && uid===currentAuthUid() && epoch===engagementSessionEpoch &&
+    appPhase==='account-management' && superAdminManagementPage==='accounts' && isSuperAdmin();
+  if(accountExcelBusy||!valid())return;
+  accountExcelBusy=true;
+  const button=()=>document.querySelector('[data-action="account-export-excel"]');
+  const paint=()=>{const b=button();if(b){b.disabled=accountExcelBusy;b.textContent=accountExcelBusy?'匯出中…':'匯出 Excel';}};
+  paint();
+  try{
+    const name='BXH-全體會員-'+new Date(Date.now()+28800000).toISOString().slice(0,10)+'.xlsx';
+    const handle=typeof window.showSaveFilePicker==='function'?
+      await window.showSaveFilePicker({suggestedName:name,types:[{description:'Excel',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]}):null;
+    if(!valid())return;
+    const mod=await import('./iam-export.mjs?v=1');
+    await mod.exportAll({auth:window.cloudAuth,uid,valid,handle,name,notify:showToast});
+  }catch(e){
+    if(valid()&&e?.name!=='AbortError')showToast('匯出未完成，請確認最高管理員權限、網路及存檔位置。',true);
+  }finally{accountExcelBusy=false;paint();}
+}
+
 const ACCOUNT_PAGE_SIZE=50;
 const ACCOUNT_SIZES=[50,100,200,'all'];
 function accountPageRows(c,rows){
@@ -13767,6 +13789,7 @@ function renderAccountManagementScreen(){
         <div class="ac-toolbar">
           <details class="ac-contracts"><summary>待審合約 <span data-contract-count>…</span> ⌄</summary><section data-partner-review-panel></section></details>
           <button class="btn btn-primary btn-sm" data-action="account-create-open">＋ 新增帳號</button>
+          ${isSuperAdmin()?`<button type="button" class="btn btn-ghost btn-sm" data-action="account-export-excel" title="匯出全部會員，請存放於私人位置" ${accountExcelBusy?'disabled':''}>${accountExcelBusy?'匯出中…':'匯出 Excel'}</button>`:''}
           <button class="btn btn-ghost btn-sm" data-action="account-summary-refresh" ${directory.summaryBusy?'disabled':''}>更新統計</button>
         </div>
         <div class="ac-search">
@@ -23824,6 +23847,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     else dialog.close();
     return;
   }
+  if(action==="account-export-excel"){void openAccountExcel();return;}
   if(action==="account-summary-refresh"){loadAccountDirectorySummary(true);patchAccountDirectorySummary(accountDirectoryContext());return;}
   if(action==="account-page-prev"||action==="account-page-next"){
     const c=accountDirectoryContext();
