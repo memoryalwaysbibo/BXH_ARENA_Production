@@ -49,9 +49,11 @@ test('four concurrent scans of one player commit one audit and one receipt',asyn
 });
 test('different concurrent players both remain checked in in private and public data',async()=>{
  const x=await seed();await Promise.all([x.scan('u1'),x.scan('u2')]);
- const privatePlayers=JSON.parse((await x.ref.get()).data().data).players;
- const publicPlayers=JSON.parse((await x.pub.get()).data().bracketView).players;
- assert.equal(privatePlayers.filter(p=>p.checkedIn).length,2);assert.equal(publicPlayers.filter(p=>p.checkedIn).length,2);
+ const privateState=JSON.parse((await x.ref.get()).data().data);
+ const publicState=JSON.parse((await x.pub.get()).data().bracketView);
+ assert.equal(privateState.players.filter(p=>p.checkedIn).length,2);assert.equal(publicState.players.filter(p=>p.checkedIn).length,2);
+ assert.equal(privateState.registrationRosterRevision,2);
+ assert.equal(publicState.registrationRosterRevision,privateState.registrationRosterRevision);
  assert.equal((await x.ref.collection('checkinAudit').get()).size,2);
 });
 test('corrupt mirror leaves no receipt, audit or half-updated private room',async()=>{

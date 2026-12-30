@@ -1,0 +1,60 @@
+{
+  "scope": "local synthetic independent-row workload; not production, billing or structural progression",
+  "order": "scoped-first",
+  "shared": {
+    "model": "shared-lane-cursor",
+    "attempts": 55,
+    "reads": 110,
+    "readBytes": 1938,
+    "stagedWrites": 106,
+    "writeBytes": 1868,
+    "committed": 28,
+    "commitP95Ms": 3507.03,
+    "lanes": [
+      {
+        "lane": "A",
+        "rows": 16,
+        "listenerCallbacks": 6,
+        "lateCallbacksIgnored": 0,
+        "reconnectRecovered": 12,
+        "duplicateSuppressed": true
+      },
+      {
+        "lane": "B",
+        "rows": 12,
+        "listenerCallbacks": 6,
+        "lateCallbacksIgnored": 0,
+        "reconnectRecovered": 8,
+        "duplicateSuppressed": true
+      }
+    ]
+  },
+  "scoped": {
+    "model": "independent-row",
+    "attempts": 30,
+    "reads": 30,
+    "readBytes": 720,
+    "stagedWrites": 28,
+    "writeBytes": 672,
+    "committed": 28,
+    "commitP95Ms": 40.61,
+    "lanes": [
+      {
+        "lane": "A",
+        "rows": 16,
+        "listenerCallbacks": 3,
+        "lateCallbacksIgnored": 0,
+        "reconnectRecovered": 12,
+        "duplicateSuppressed": true
+      },
+      {
+        "lane": "B",
+        "rows": 12,
+        "listenerCallbacks": 5,
+        "lateCallbacksIgnored": 0,
+        "reconnectRecovered": 8,
+        "duplicateSuppressed": true
+      }
+    ]
+  }
+}
