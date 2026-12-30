@@ -795,7 +795,7 @@
 
     async queryManagedAccounts({keyword='',role='all'}={}){
       if(!authReady) throw Error("auth-not-ready");
-      const collection=fx.collection(dbHandle,USERS_COLLECTION), queries=[];
+      const collection=fx.collection(dbHandle,USERS_COLLECTION), streams=[];
       keyword=String(keyword).trim();
       const cap=50;
       if(keyword){
@@ -803,7 +803,7 @@
         // Single-field prefix indexes require no new composite index or backfill.
         for(const field of ['realName','displayName','gameId','nickname','email','playerId']){
           const values=field==='email'?[...new Set([keyword,keyword.toLowerCase()])]:[keyword];
-          for(const value of values)queries.push(fx.getDocs(fx.query(collection,fx.where(field,'>=',value),fx.where(field,'<=',value+'\uf8ff'),fx.orderBy(field),fx.limit(cap+1))));
+          for(const value of values)streams.push([fx.where(field,'>=',value),fx.where(field,'<=',value+'\uf8ff'),fx.orderBy(field)]);
         }
       }else{
         const filters=[];
@@ -811,27 +811,32 @@
         else if(role==='tester')filters.push(fx.or(fx.where('role','==','tester'),fx.where('isTestAccount','==',true)));
         else if(role==='partner_organizer')filters.push(fx.where('partnerOrganizer.status','==','active'));
         else if(role!=='all')filters.push(fx.where('role','==',role));
-        queries.push(fx.getDocs(fx.query(collection,...filters,fx.limit(cap+1))));
+        streams.push([...filters]);
       }
-      const timeout=Symbol('account-search-timeout');
-      const snapshots=await withTimeout(Promise.all(queries),10000,timeout);
-      if(snapshots===timeout)throw Error('account-search-failed-or-timeout');
-      const users=new Map();let truncated=false;
-      for(const snapshot of snapshots){
-        if(snapshot.docs.length>cap)truncated=true;
-        for(const d of snapshot.docs.slice(0,cap))users.set(d.id,Object.assign({},d.data(),{uid:d.id}));
-      }
-      if(keyword&&!keyword.includes('/')){
-        const doc=await withTimeout(fx.getDoc(fx.doc(dbHandle,USERS_COLLECTION,keyword)),3000,null);
-        if(doc?.exists())users.set(doc.id,Object.assign({},doc.data(),{uid:doc.id}));
-      }
-      return {users:[...users.values()],truncated};
-    },
-
-    async syncManagedStaffDirectory(){
-      if(!authReady)return false;
-      const snap=await fx.getDocs(fx.query(fx.collection(dbHandle,USERS_COLLECTION),fx.where('role','in',['staff','admin','super_admin'])));
-      return this.syncStaffDirectory(snap.docs.map(d=>Object.assign({},d.data(),{uid:d.id})));
+      // Carry the lookahead document into the next batch instead of reading it twice.
+      const consume=async (pending,first)=>{
+        const timeout=Symbol('account-search-timeout');
+        const work=pending.map(({parts,carry})=>fx.getDocs(fx.query(collection,...parts,
+          ...(carry?[fx.startAfter(carry)]:[]),fx.limit(carry?cap:cap+1))));
+        const snapshots=await withTimeout(Promise.all(work),10000,timeout);
+        if(snapshots===timeout)throw Error('account-search-failed-or-timeout');
+        const users=new Map(), remaining=[];
+        for(const [i,snapshot] of snapshots.entries()){
+          if(snapshot.metadata?.fromCache)throw Error('account-search-offline');
+          const {parts,carry}=pending[i];
+          const docs=carry?[carry,...snapshot.docs]:snapshot.docs;
+          if(docs.length>cap)remaining.push({parts,carry:docs[cap]});
+          for(const d of docs.slice(0,cap))users.set(d.id,{...d.data(),uid:d.id});
+        }
+        if(first&&keyword&&!keyword.includes('/')&&!users.has(keyword)){
+          const doc=await withTimeout(fx.getDoc(fx.doc(dbHandle,USERS_COLLECTION,keyword)),10000,null);
+          if(!doc||doc.metadata?.fromCache)throw Error('account-search-incomplete');
+          if(doc.exists())users.set(doc.id,{...doc.data(),uid:doc.id});
+        }
+        return {users:[...users.values()],truncated:remaining.length>0,
+          more:remaining.length?()=>consume(remaining,false):null};
+      };
+      return consume(streams.map(parts=>({parts})),true);
     },
 
     async listUsers(){

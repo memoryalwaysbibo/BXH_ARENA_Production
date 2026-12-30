@@ -12884,12 +12884,30 @@ const ACCOUNT_ROLE_FILTERS = [
 
 
 
-const ACCOUNT_PAGE_SIZE=30;
+const ACCOUNT_PAGE_SIZE=50;
+const ACCOUNT_SIZES=[50,100,200,'all'];
+function accountPageRows(c,rows){
+  return c.size==='all'?rows:rows.slice(c.page*c.size,(c.page+1)*c.size);
+}
+function accountRowsInOrder(c,rows){
+  const sorted=getVisibleAccountUsers(rows);
+  if(!c.order)return sorted;
+  const rank=c.order;
+  return sorted.sort((a,b)=>(rank.get(a.uid)??Infinity)-(rank.get(b.uid)??Infinity));
+}
+function accountSizePicker(c){
+  return `<label style="display:flex;align-items:center;gap:8px;margin:8px 0;justify-content:flex-end">每頁顯示
+    <select id="ac-page-size" aria-label="每頁顯示" style="width:auto;min-height:40px" ${c.busy?'disabled':''}>
+      ${ACCOUNT_SIZES.map(n=>`<option value="${n}" ${c.size===n?'selected':''}>${n==='all'?'全部展開':n+' 筆'}</option>`).join('')}
+    </select></label>`;
+}
+function accountSelectionLabel(){return accountDirectoryContext().size===50?'全選本頁':'選取本頁前 50 筆'}
+
 let accountDirectoryState=null;
 function accountDirectoryContext(){
   const key=currentAuthUid()+':'+engagementSessionEpoch;
   if(!accountDirectoryState||accountDirectoryState.key!==key){
-    accountDirectoryState={key,summary:null,summaryBusy:false,summaryAt:0,summaryGeneration:0,searched:false,busy:false,error:'',generation:0,page:0,truncated:false,opened:new Set()};
+    accountDirectoryState={key,summary:null,summaryBusy:false,summaryAt:0,summaryGeneration:0,searched:false,busy:false,error:'',generation:0,page:0,size:ACCOUNT_PAGE_SIZE,more:null,order:null,truncated:false,opened:new Set()};
     accountMgmtUsers=[];
   }
   return accountDirectoryState;
@@ -12919,18 +12937,67 @@ async function loadAccountDirectorySummary(force=false){
   finally{if(accountDirectoryCurrent(c)&&generation===c.summaryGeneration){c.summaryBusy=false;patchAccountDirectorySummary(c);}}
 }
 function resetAccountDirectorySearch(){
-  const c=accountDirectoryContext();c.generation++;c.searched=false;c.busy=false;c.error='';c.page=0;c.truncated=false;c.opened.clear();accountMgmtUsers=[];
+  const c=accountDirectoryContext();c.generation++;c.searched=false;c.busy=false;c.error='';c.page=0;c.size=ACCOUNT_PAGE_SIZE;c.more=null;c.order=null;c.truncated=false;c.opened.clear();accountMgmtUsers=[];
 }
-async function searchAccountDirectory(){
+async function changeAccountSize(value,keyword=accountMgmtQuery){
+  const size=value==='all'?'all':Number(value);
+  if(!isSuperAdmin()||!ACCOUNT_SIZES.includes(size))return;
+  const c=accountDirectoryContext();
+  if(c.busy||accountBatchContext().busy)return;
+  c.size=size;c.page=0;c.order=null;c.opened.clear();accountBatchContext().selected.clear();
+  if(c.error||!c.searched||keyword.trim()!==accountMgmtQuery){
+    accountMgmtQuery=keyword.trim();return searchAccountDirectory(true);
+  }
+  return loadAccountRows(c,0,false);
+}
+async function searchAccountDirectory(keepSize=false){
   if(!isSuperAdmin())return;
-  const c=accountDirectoryContext(),generation=++c.generation;
-  c.searched=true;c.busy=true;c.error='';c.page=0;c.truncated=false;c.opened.clear();accountMgmtUsers=[];render();
+  const c=accountDirectoryContext();
+  if(c.size==='all'&&keepSize!==true)c.size=ACCOUNT_PAGE_SIZE;
+  c.searched=true;c.page=0;c.order=null;c.more=null;c.truncated=false;c.opened.clear();accountMgmtUsers=[];
+  return loadAccountRows(c,0,true);
+}
+async function loadAccountRows(c,page,fresh){
+  if(!accountDirectoryCurrent(c)||(!fresh&&c.busy))return;
+  const generation=++c.generation;
+  const current=()=>accountDirectoryCurrent(c)&&c.generation===generation&&appPhase==='account-management'&&superAdminManagementPage==='accounts';
+  if(!current())return;
+  const prior=accountRowsInOrder(c,accountMgmtUsers||[]);
+  const wanted=c.size==='all'?Infinity:c.size*(page+1);
+  const pinned=page>0&&prior.length<wanted&&c.more?new Map(prior.map((u,i)=>[u.uid,i])):null;
+  const items=new Map((accountMgmtUsers||[]).map(u=>[u.uid,u]));
+  let read=fresh?()=>window.cloudAuth.queryManagedAccounts({keyword:accountMgmtQuery,role:accountMgmtRoleFilter}):c.more;
+  c.busy=true;c.error='';
+  if(read&&(fresh||prior.length<wanted))render();
   try{
-    const result=await window.cloudAuth.queryManagedAccounts({keyword:accountMgmtQuery,role:accountMgmtRoleFilter});
-    if(!accountDirectoryCurrent(c)||generation!==c.generation||appPhase!=='account-management')return;
-    accountMgmtUsers=result.users;c.truncated=result.truncated;
-  }catch(e){if(accountDirectoryCurrent(c)&&generation===c.generation)c.error='帳號查詢失敗或逾時，請重新搜尋。';}
-  finally{if(accountDirectoryCurrent(c)&&generation===c.generation){c.busy=false;if(appPhase==='account-management')render();}}
+    // Local filters can be sparse. Never scan the whole directory to fill one page.
+    let batches=c.size==='all'?Infinity:Math.ceil(c.size/ACCOUNT_PAGE_SIZE);
+    while(read&&batches-- > 0&&(fresh||c.size==='all'||accountRowsInOrder(c,[...items.values()]).length<wanted)){
+      if(!current())return;
+      const result=await read();
+      if(!current())return;
+      for(const u of result.users)items.set(u.uid,u);
+      c.truncated=!!result.truncated;c.more=c.truncated?result.more:null;
+      read=c.more;fresh=false;
+      if(!read&&c.truncated&&c.size==='all')throw Error('incomplete');
+    }
+    if(!current())return;
+    accountMgmtUsers=[...items.values()];
+    if(pinned)c.order=pinned;
+    c.page=c.size==='all'?0:Math.min(page,Math.max(0,Math.ceil(accountRowsInOrder(c,accountMgmtUsers).length/c.size)-1));
+  }catch(e){
+    if(current()){
+      c.error='帳號查詢失敗或逾時，資料未完整載入。請重新搜尋。';
+      c.more=null;c.truncated=true;c.page=0;c.order=null;accountMgmtUsers=[];
+      if(c.size==='all')c.size=ACCOUNT_PAGE_SIZE;
+    }
+  }finally{
+    if(c.generation===generation){
+      c.busy=false;
+      if(current())render();
+      else c.more=null;
+    }
+  }
 }
 async function refreshManagedAccountResults(){
   if(!isSuperAdmin())return;
@@ -13173,7 +13240,7 @@ function accountBatchPending(){try{return JSON.parse(sessionStorage.getItem(acco
 function renderAccountBatchPanel(){
  const b=accountBatchContext(),pending=accountBatchPending();
  return `<div class="panel"><div class="panel-title">批次變更帳號</div><p class="hint">選取 ${b.selected.size} 人，每批最多 50 人。篩選改變會清除選取；個別帳號的單筆切換仍可使用。</p>
- <div class="btn-row"><button class="btn btn-ghost" data-action="account-batch-select" ${b.busy?'disabled':''}>選取本頁</button><button class="btn btn-ghost" data-action="account-batch-clear" ${b.busy?'disabled':''}>取消選取</button></div>
+ <div class="btn-row"><button class="btn btn-ghost" data-action="account-batch-select" ${b.busy?'disabled':''}>${accountSelectionLabel()}</button><button class="btn btn-ghost" data-action="account-batch-clear" ${b.busy?'disabled':''}>取消選取</button></div>
  <div class="grid grid-2"><div class="field"><label>角色</label><select id="batch-role"><option value="">保持原狀</option>${['admin','staff','tester','player','viewer'].map(r=>`<option value="${r}">${esc(roleDisplayLabel(r))}</option>`).join('')}</select></div>
  <div class="field"><label>啟用狀態</label><select id="batch-active"><option value="">保持原狀</option><option value="true">啟用</option><option value="false">停用</option></select></div>
  <div class="field"><label>測試身分</label><select id="batch-test"><option value="">保持原狀</option><option value="true">測試帳號</option><option value="false">正式帳號（封測角色須一併變更）</option></select></div>
@@ -13184,7 +13251,7 @@ function renderAccountBatchPanel(){
 function accountChangeError(message){const map={'tester-role-requires-test-identity':'封測角色必須保留測試身分，請同時改為其他角色','last-super-admin-protected':'必須保留至少一位啟用的最高管理員','super-admin-required':'只有啟用的最高管理員可管理帳號','test-account-cannot-be-super-admin':'測試身分不能成為最高管理員','account-not-found':'找不到帳號','ptn-assignment-changed':'PTN 資格已變更，請重新載入','contract-assignment-requires-review':'舊合約授權須先核對，不能直接覆寫','legacy-assignment-requires-review':'舊版授權須先核對，不能直接覆寫','ptn-assignment-use-new-operation':'請使用新版 PTN 資格管理','invalid-partner-expiry':'授權有效期限須在未來','partner-grant-requires-active-player':'僅可指派已啟用的正式玩家','operation-conflict':'操作識別不一致','select-1-to-50-accounts':'請選擇1至50個帳號'};for(const [key,value]of Object.entries(map))if(String(message).includes(key))return value;return '操作結果尚未確認，請確認上次操作結果。';}
 async function handleAccountBatch(action,target){
  if(!isSuperAdmin())return;const b=accountBatchContext();if(b.busy)return;
- if(action==='account-batch-select'){b.selected=new Set(getVisibleAccountUsers(accountMgmtUsers||[]).slice(accountDirectoryContext().page*ACCOUNT_PAGE_SIZE,(accountDirectoryContext().page+1)*ACCOUNT_PAGE_SIZE).map(u=>u.uid));render();return;}
+ if(action==='account-batch-select'){b.selected=new Set(accountPageRows(accountDirectoryContext(),accountRowsInOrder(accountDirectoryContext(),accountMgmtUsers||[])).slice(0,50).map(u=>u.uid));render();return;}
  if(action==='account-batch-clear'){b.selected.clear();render();return;}
  const actor=currentAuthUid();let payload=accountBatchPending();
  if(!payload){if(action==='account-batch-retry')return;const patch={},role=document.getElementById('batch-role')?.value,active=document.getElementById('batch-active')?.value;if(role)patch.role=role;if(active)patch.active=active==='true';const test=document.getElementById('batch-test')?.value;if(test)patch.isTestAccount=test==='true';if(document.getElementById('batch-note-apply')?.checked)patch.managementNote=document.getElementById('batch-note')?.value||'';
@@ -13673,9 +13740,10 @@ function renderAccountManagementScreen(){
   const users=accountMgmtUsers||[];
   const activity=directory.summary||{};
   const metric=value=>value==null?(directory.summaryBusy?'…':'—'):value;
-  const matchedUsers=directory.searched?getVisibleAccountUsers(users):[];
-  directory.page=Math.min(directory.page,Math.max(0,Math.ceil(matchedUsers.length/ACCOUNT_PAGE_SIZE)-1));
-  const visibleUsers=matchedUsers.slice(directory.page*ACCOUNT_PAGE_SIZE,(directory.page+1)*ACCOUNT_PAGE_SIZE);
+  const matchedUsers=directory.searched?accountRowsInOrder(directory,users):[];
+  const size=directory.size==='all'?Math.max(1,matchedUsers.length):directory.size;
+  directory.page=Math.min(directory.page,Math.max(0,Math.ceil(matchedUsers.length/size)-1));
+  const visibleUsers=accountPageRows(directory,matchedUsers);
   const batch=accountBatchContext();
   const lastSeen=user=>{
     const ts=accountTimestampValue(user.lastLoginAt);
@@ -13721,9 +13789,10 @@ function renderAccountManagementScreen(){
         ${directory.searched&&showBatch?renderAccountBatchPanel():""}
         <p class="auth-error" data-account-summary-error role="status">${activity.errors?.length?'部分統計未能讀取，請按「更新統計」重試；查詢仍可使用。':''}</p>
         ${directory.error?`<p class="auth-error" role="alert">${esc(directory.error)}</p>`:''}
-        ${directory.truncated?'<p class="hint">結果較多，目前為部分結果；請輸入更完整的姓名或帳號縮小查詢。篩選與排序套用於已載入的結果。</p>':''}
-        <div class="account-result-line"><span>${loading?'正在查詢帳號……':directory.searched?`顯示 ${visibleUsers.length}／${matchedUsers.length} 筆查詢結果`:'尚未查詢帳號'}</span>${visibleUsers.length&&!showBatch?'<button class="btn btn-sm btn-ghost" data-action="account-batch-select">全選本頁</button>':'<span>點選帳號查看詳情</span>'}</div>
-        ${!directory.searched?'<div class="empty-state">輸入姓名、遊戲 ID 或 Email 開頭搜尋，或點選上方分類；英文 ID 請依原大小寫輸入。</div>':loading?'<div class="empty-state">正在查詢帳號資料……</div>':directory.error?'':visibleUsers.length===0?'<div class="empty-state">沒有符合目前條件的帳號</div>':`
+        ${accountSizePicker(directory)}
+        ${directory.truncated&&!loading&&!directory.error?'<p class="hint">目前為部分結果。下一頁接續載入，選「全部展開」可查看全部符合條件的帳號並整體排序。</p>':''}
+        <div class="account-result-line"><span>${loading?'正在查詢帳號……':directory.searched?`顯示 ${visibleUsers.length}／${matchedUsers.length} 筆${directory.truncated?"已載入結果":"查詢結果"}`:'尚未查詢帳號'}</span>${visibleUsers.length&&!showBatch?'<button class="btn btn-sm btn-ghost" data-action="account-batch-select">'+accountSelectionLabel()+'</button>':'<span>點選帳號查看詳情</span>'}</div>
+        ${!directory.searched?'<div class="empty-state">輸入姓名、遊戲 ID 或 Email 開頭搜尋，或點選上方分類；英文 ID 請依原大小寫輸入。</div>':loading?'<div class="empty-state">正在查詢帳號資料……</div>':directory.error?'':visibleUsers.length===0?(directory.more?'<div class="empty-state">已載入的帳號中沒有符合項目，可繼續載入。</div>':'<div class="empty-state">沒有符合目前條件的帳號</div>'):`
         <div class="ac-columns" aria-hidden="true"><span></span><span>姓名與遊戲 ID</span><span>Email</span><span>狀態</span><span>最近登入</span></div>
         <div class="account-user-list">
           ${visibleUsers.map(user=>{const status=accountActivityStatus(user);const gameId=accountGameId(user);const draft=managedAccountDraft(user);const active=draft.active;const dirty=ptnClassificationIntent(user,draft)!=='blocked'&&(Object.keys(managedAccountPatch(user,draft)).length>0||managedAccountClassificationDirty(user,draft));return `<details class="account-user-card" data-account-uid="${esc(user.uid)}" ${directory.opened.has(user.uid)?'open':''}>
@@ -13758,7 +13827,7 @@ function renderAccountManagementScreen(){
             </div>`:''}
           </details>`;}).join("")}
         </div>`}
-        ${directory.searched&&matchedUsers.length>ACCOUNT_PAGE_SIZE?`<div class="btn-row"><button class="btn btn-ghost" data-action="account-page-prev" ${directory.page===0?'disabled':''}>上一頁</button><span>第 ${directory.page+1}／${Math.ceil(matchedUsers.length/ACCOUNT_PAGE_SIZE)} 頁</span><button class="btn btn-ghost" data-action="account-page-next" ${(directory.page+1)*ACCOUNT_PAGE_SIZE>=matchedUsers.length?'disabled':''}>下一頁</button></div>`:''}
+        ${directory.searched&&!loading&&directory.size!=='all'&&(matchedUsers.length>size||directory.more)?`<div class="btn-row"><button class="btn btn-ghost" data-action="account-page-prev" ${directory.page===0?'disabled':''}>上一頁</button><span>第 ${directory.page+1}${directory.more?'':'／'+Math.ceil(matchedUsers.length/size)} 頁</span><button class="btn btn-ghost" data-action="account-page-next" ${!directory.more&&(directory.page+1)*size>=matchedUsers.length?'disabled':''}>${directory.more&&matchedUsers.length<(directory.page+1)*size?'繼續載入':'下一頁'}</button></div>`:''}
         <dialog id="ac-create" aria-label="新增後台帳號">
           <div class="panel-title">新增後台帳號<button type="button" class="btn btn-ghost" data-action="account-create-close" aria-label="關閉新增帳號">×</button></div>
           <p role="alert" class="auth-error"></p>
@@ -20611,7 +20680,7 @@ function bindAuthInputs(){
           if(key==="status") accountMgmtStatusFilter=el.value;
           else if(key==="activity") accountMgmtActivityFilter=el.value;
           else if(key==="sort") accountMgmtSort=el.value;
-          accountDirectoryContext().page=0;render();
+          accountDirectoryContext().page=0;accountDirectoryContext().order=null;render();
         });
       });
       const createDialog=document.getElementById("ac-create");
@@ -20623,6 +20692,8 @@ function bindAuthInputs(){
           createDialog.querySelector('[role="alert"]').textContent="";
         };
       }
+      const pageSize=document.getElementById('ac-page-size');
+      if(pageSize)pageSize.onchange=()=>changeAccountSize(pageSize.value,document.getElementById('account-mgmt-search')?.value??accountMgmtQuery);
       const roleSelect=document.getElementById("ac-role");
       if(roleSelect)roleSelect.onchange=()=>handleAction("account-role-filter",roleSelect);
       const accountSearch=document.getElementById("account-mgmt-search");
@@ -23755,7 +23826,13 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
   }
   if(action==="account-summary-refresh"){loadAccountDirectorySummary(true);patchAccountDirectorySummary(accountDirectoryContext());return;}
   if(action==="account-page-prev"||action==="account-page-next"){
-    const c=accountDirectoryContext();c.page=Math.max(0,c.page+(action==='account-page-next'?1:-1));render();return;
+    const c=accountDirectoryContext();
+    if(!c.busy&&c.size!=='all'){
+      const partial=accountRowsInOrder(c,accountMgmtUsers||[]).length<(c.page+1)*c.size;
+      const step=action==='account-page-prev'?-1:partial?0:1;
+      void loadAccountRows(c,Math.max(0,c.page+step),false);
+    }
+    return;
   }
   if(action==="account-role-filter"){
     const role=target.id==="ac-role"?target.value:target.getAttribute("data-role");
