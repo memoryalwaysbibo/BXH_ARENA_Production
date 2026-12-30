@@ -178,3 +178,13 @@ test('sparse status search does not silently scan every account for the first pa
  await t.ctx.changeAccountSize('all');assert.equal(count(),853);
  t.ctx.accountMgmtStatusFilter='active';assert.equal(count(),55);assert.equal(h.reads.length,19);
 });
+test('single deletion entry is on one open player only and never on own or protected account',async()=>{
+ const {t}=paged(fixture.slice(0,5));await t.ctx.searchAccountDirectory();
+ const c=t.ctx.accountDirectoryContext(),buttons=()=>t.view().match(/data-action="account-single-delete"/g)||[];
+ assert.equal(buttons().length,0); c.opened.add('user-1');assert.equal(buttons().length,1);
+ const p=t.ctx.accountMgmtUsers.find(x=>x.uid==='user-1');p.protected=true;assert.equal(buttons().length,0);
+ p.protected=false;p.role='admin';assert.equal(buttons().length,0);
+ p.role='player';p.uid=t.ctx.actor;c.opened.add(p.uid);assert.equal(buttons().length,0);
+ p.uid='user-1';t.ctx.allowed=false;assert.equal(buttons().length,0);
+ assert.match(core,/const SUPER_ADMIN_ONLY_ACTIONS = new Set\(\[[^\]]*"account-single-delete"/);
+});
