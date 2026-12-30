@@ -5,7 +5,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const root=path.resolve(__dirname,'../..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const pin='a7e46becebda176090ac4c08606c2080575a95e8'; // formal base for the A+B candidate blobs below
 const core=read('modules/main-app/core.js'),hash=s=>crypto.createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
-assert.equal(hash(core),'e15cd6f892cd7568e28a7e7a7c4d89314a842948');
+assert.equal(hash(core),'0a8f022ba741ae0f3e090aa1fa4dc050ff959430');
 assert.equal(hash(read('client-entrance-theme.css')),'7749193e33260821fb4b5e7e5a6d91e4480d23a1');
 function fn(name){
  const m=new RegExp('^function '+name+'\\(','m').exec(core);assert(m,name);

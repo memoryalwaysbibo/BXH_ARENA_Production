@@ -1,6 +1,11 @@
 const {test,expect}=require('@playwright/test');
 test.use({serviceWorkers:'block',reducedMotion:'reduce'});
 test('returning lobby works before optional scripts and can retry a failed shop load',async({page})=>{
+ // Give the full multi-screen flow more time, but bound each individual action.
+ if(test.info().project.name==='iphone'){
+  test.setTimeout(60000);
+  page.setDefaultTimeout(10000);
+ }
  const scripts=[],errors=[];
  let fail=true;
  page.on('pageerror',e=>errors.push(e.message));

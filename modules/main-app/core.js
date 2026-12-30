@@ -3638,7 +3638,7 @@ const COMMUNITY_OWNER_ACTIONS = new Set([
 const COMMUNITY_OWNER_TIER_ACTIONS = new Set(["set-round-scoring-mode","correct-quick-result"]);
 const SUPER_ADMIN_ONLY_ACTIONS = new Set([
   "open-account-management","super-admin-page","create-managed-user-submit","set-user-role","toggle-user-active",
-  "account-export-excel","account-filter-toggle","account-create-open","account-create-close","account-role-filter","account-search-apply","account-search-clear","account-clear-filters","account-summary-refresh","account-page-prev","account-page-next",
+  "account-export-excel","account-filter-toggle","account-create-open","account-create-close","account-role-filter","account-search-apply","account-search-clear","account-clear-filters","account-single-delete","account-summary-refresh","account-page-prev","account-page-next",
   "unarchive-current","unarchive-record","preview-cleanup-public-mirrors","run-cleanup-public-mirrors","ladder-new-season",
   "admin-refresh-engagement","admin-seed-initial-titles","admin-save-engagement-settings","admin-grant-title","admin-revoke-title",
   "admin-load-engagement-overview","admin-update-title-definition","admin-backfill-preview","admin-backfill-execute","admin-backfill-restart","admin-engagement-diagnose",
@@ -12889,7 +12889,7 @@ async function openAccountExcel(){
   const uid=currentAuthUid(),epoch=engagementSessionEpoch;
   const valid=()=>!!uid && uid===currentAuthUid() && epoch===engagementSessionEpoch &&
     appPhase==='account-management' && superAdminManagementPage==='accounts' && isSuperAdmin();
-  if(accountExcelBusy||!valid())return;
+  if(accountExcelBusy||document.getElementById("iam-single")||!valid())return;
   accountExcelBusy=true;
   const button=()=>document.querySelector('[data-action="account-export-excel"]');
   const paint=()=>{const b=button();if(b){b.disabled=accountExcelBusy;b.textContent=accountExcelBusy?'匯出中…':'匯出 Excel';}};
@@ -13847,7 +13847,8 @@ function renderAccountManagementScreen(){
                   ${legacyPartnerRevocationPatch(user)?`<button type="button" class="btn btn-ghost btn-sm" data-action="save-partner-grant" data-uid="${esc(user.uid)}" disabled>確認撤銷舊授權</button>`:""}
                 </div>`:""}
               </div>
-            </div>`:''}
+              ${isSuperAdmin()&&user.role==='player'&&user.uid!==currentAuthUid()&&!user.isTestAccount&&!user.protected?`<div style="margin-top:16px;border-top:1px solid #b97d6c66;padding-top:10px"><button type="button" class="btn btn-ghost" style="color:#ffaea4;background:#521f24" data-action="account-single-delete" data-uid="${esc(user.uid)}" ${dirty||batch.busy||batch.selected.size||directory.busy?'disabled':''}>刪除帳號</button><small> 先預覽單筆影響</small></div>`:""}
+            </div>` :''}
           </details>`;}).join("")}
         </div>`}
         ${directory.searched&&!loading&&directory.size!=='all'&&(matchedUsers.length>size||directory.more)?`<div class="btn-row"><button class="btn btn-ghost" data-action="account-page-prev" ${directory.page===0?'disabled':''}>上一頁</button><span>第 ${directory.page+1}${directory.more?'':'／'+Math.ceil(matchedUsers.length/size)} 頁</span><button class="btn btn-ghost" data-action="account-page-next" ${!directory.more&&(directory.page+1)*size>=matchedUsers.length?'disabled':''}>${directory.more&&matchedUsers.length<(directory.page+1)*size?'繼續載入':'下一頁'}</button></div>`:''}
@@ -23848,6 +23849,23 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     return;
   }
   if(action==="account-export-excel"){void openAccountExcel();return;}
+  if(action==="account-single-delete"){
+    const uid=target.getAttribute('data-uid'), c=accountDirectoryContext(),generation=c.generation;
+    const user=accountMgmtUsers?.find(u=>u.uid===uid);
+    const valid=()=>accountDirectoryCurrent(c)&&c.generation===generation&&!c.busy&&!accountExcelBusy&&
+      appPhase==='account-management'&&superAdminManagementPage==='accounts'&&target.isConnected&&!target.disabled&&
+      c.opened.has(uid)&&user?.role==='player'&&user.uid!==currentAuthUid()&&!user.isTestAccount&&!user.protected&&
+      !accountBatchContext().busy&&!accountBatchContext().selected.size&&!accountBatchPending()&&
+      !target.closest('details')?.querySelector('.account-user-save-button:not(:disabled)');
+    if(!valid())return;
+    void (async()=>{try{
+      const {openSingle}=await import('./single-account.mjs?v=1');
+      if(valid())openSingle({uid,name:accountPrimaryName(user),valid,
+        call:data=>window.engagementService.reviewSingleAccount(data),
+        done:()=>{resetAccountDirectorySearch();render();loadAccountDirectorySummary(true);}});
+      }catch{if(valid()){authFormError="無法開啟刪除預覽，請稍後再試。";render();}}})();
+    return;
+  }
   if(action==="account-summary-refresh"){loadAccountDirectorySummary(true);patchAccountDirectorySummary(accountDirectoryContext());return;}
   if(action==="account-page-prev"||action==="account-page-next"){
     const c=accountDirectoryContext();

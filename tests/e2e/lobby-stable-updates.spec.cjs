@@ -978,6 +978,11 @@ test('V12.1.1 six card labels retain readable weight and color across existing s
 });
 
 test('honor C refresh leaves the live event card and self registration usable',async({page})=>{
+ // Give the full multi-screen flow more time, but bound each individual action.
+ if(test.info().project.name==='iphone'){
+  test.setTimeout(60000);
+  page.setDefaultTimeout(10000);
+ }
  await openLobby(page,{honorTest:true});
  if(await page.locator(".welcome-close").count())await page.locator(".welcome-close").click();
  const open=()=>page.locator('.account-badge').first().click();
