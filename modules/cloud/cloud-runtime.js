@@ -839,6 +839,16 @@
       return consume(streams.map(parts=>({parts})),true);
     },
 
+    async verifyMemberExport(uid){
+      const user=authHandle?.currentUser;
+      if(!authReady||!uid||user?.uid!==uid)return false;
+      const snap=await fx.getDocFromServer(fx.doc(dbHandle,USERS_COLLECTION,uid));
+      const p=snap.exists()?snap.data():null;
+      return authHandle?.currentUser===user && !snap.metadata?.hasPendingWrites &&
+        !snap.metadata?.fromCache && p?.role==='super_admin' && p.active===true &&
+        p.isTestAccount!==true && !p.deleted && !p.frozen && !p.disabled &&
+        (!p.accountStatus||['normal','active'].includes(p.accountStatus));
+    },
     async listUsers(){
       if(!authReady) return [];
       try{
