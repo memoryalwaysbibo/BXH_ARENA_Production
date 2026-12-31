@@ -5,7 +5,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const root=path.resolve(__dirname,'../..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const pin='a7e46becebda176090ac4c08606c2080575a95e8'; // formal base for the A+B candidate blobs below
 const core=read('modules/main-app/core.js'),hash=s=>crypto.createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
-assert.equal(hash(core),'0a8f022ba741ae0f3e090aa1fa4dc050ff959430');
+// IAM V3: pin the reviewed candidate and verify the prior renderer byte-for-byte.
+assert.equal(hash(core),'d5d37e0be49168b682933250db2284389b2c6629');
+const beforeArchiveUI=core
+  .replace('封存與還原</button><small> 查看最近紀錄或預覽單筆影響','刪除帳號</button><small> 先預覽單筆影響')
+  .replace('single-account.mjs?v=3','single-account.mjs?v=1')
+  .replace('無法開啟封存紀錄','無法開啟刪除預覽');
+assert.equal(hash(beforeArchiveUI),'0a8f022ba741ae0f3e090aa1fa4dc050ff959430');
 assert.equal(hash(read('client-entrance-theme.css')),'7749193e33260821fb4b5e7e5a6d91e4480d23a1');
 function fn(name){
  const m=new RegExp('^function '+name+'\\(','m').exec(core);assert(m,name);
