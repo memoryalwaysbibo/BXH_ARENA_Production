@@ -6,6 +6,10 @@ function moodContext(){
  if(!moodState||moodState.key!==key)moodState={key,revision:0,messages:null,loading:false,busy:false,open:false,expanded:false,paused:false,text:'',operationId:null,error:'',canModerate:false,replyOpen:{},replyDrafts:{},replyOps:{},menuKey:null};
  return moodState;
 }
+function invalidateMessages(){
+ const c=moodContext();
+ c.revision++;c.messages=null;c.loading=false;
+}
 function moodLength(text){return [...new Intl.Segmenter('zh-Hant',{granularity:'grapheme'}).segment(String(text||'').normalize('NFKC').trim())].length;}
 function moodError(e){
  const message=String(e?.message||'');
@@ -171,6 +175,6 @@ document.addEventListener('input',e=>{
 });
 setInterval(()=>{if(appPhase==='player-center'&&playerActiveTab==='home'&&firebaseUser?.uid&&!guestReadOnlyMode){const c=moodContext();if(!c.loading&&!c.busy)loadMood();}},60000);
 
-Object.assign(window.BXHMoodFeature||(window.BXHMoodFeature={}),{moodContext,moodLength,moodError,moodReplyDraft,moodMenuHtml,renderMoodReplies,renderMoodMessage,loadMood,renderMoodStation,handleMood,setMoodHeld,releaseMoodHold});
+Object.assign(window.BXHMoodFeature||(window.BXHMoodFeature={}),{moodContext,invalidateMessages,moodLength,moodError,moodReplyDraft,moodMenuHtml,renderMoodReplies,renderMoodMessage,loadMood,renderMoodStation,handleMood,setMoodHeld,releaseMoodHold});
 
 })();

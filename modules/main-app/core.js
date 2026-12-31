@@ -20451,6 +20451,14 @@ function ensureAdminMailboxRefresh(){
   },120000);
 }
 
+document.addEventListener('input',e=>{
+ if(e.target.id!=='bxh-official-text'||!canOpenOfficialNotice()||!noticeView||noticeView.busy)return;
+ noticeView.draft=e.target.value;
+ const text=noticeView.draft.trim().replace(/\s+/gu,' ');
+ document.getElementById('bxh-official-preview').textContent=text;
+ document.querySelector('[data-action="official-post"]').disabled=!text||!noticeView.state;
+});
+
 // The same management navigation serves official and partner rooms; the
 // selected room decides which server-backed content each tab renders.
 window.BXHTicketManagementNavigate=tab=>{
@@ -20467,7 +20475,7 @@ window.BXHTicketManagementNavigate=tab=>{
   render();
 };
 function canOpenOfficialNotice(){
- return currentRole==='admin' && isSuperAdmin() && !!currentAuthUid() && !guestReadOnlyMode;
+ return currentRole==='admin' && isSuperAdmin() && !!currentAuthUid() && typeof guestReadOnlyMode==='boolean' && !guestReadOnlyMode;
 }
 let noticeView;
 function officialNoticePane(){
@@ -20486,13 +20494,6 @@ function officialNoticePane(){
  button('official-post','送出',v.busy||!v.state||!v.draft.trim()))+
  '<p class="hint" role="status">'+esc(v.msg)+'</p>'+(!v.busy?button('official-read','重新讀取',false):'')+'</section>';
 }
-document.addEventListener('input',e=>{
- if(e.target.id!=='bxh-official-text'||!canOpenOfficialNotice()||!noticeView||noticeView.busy)return;
- noticeView.draft=e.target.value;
- const text=noticeView.draft.trim().replace(/\s+/gu,' ');
- document.getElementById('bxh-official-preview').textContent=text;
- document.querySelector('[data-action="official-post"]').disabled=!text||!noticeView.state;
-});
 async function noticeAction(v,action){
  const current=()=>v&&v===noticeView&&v.uid===currentAuthUid()&&v.epoch===engagementSessionEpoch&&canOpenOfficialNotice();
  if(!current()||v.busy||activeTab!=='official-notice')return;
@@ -20517,8 +20518,7 @@ async function noticeAction(v,action){
   if(!read&&post)v.draft='';
   v.msg=read&&payload.operationId&&!r.receipt?'仍未查到原收據，請核對目前狀態。':v.state.text?'公告刊登中':'目前無刊登中的公告';
   if(r.receipt&&r.receipt.operationId===payload.operationId)sessionStorage.removeItem(key);
-  const mood=window.BXHMoodFeature?.moodContext();
-  if(mood){mood.revision++;mood.messages=null;mood.loading=false;}
+  window.BXHMoodFeature?.invalidateMessages?.();
  }catch{
   v.state=null;v.msg='無法確認公告狀態，請重新讀取。';
  }finally{
@@ -20530,7 +20530,8 @@ async function noticeAction(v,action){
 function renderApp(){
   const app = document.getElementById("app");
   const allTabs = [["management","賽事管理"],["ladder","排行榜"],["live","即時戰況"],["bracket","對戰表"],["referee","裁判台"],["duty","我的執勤"],["registrations","報名管理"],["settings","賽事設定"],["people","人員管理"],["operations","抽獎與維護"],["history","賽事紀錄"],["version","版本更新"]];
-  if(canOpenOfficialNotice())allTabs.push(["official-notice","官方公告"]);
+  const noticeAllowed=typeof canOpenOfficialNotice==="function" && canOpenOfficialNotice();
+  if(noticeAllowed)allTabs.push(["official-notice","官方公告"]);
   else if(activeTab==="official-notice")activeTab="live";
   let tabs = hasAdminAccess() ? allTabs : allTabs.filter(t=>!["management","referee","settings","registrations","people"].includes(t[0]));
   if(!hasAdminAccess()&&state.meta?.eventAuthority==='community'&&canUseRefereeSeatCommands())tabs.splice(2,0,['referee','裁判台']);
@@ -20574,7 +20575,7 @@ function renderApp(){
   else if(activeTab==="people") content = window.BXHCommerce?.ticketManagedTab?.('people') ?? wrapBracketWatermark(renderPeopleManagement());
   else if(activeTab==="operations") content = window.BXHCommerce?.ticketManagedTab?.('operations') ?? renderTournamentOperationsPage();
   else if(activeTab==="history") content = wrapBracketWatermark(renderHistory());
-  else if(activeTab==="official-notice" && canOpenOfficialNotice()) content = officialNoticePane();
+  else if(activeTab==="official-notice" && noticeAllowed) content = officialNoticePane();
   else if(activeTab==="version") content = wrapBracketWatermark(renderVersionPage());
   else content = window.BXHCommerce?.ticketManagedTab?.('settings') ?? wrapBracketWatermark(renderSettings());
 
