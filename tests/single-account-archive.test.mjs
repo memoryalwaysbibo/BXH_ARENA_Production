@@ -6,7 +6,7 @@ global.document={getElementById:()=>null,createElement:node,body:node('body')};
 const tick=()=>new Promise(r=>setImmediate(r));
 for(const code of ['','domain_error','no_login_record','other']){
  nodes=[];let calls=[];
- openSingle({uid:'synthetic',name:'合成',valid:()=>true,done:()=>{},call:async d=>{if(d.action==='record')return {uid:d.uid,status:'none'};calls.push(d);return {...d,policyVersion:'arena-single-3',token:crypto.randomUUID(),executionEnabled:true,expires:Date.now()+60000,blockers:[],status:'archived'}}});
+ openSingle({uid:'synthetic',name:'合成',valid:()=>true,done:()=>{},call:async d=>{if(d.action==='record')return {uid:d.uid,status:'none'};calls.push(d);return {...d,policyVersion:'arena-single-4',token:crypto.randomUUID(),wasActive:true,executionEnabled:true,expires:Date.now()+60000,blockers:[],status:'archived'}}});
  await tick();const button=t=>nodes.find(n=>n.textContent===t);
  await button('我已核對影響，繼續').onclick();
  const field=t=>nodes.find(n=>n.tag===t),submit=button('封存此帳號');

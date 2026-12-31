@@ -10,24 +10,24 @@ test('synthetic player: cancel, archive, restore and review the same receipt',as
   if(url===origin+'/archive-test')return route.fulfill({contentType:'text/html',body:
    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <button id="open" disabled>封存與還原</button><script type="module">
-    import {openSingle} from '/modules/main-app/single-account.mjs?v=3';
+    import {openSingle} from '/modules/main-app/single-account.mjs?v=4';
     const b=document.getElementById('open');
     b.onclick=()=>openSingle({uid:'synthetic-player',name:'合成玩家',valid:()=>true,call:window.syntheticCall,done:()=>{}});
     b.disabled=false;</script>`});
-  if(url===origin+'/modules/main-app/single-account.mjs?v=3')return route.continue();
+  if(url===origin+'/modules/main-app/single-account.mjs?v=4')return route.continue();
   unexpected.push(url);return route.abort();
  });
  await page.exposeFunction('syntheticCall',d=>{
   actions.push(d.action);
   if(d.uid!==uid)throw Error('Unexpected target');
-  const base={uid,token:require('node:crypto').randomUUID(),expires:Date.now()+300000,policyVersion:'arena-single-3'};
+  const base={uid,token:require('node:crypto').randomUUID(),expires:Date.now()+300000,policyVersion:'arena-single-4'};
   switch(d.action){
    case 'record':return {...base,...row};
-   case 'preview':return {...base,name:'合成玩家',email:'demo@example.invalid',blockers:[],executionEnabled:true};
+   case 'preview':return {...base,name:'合成玩家',email:'demo@example.invalid',blockers:[],wasActive:true,executionEnabled:true};
    case 'ack':return base;
    case 'execute':
     expect(d).toMatchObject({confirmedUid:uid,confirmation:'確認封存',reason:'domain_error',comment:'合成網域核對',policyVersion:base.policyVersion});
-    row={uid,operationId:d.operationId,status:'archived',reason:d.reason,comment:d.comment,actorUid:'demo-admin',archivedAtMs:Date.now()};return row;
+    row={uid,wasActive:true,operationId:d.operationId,status:'archived',reason:d.reason,comment:d.comment,actorUid:'demo-admin',archivedAtMs:Date.now()};return row;
    case 'restore':
     expect(d).toMatchObject({confirmedUid:uid,confirmation:'確認還原',operationId:row.operationId,comment:'合成誤封存',policyVersion:base.policyVersion});
     row={...row,status:'restored',restoreComment:d.comment,restoredAtMs:Date.now(),restoredBy:'demo-admin'};return row;
@@ -40,7 +40,7 @@ test('synthetic player: cancel, archive, restore and review the same receipt',as
  async function reopen(label){
   await click(label);await expect(page.locator('#iam-single')).toHaveCount(0);await click('封存與還原');
  }
- await click('封存與還原');await click('我已核對影響，繼續');await reopen('取消');
+ await click('封存與還原');await expect(dialog).toContainText('目前啟用');await click('我已核對影響，繼續');await reopen('取消');
  expect(actions).not.toContain('execute');
  await click('我已核對影響，繼續');
  await dialog.locator('input').fill('確認封存');
@@ -49,7 +49,7 @@ test('synthetic player: cancel, archive, restore and review the same receipt',as
  await dialog.locator('textarea').fill('   ');await expect(button('封存此帳號')).toBeDisabled();
  await dialog.locator('textarea').fill('合成網域核對');await click('封存此帳號');
  await expect(dialog).toContainText('已封存。紀錄編號');const id=row.operationId;
- await reopen('關閉');await expect(dialog).toContainText(id);await expect(dialog).toContainText('合成網域核對');
+ await reopen('關閉');await expect(dialog).toContainText('回到啟用狀態');await expect(dialog).toContainText(id);await expect(dialog).toContainText('合成網域核對');
  await click('開始還原');await reopen('取消');expect(actions).not.toContain('restore');
  await click('開始還原');await dialog.locator('input').fill('確認還原');
  await expect(button('還原此帳號')).toBeDisabled();

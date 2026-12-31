@@ -23859,7 +23859,7 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       !target.closest('details')?.querySelector('.account-user-save-button:not(:disabled)');
     if(!valid())return;
     void (async()=>{try{
-      const {openSingle}=await import('./single-account.mjs?v=3');
+      const {openSingle}=await import('./single-account.mjs?v=4');
       if(valid())openSingle({uid,name:accountPrimaryName(user),valid,
         call:data=>window.engagementService.reviewSingleAccount(data),
         done:()=>{resetAccountDirectorySearch();render();loadAccountDirectorySummary(true);}});

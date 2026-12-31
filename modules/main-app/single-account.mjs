@@ -1,8 +1,8 @@
-const policy='arena-single-3';
-const messages={'account-not-inactive':'請先在帳號管理停用這位玩家，再重新開啟明細。','protected-account':'此帳號受到保護。','identity-transition':'有家庭代管或移轉資料。','embedded-data':'主檔含額外資料，為保留權益已停止。','family':'有家庭或移轉紀錄。','auth-mismatch':'無法確認登入身分與會員主檔一致。'};
+const policy='arena-single-4';
+const messages={'account-not-inactive':'無法確認會員啟用狀態。','protected-account':'此帳號受到保護。','identity-transition':'有家庭代管或移轉資料。','embedded-data':'主檔含受保護或未辨識的欄位，請先核對。','family':'有家庭或移轉紀錄。','auth-mismatch':'無法確認登入身分與會員主檔一致。'};
 const nonce=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{16,100}$/.test(x);
 function permitted(p,uid){
- return p?.uid===uid&&p.executionEnabled===true&&Array.isArray(p.blockers)&&!p.blockers.length&&nonce(p.token)&&p.policyVersion===policy&&Number.isSafeInteger(p.expires)&&p.expires>Date.now();
+ return p?.uid===uid&&typeof p.wasActive==='boolean'&&p.executionEnabled===true&&Array.isArray(p.blockers)&&!p.blockers.length&&nonce(p.token)&&p.policyVersion===policy&&Number.isSafeInteger(p.expires)&&p.expires>Date.now();
 }
 export function openSingle({uid,name,valid,call,done,demo=false}){
  if(!valid()||document.getElementById('iam-single')||!/^[a-zA-Z0-9_-]{1,128}$/.test(uid))return;
@@ -13,7 +13,7 @@ export function openSingle({uid,name,valid,call,done,demo=false}){
  function button(label,fn,danger=false){const b=add('button',label);b.type='button';b.style.cssText='font:inherit;padding:9px 14px;border-radius:9px;border:1px solid #93784b;margin:6px 8px 0 0;color:white;background:'+(danger?'#982e32':'#254740');b.onclick=fn;return b}
  add('strong',demo?'離線示範 · 不會刪除會員':'帳號管理').style.color='#efcc82';
  add('h2','帳號封存與還原');add('div',name);add('div','UID　'+uid);
- add('p','封存會停用登入，保留 UID、會員主檔、戰績與資產。不會自動確認封存。');
+ add('p','封存會備份主檔並停用會員及登入。UID、戰績和資產均保留。');
  const info=add('div','正在核對…');info.setAttribute('role','status');
  let stage=0,busy=false,preview,ack,expired=false;
  const exit=button('取消',()=>d.close());
@@ -46,7 +46,7 @@ export function openSingle({uid,name,valid,call,done,demo=false}){
     if(r.status!=='archived'||!nonce(r.token)||!nonce(r.operationId)||!(r.expires>Date.now())){
      stop('處理結果待核對，請勿重送。');return;
     }
-    preview=r;stage=1;info.textContent='已封存。還原後會員仍為停用，登入身分會回復到封存前狀態。';
+    preview=r;stage=1;info.textContent='已封存。還原後會員將回到'+(r.wasActive===true?'啟用':r.wasActive===false?'停用':'封存前')+'狀態，登入權限依原紀錄恢復。';
     const next=button('開始還原',()=>run(1,async()=>{
      next.remove();stage=2;
      const field=(title,tag)=>{const label=add('label',title,info);const n=add(tag,'',label);n.style.cssText='display:block;width:100%;box-sizing:border-box;padding:10px;margin:6px 0;font-size:16px';return n};
@@ -77,6 +77,7 @@ export function openSingle({uid,name,valid,call,done,demo=false}){
    summary.style.color='#ffb4a8';info.prepend(summary);
    exit.textContent='關閉';return;
   }
+  add('p',p.wasActive===true?'目前啟用，確認封存後會一併停用會員。':'會員目前已停用。',info);
   stage=1;
   const next=button('我已核對影響，繼續',()=>run(1,async()=>{
    if(!permitted(p,uid))throw Error();
