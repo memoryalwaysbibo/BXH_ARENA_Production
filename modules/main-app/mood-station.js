@@ -85,13 +85,14 @@ function renderMoodStation(){
  if(!firebaseUser?.uid||guestReadOnlyMode)return '';
  const c=moodContext();
  if(c.messages===null&&!c.loading&&!c.error){c.loading=true;setTimeout(loadMood,0);}
- const items=(c.messages||[]).filter(m=>Number(m.createdAt)>Date.now()-86400000);
- const carousel=items.filter(m=>m.inCarousel!==false);
- const group=carousel.map(m=>`<span class="mood-item${isResultAnnouncement(m)?' mood-result':''}"><b>${esc(m.name)}</b>：${esc(m.text)}</span>`).join('');
+ const allMood=(c.messages||[]).filter(m=>Number(m.createdAt)>Date.now()-86400000);
+ const items=allMood.filter(m=>m.officialText!==true);
+ const carousel=allMood.filter(m=>m.inCarousel!==false);
+ const group=carousel.map(m=>`<span class="mood-item${(m.officialText===true||isResultAnnouncement(m))?' mood-result':''}"><b>${esc(m.name)}</b>：${esc(m.text)}</span>`).join('');
  return `<section class="panel mood-station" aria-label="心情小棧">
  <div class="mood-head"><b>☕ 心情小棧</b><div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="mood-expand" aria-expanded="${!!c.expanded}" aria-controls="mood-all">${c.expanded?'收合留言 ▴':'查看全部留言 ▾'}</button><button class="btn btn-primary btn-sm" data-action="mood-open" ${c.busy?'disabled':''}>${c.open?'收合':'我有話要說'}</button></div></div>
  ${renderRaffleAnnouncements()}
- <div class="mood-window" role="button" tabindex="0" aria-pressed="${c.paused}" aria-label="按住暫停玩家留言，放開繼續"><div class="mood-track ${c.paused?'paused':''}">${items.length?`<div class="mood-group">${group}</div><div class="mood-group" aria-hidden="true">${group}</div>`:`<span>${c.loading?'正在載入心情…':'今天想說什麼？分享你的陀螺心情。'}</span>`}</div></div>
+ <div class="mood-window" role="button" tabindex="0" aria-pressed="${c.paused}" aria-label="按住暫停玩家留言，放開繼續"><div class="mood-track ${c.paused?'paused':''}">${carousel.length?`<div class="mood-group">${group}</div><div class="mood-group" aria-hidden="true">${group}</div>`:`<span>${c.loading?'正在載入心情…':'今天想說什麼？分享你的陀螺心情。'}</span>`}</div></div>
  ${c.expanded?`<div id="mood-all" class="mood-list" style="max-height:360px;overflow-y:auto"><p class="hint">近 24 小時留言・最新在上｜❤️ 共鳴・💬 單層回覆</p>${items.length?items.map(m=>renderMoodMessage(m,c)).join(''):'<p class="hint">目前沒有留言。</p>'}</div>`:''}
  ${c.error?`<p class="hint" role="status">${esc(c.error)} <button class="btn btn-ghost btn-sm" data-action="mood-refresh" ${c.loading||c.busy?'disabled':''}>重試</button></p>`:''}
  ${c.open?`<div class="mood-compose"><label for="mood-text">我有話要說</label><input id="mood-text" maxlength="300" value="${esc(c.text)}" placeholder="寫下 1～30 字的小心情" ${c.busy?'disabled':''}><div class="hint"><span id="mood-count">${moodLength(c.text)}</span>／30 字｜每人每天 10 則，台灣時間 00:00 重置；間隔 60 秒，展示 24 小時。刪除不退還次數。</div><div class="btn-row"><button class="btn btn-primary" data-action="mood-post" ${c.busy?'disabled':''}>${c.busy?'處理中…':'發布留言'}</button><button class="btn btn-ghost" data-action="mood-cancel" ${c.busy?'disabled':''}>取消</button></div></div>`:''}</section>`;
