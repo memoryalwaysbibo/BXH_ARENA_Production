@@ -39,10 +39,39 @@ export function openSingle({uid,name,valid,call,done,demo=false}){
    add('div','申請　'+date(r.archivedAtMs)+' ／ '+r.actorUid,history);
    add('div','原因　'+({domain_error:'網域錯誤',no_login_record:'無登入紀錄',other:'其他'}[r.reason]||'待核對'),history);
    add('div','備註　'+r.comment,history);
+   for(const x of r.recoveries||[])add('div',(x.from==='pending'?'封存':'還原')+'補登　'+date(x.atMs)+' ／ '+x.actorUid+' ／ '+x.comment,history);
    if(r.status==='restored'){
     add('div','已還原　'+date(r.restoredAtMs)+' ／ '+r.restoredBy,history);
     add('div','還原備註　'+r.restoreComment,history);
    }else{
+    if(['pending','restoring'].includes(r.status)&&nonce(r.operationId)){
+     stage=1;
+     const back=r.status==='restoring',label=back?'還原':'封存';
+     info.textContent=label+'尚未完成。請在原操作兩分鐘後核對，勿重送原操作。';
+     const check=button('核對中斷狀態',()=>run(1,async()=>{
+      const req={uid,operationId:r.operationId,policyVersion:policy};
+      let p;
+      try{p=await call({...req,action:'checkRecovery'})}
+      catch{if(live())stop('目前無法確認。請保留紀錄編號，勿重送原操作。');return}
+      if(!live()||p.uid!==uid||p.operationId!==r.operationId||!nonce(p.token)||
+         p.status!==(back?'restored':'archived')||!(p.expires>Date.now()))throw Error();
+      check.remove();stage=2;preview=p;
+      info.textContent='登入狀態已符合原申請。確認後補登'+label+'結果'+
+       (back&&r.wasActive?'，並恢復會員啟用狀態':'')+'，不會再次變更登入權限。';
+      const note=add('textarea','',info);note.placeholder='補登備註（必填）';note.maxLength=300;
+      const phrase=add('input','',info);phrase.placeholder='輸入「確認補登」';
+      const ok=()=>phrase.value==='確認補登'&&note.value.trim().length>0&&note.value.length<=300&&!/[\u0000-\u001f\u007f]/u.test(note.value);
+      const save=button('確認補登結果',()=>run(2,async()=>{
+       if(!ok()||p.expires<=Date.now())throw Error();
+       save.disabled=note.disabled=phrase.disabled=true;
+       const out=await call({...req,action:'finishRecovery',confirmedUid:uid,token:p.token,confirmation:phrase.value,comment:note.value.trim()});
+       if(!live()||out.uid!==uid||out.operationId!==r.operationId||out.status!==p.status)throw Error();
+       stop('已補登'+label+'結果。紀錄編號　'+out.operationId);done();
+      }),true);
+      save.disabled=true;note.oninput=phrase.oninput=()=>save.disabled=busy||!ok();
+     }));
+     return;
+    }
     if(r.status!=='archived'||!nonce(r.token)||!nonce(r.operationId)||!(r.expires>Date.now())){
      stop('處理結果待核對，請勿重送。');return;
     }

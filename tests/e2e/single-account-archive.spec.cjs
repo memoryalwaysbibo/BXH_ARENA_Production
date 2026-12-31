@@ -4,6 +4,7 @@ test.use({serviceWorkers:'block'});
 test('synthetic player: cancel, archive, restore and review the same receipt',async({page})=>{
  const uid='synthetic-player',actions=[],unexpected=[];
  const origin='http://127.0.0.1:4173';
+ let ticket;
  let row={uid,status:'none'};
  await page.route('**/*',route=>{
   const url=route.request().url();
@@ -31,6 +32,16 @@ test('synthetic player: cancel, archive, restore and review the same receipt',as
    case 'restore':
     expect(d).toMatchObject({confirmedUid:uid,confirmation:'確認還原',operationId:row.operationId,comment:'合成誤封存',policyVersion:base.policyVersion});
     row={...row,status:'restored',restoreComment:d.comment,restoredAtMs:Date.now(),restoredBy:'demo-admin'};return row;
+   case 'checkRecovery':
+    expect(d.operationId).toBe(row.operationId);
+    expect(['pending','restoring']).toContain(row.status);
+    ticket=base.token;
+    return {...base,operationId:row.operationId,status:row.status==='pending'?'archived':'restored'};
+   case 'finishRecovery':
+    expect(d).toMatchObject({token:ticket,confirmedUid:uid,operationId:row.operationId,confirmation:'確認補登',comment:'合成補登',policyVersion:base.policyVersion});
+    ticket=null;
+    row={...row,status:row.status==='pending'?'archived':'restored',recoveries:[{from:row.status,actorUid:'demo-admin',atMs:Date.now(),comment:d.comment}]};
+    return row;
    default:throw Error('Unexpected action');
   }
  });
@@ -57,5 +68,19 @@ test('synthetic player: cancel, archive, restore and review the same receipt',as
  await expect(dialog).toContainText('已還原至封存前狀態');await reopen('關閉');
  for(const text of [id,'合成誤封存','合成網域核對','已還原'])await expect(dialog).toContainText(text);
  await click('取消');expect(actions.filter(x=>['execute','restore'].includes(x))).toEqual(['execute','restore']);
+ for(const status of ['pending','restoring']){
+  row={...row,status,recoveries:[]};
+  const start=actions.length;
+  await click('封存與還原');await click('核對中斷狀態');
+  await expect(button('確認補登結果')).toBeDisabled();
+  await reopen('取消');await click('核對中斷狀態');
+  await dialog.locator('input').fill('確認補登');
+  await expect(button('確認補登結果')).toBeDisabled();
+  await dialog.locator('textarea').fill('合成補登');
+  await click('確認補登結果');
+  await expect(dialog).toContainText(status==='pending'?'已補登封存結果':'已補登還原結果');
+  await reopen('關閉');await expect(dialog).toContainText('合成補登');await click('取消');
+  expect(actions.slice(start)).toEqual(['record','checkRecovery','record','checkRecovery','finishRecovery','record']);
+ }
  expect(unexpected).toEqual([]);
 });
