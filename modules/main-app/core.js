@@ -20451,6 +20451,14 @@ function ensureAdminMailboxRefresh(){
   },120000);
 }
 
+document.addEventListener('input',e=>{
+ if(e.target.id!=='bxh-official-text'||!canOpenOfficialNotice()||!noticeView||noticeView.busy)return;
+ noticeView.draft=e.target.value;
+ const text=noticeView.draft.trim().replace(/\s+/gu,' ');
+ document.getElementById('bxh-official-preview').textContent=text;
+ document.querySelector('[data-action="official-post"]').disabled=!text||!noticeView.state;
+});
+
 // The same management navigation serves official and partner rooms; the
 // selected room decides which server-backed content each tab renders.
 window.BXHTicketManagementNavigate=tab=>{
@@ -20466,9 +20474,65 @@ window.BXHTicketManagementNavigate=tab=>{
   mainTabNavCenterRequested=true;
   render();
 };
+function canOpenOfficialNotice(){
+ return currentRole==='admin' && isSuperAdmin() && !!currentAuthUid() && typeof guestReadOnlyMode==='boolean' && !guestReadOnlyMode;
+}
+let noticeView;
+function officialNoticePane(){
+ const uid=currentAuthUid();
+ if(!noticeView||noticeView.uid!==uid||noticeView.epoch!==engagementSessionEpoch){
+  noticeView={uid,epoch:engagementSessionEpoch,draft:'',state:null,busy:false,msg:'正在讀取公告…'};
+  const view=noticeView;
+  queueMicrotask(()=>noticeAction(view,'official-read'));
+ }
+ const v=noticeView,live=v.state?.text;
+ const button=(a,label,off)=>'<button type="button" class="btn btn-primary" data-action="'+a+'" '+(off?'disabled':'')+'>'+label+'</button>';
+ return '<section class="panel"><h2>官方公告</h2>'+
+ (live?'<p style="overflow-wrap:anywhere"><b>BXH 系統　｜　</b>'+esc(live)+'</p>'+button('official-hide','下架公告',v.busy):
+ '<label for="bxh-official-text">公告內容</label><textarea id="bxh-official-text" rows="5" style="width:100%;box-sizing:border-box" '+(v.busy?'disabled':'')+'>'+esc(v.draft)+'</textarea>'+
+ '<p class="hint">大廳跑馬燈預覽</p><p style="overflow-wrap:anywhere"><b>BXH 系統　｜　</b><span id="bxh-official-preview">'+esc(v.draft.trim().replace(/\s+/gu,' '))+'</span></p>'+
+ button('official-post','送出',v.busy||!v.state||!v.draft.trim()))+
+ '<p class="hint" role="status">'+esc(v.msg)+'</p>'+(!v.busy?button('official-read','重新讀取',false):'')+'</section>';
+}
+async function noticeAction(v,action){
+ const current=()=>v&&v===noticeView&&v.uid===currentAuthUid()&&v.epoch===engagementSessionEpoch&&canOpenOfficialNotice();
+ if(!current()||v.busy||activeTab!=='official-notice')return;
+ const read=action==='official-read',post=action==='official-post';
+ if(!read&&(!v.state||(post?!v.draft.trim()||v.state.text:!v.state.text||!window.confirm('確定下架這則官方公告？'))))return;
+ const key='bxh-official-pending:'+v.uid;
+ v.busy=true;v.msg=read?'正在讀取公告…':'等待服務確認…';
+ try{
+  const payload={action};
+  if(read){const id=sessionStorage.getItem(key);if(id)payload.operationId=id;}
+  else{
+   payload.operationId=crypto.randomUUID();payload.version=v.state.version;
+   if(post)payload.text=v.draft.trim().replace(/\s+/gu,' ');
+   sessionStorage.setItem(key,payload.operationId);
+  }
+  render();
+  const r=await window.engagementService.mood(payload);
+  if(!current())return;
+  if(!r?.ok||!Number.isSafeInteger(r.state?.version)||(!read&&(!r.receipt||r.receipt.action!==action||
+    r.receipt.operationId!==payload.operationId||r.receipt.version!==payload.version+1)))throw Error();
+  v.state=r.state;
+  if(!read&&post)v.draft='';
+  v.msg=read&&payload.operationId&&!r.receipt?'仍未查到原收據，請核對目前狀態。':v.state.text?'公告刊登中':'目前無刊登中的公告';
+  if(r.receipt&&r.receipt.operationId===payload.operationId)sessionStorage.removeItem(key);
+  window.BXHMoodFeature?.invalidateMessages?.();
+ }catch{
+  v.state=null;v.msg='無法確認公告狀態，請重新讀取。';
+ }finally{
+  v.busy=false;
+  if(current()&&activeTab==='official-notice')render();
+ }
+}
+
 function renderApp(){
   const app = document.getElementById("app");
   const allTabs = [["management","賽事管理"],["ladder","排行榜"],["live","即時戰況"],["bracket","對戰表"],["referee","裁判台"],["duty","我的執勤"],["registrations","報名管理"],["settings","賽事設定"],["people","人員管理"],["operations","抽獎與維護"],["history","賽事紀錄"],["version","版本更新"]];
+  const noticeAllowed=typeof canOpenOfficialNotice==="function" && canOpenOfficialNotice();
+  if(noticeAllowed)allTabs.push(["official-notice","官方公告"]);
+  else if(activeTab==="official-notice")activeTab="live";
   let tabs = hasAdminAccess() ? allTabs : allTabs.filter(t=>!["management","referee","settings","registrations","people"].includes(t[0]));
   if(!hasAdminAccess()&&state.meta?.eventAuthority==='community'&&canUseRefereeSeatCommands())tabs.splice(2,0,['referee','裁判台']);
   if(hasAdminAccess()&&canManageMemberRaffles())tabs.splice(1,0,["member-raffles","會員抽獎管理"]);
@@ -20511,6 +20575,7 @@ function renderApp(){
   else if(activeTab==="people") content = window.BXHCommerce?.ticketManagedTab?.('people') ?? wrapBracketWatermark(renderPeopleManagement());
   else if(activeTab==="operations") content = window.BXHCommerce?.ticketManagedTab?.('operations') ?? renderTournamentOperationsPage();
   else if(activeTab==="history") content = wrapBracketWatermark(renderHistory());
+  else if(activeTab==="official-notice" && noticeAllowed) content = officialNoticePane();
   else if(activeTab==="version") content = wrapBracketWatermark(renderVersionPage());
   else content = window.BXHCommerce?.ticketManagedTab?.('settings') ?? wrapBracketWatermark(renderSettings());
 
@@ -21986,8 +22051,13 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
     }});
     return;
   }
+  if(['official-read','official-post','official-hide'].includes(action)){
+    void noticeAction(noticeView,action);return;
+  }
   if(action==="switch-tab"){
     const targetTab = target.getAttribute("data-tab");
+    if(targetTab==="official-notice"&&!canOpenOfficialNotice())return;
+    if(targetTab==='official-notice'&&activeTab!==targetTab&&!noticeView?.busy)noticeView=null;
     if(targetTab==='member-raffles'&&(!hasAdminAccess()||!canManageMemberRaffles())){showToast('目前身分沒有此操作權限。',true);return;}
     if(targetTab==='commerce-admin'&&!isSuperAdmin()){showToast('目前身分沒有商城管理權限。',true);return;}
     if((targetTab==='commerce-shop'||targetTab==='commerce-orders')&&!isPartnerOrganizerMode()){showToast('目前身分沒有此操作權限。',true);return;}
