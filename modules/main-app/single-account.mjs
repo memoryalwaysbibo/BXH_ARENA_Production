@@ -95,6 +95,16 @@ export function openSingle({uid,name,valid,call,done,demo=false}){
     return;
    }
   }
+  if(r.status==='restored'){
+   info.textContent='這筆紀錄已還原。';
+   const again=button('重新預覽封存',()=>run(0,async()=>{
+    again.remove();info.textContent='正在核對…';await showPreview();
+   }));
+   return;
+  }
+  await showPreview();
+ });
+ async function showPreview(){
   const p=await call({action:'preview',uid});
   if(!live()||p?.uid!==uid||!Array.isArray(p.blockers))throw Error();
   preview=p;info.replaceChildren();
@@ -135,5 +145,5 @@ export function openSingle({uid,name,valid,call,done,demo=false}){
    }),true);
    submit.disabled=true;reason.onchange=comment.oninput=phrase.oninput=()=>submit.disabled=busy||!matches();
   }));
- });
+ }
 }

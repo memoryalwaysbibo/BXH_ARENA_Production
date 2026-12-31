@@ -67,6 +67,10 @@ test('synthetic player: cancel, archive, restore and review the same receipt',as
  await dialog.locator('textarea').fill('合成誤封存');await click('還原此帳號');
  await expect(dialog).toContainText('已還原至封存前狀態');await reopen('關閉');
  for(const text of [id,'合成誤封存','合成網域核對','已還原'])await expect(dialog).toContainText(text);
+ await expect(button('重新預覽封存')).toBeVisible();
+ const beforePreview=actions.length;
+ await click('重新預覽封存');await expect(button('我已核對影響，繼續')).toBeVisible();
+ expect(actions.slice(beforePreview)).toEqual(['preview']);
  await click('取消');expect(actions.filter(x=>['execute','restore'].includes(x))).toEqual(['execute','restore']);
  for(const status of ['pending','restoring']){
   row={...row,status,recoveries:[]};
