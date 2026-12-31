@@ -383,3 +383,28 @@ test('new registration cannot supply check-in audit or inherit another player au
  assert.equal(merged[0].checkedIn,false);
  for(const k of ['checkinAt','checkinFirstAt','checkinMethod'])assert.equal(Object.hasOwn(merged[0],k),false);
 });
+
+test('official V1 explicit draw preflight checks server content, identities, counts and revision',async()=>{
+ const h=lateRosterHarness(),s=h.s;
+ const p={id:'p1',name:'A',source:'online',registrationId:'r1',checkedIn:true};
+ const w={id:'p2',name:'B',source:'online',registrationId:'r2',checkedIn:false};
+ const a={...s.state,players:[p],waitlistPlayers:[w],registrationRosterRevision:51};
+ const b={players:[{id:'p1',name:'A',checkedIn:true}],registrationRosterRevision:51};
+ const counts={private:{confirmedCount:1,waitlistCount:1},public:{confirmedCount:1,waitlistCount:1}};
+ const proof={ok:true,data:a,publicData:b,counts};
+ const rows=[{registrationId:'r1',displayName:'A',status:'confirmed'},{registrationId:'r2',displayName:'B',status:'waitlist'}];
+ s.window.cloudSync.getPublicTournamentFull=async()=>({eventAuthority:'official',registrationRosterSyncBackendEnabled:true});
+ s.window.cloudSync.readAdminRosterFromServer=async()=>proof;
+ s.window.cloudSync.listRegistrationsForAdmin=async(_code,options)=>{assert.equal(options.serverOnly,true);return rows;};
+ b.registrationRosterRevision=46;
+ await assert.rejects(s.syncLatestOnlineRosterBeforeLock(),/roster-content-mismatch/);
+ b.registrationRosterRevision=51;b.players[0].name='Wrong';
+ await assert.rejects(s.syncLatestOnlineRosterBeforeLock(),/roster-content-mismatch/);
+ b.players[0].name='A';rows[0].displayName='Changed';
+ await assert.rejects(s.syncLatestOnlineRosterBeforeLock(),/roster-content-mismatch/);
+ rows[0].displayName='A';counts.public.waitlistCount=0;
+ await assert.rejects(s.syncLatestOnlineRosterBeforeLock(),/roster-content-mismatch/);
+ counts.public.waitlistCount=1;
+ assert.equal((await s.syncLatestOnlineRosterBeforeLock()).ok,true);
+ assert.equal(s.state.registrationRosterRevision,51);assert.equal(h.stats().writes,0);
+});
