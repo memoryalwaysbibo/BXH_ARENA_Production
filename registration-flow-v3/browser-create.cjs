@@ -50,11 +50,18 @@ async function main(){
   assert.equal(await open.inputValue(),'2099-01-01T10:00');
   assert.equal(await close.inputValue(),'2099-01-01T23:00');
   await page.locator('[data-action="set-registration-draft-visibility"][data-value="'+visibility+'"]').click();
+  // Visibility changes can replace the settings form. Wait for the selected control
+  // in the rendered form before filling the fee, including the private case.
+  await page.locator('[data-action="set-registration-draft-visibility"][data-value="'+visibility+'"].btn-primary').waitFor();
   if(visibility==='public'){
    await page.locator('#f-checkin').fill('13:00');
    await page.locator('#f-start').fill('15:00');
   }
-  await page.locator('#reg-fee').fill('100');
+  const fee=page.locator('#reg-fee');
+  await fee.fill('100');
+  await fee.blur();
+  assert.equal(await fee.inputValue(),'100',visibility+' fee field after blur');
+  assert.equal(await page.evaluate(()=>registrationFormDraft.registrationFee),100,visibility+' draft fee before preview');
   // Leave the optional scheduled start blank, then exercise the real preview.
   assert.equal(await page.locator('[data-action="open-registration-publish-preview"]').count(),1);
   await page.locator('[data-action="open-registration-publish-preview"]').click();
