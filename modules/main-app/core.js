@@ -13847,7 +13847,7 @@ function renderAccountManagementScreen(){
                   ${legacyPartnerRevocationPatch(user)?`<button type="button" class="btn btn-ghost btn-sm" data-action="save-partner-grant" data-uid="${esc(user.uid)}" disabled>確認撤銷舊授權</button>`:""}
                 </div>`:""}
               </div>
-              ${isSuperAdmin()&&user.role==='player'&&user.uid!==currentAuthUid()&&!user.isTestAccount&&!user.protected?`<div style="margin-top:16px;border-top:1px solid #b97d6c66;padding-top:10px"><button type="button" class="btn btn-ghost" style="color:#ffaea4;background:#521f24" data-action="account-single-delete" data-uid="${esc(user.uid)}" ${dirty||batch.busy||batch.selected.size||directory.busy?'disabled':''}>刪除帳號</button><small> 先預覽單筆影響</small></div>`:""}
+              ${isSuperAdmin()&&user.role==='player'&&user.uid!==currentAuthUid()&&!user.isTestAccount&&!user.protected?`<div style="margin-top:16px;border-top:1px solid #b97d6c66;padding-top:10px"><button type="button" class="btn btn-ghost" style="color:#ffaea4;background:#521f24" data-action="account-single-delete" data-uid="${esc(user.uid)}" ${dirty||batch.busy||batch.selected.size||directory.busy?'disabled':''}>封存與還原</button><small> 查看最近紀錄或預覽單筆影響</small></div>`:""}
             </div>` :''}
           </details>`;}).join("")}
         </div>`}
@@ -23859,11 +23859,11 @@ if(isTester() && ADMIN_ONLY_ACTIONS.has(action) && !testerCanOperateAction && !T
       !target.closest('details')?.querySelector('.account-user-save-button:not(:disabled)');
     if(!valid())return;
     void (async()=>{try{
-      const {openSingle}=await import('./single-account.mjs?v=1');
+      const {openSingle}=await import('./single-account.mjs?v=4');
       if(valid())openSingle({uid,name:accountPrimaryName(user),valid,
         call:data=>window.engagementService.reviewSingleAccount(data),
         done:()=>{resetAccountDirectorySearch();render();loadAccountDirectorySummary(true);}});
-      }catch{if(valid()){authFormError="無法開啟刪除預覽，請稍後再試。";render();}}})();
+      }catch{if(valid()){authFormError="無法開啟封存紀錄，請稍後再試。";render();}}})();
     return;
   }
   if(action==="account-summary-refresh"){loadAccountDirectorySummary(true);patchAccountDirectorySummary(accountDirectoryContext());return;}
