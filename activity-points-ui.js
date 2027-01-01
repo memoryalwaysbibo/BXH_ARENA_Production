@@ -206,7 +206,8 @@
 
 /* BXH ARENA Makeup Check-in V2 — progressive enhancement for the existing check-in calendar. */
 (function installMakeupCheckInV2(){
-  const state={snapshot:null,loading:false,busy:false};
+  const state={snapshot:null,loading:false,busy:false,visible:false,day:"",generation:0,attempted:false,error:false};
+  const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   let snapshotCall=null,makeupCall=null;
   async function callable(name){
     const [apps,functions]=await Promise.all([
@@ -216,21 +217,33 @@
     const app=apps.getApps()[0]; if(!app)throw Error("firebase-app-not-ready");
     return functions.httpsCallable(functions.getFunctions(app,"asia-east1"),name,{timeout:25000});
   }
+  function resetView(visible,day){
+    state.generation++;state.snapshot=null;state.loading=false;state.attempted=false;state.error=false;state.visible=visible;state.day=day;
+  }
   async function load(){
-    if(state.loading)return; state.loading=true;
+    if(state.loading)return;state.loading=true;state.attempted=true;state.error=false;
+    const generation=state.generation;
     try{
       snapshotCall=snapshotCall||await callable("getEngagementSnapshot");
       const res=await snapshotCall({});
-      state.snapshot=res?.data||null; paint();
-    }catch(e){console.warn("[makeup-checkin snapshot]",e)}
-    finally{state.loading=false}
+      if(generation!==state.generation)return;
+      state.snapshot=res?.data||null;
+      if(!state.snapshot)state.error=true;
+    }catch(e){if(generation===state.generation){state.error=true;console.warn("[makeup-checkin snapshot]",e)}}
+    finally{if(generation===state.generation){state.loading=false;paint()}}
   }
   function calendar(){return document.querySelector(".checkin-calendar")}
   function paint(){
     const cal=calendar(),ci=state.snapshot?.checkIn,makeup=ci?.makeup;
-    if(!cal||!makeup?.enabled)return;
+    if(!cal)return;
     let info=document.getElementById("checkin-makeup-v2-info");
     if(!info){info=document.createElement("div");info.id="checkin-makeup-v2-info";info.className="hint checkin-makeup-v2-info";cal.parentElement?.insertBefore(info,cal);}
+    if(!makeup?.enabled){
+      cal.querySelectorAll(".checkin-makeup-v2-btn").forEach(button=>button.remove());
+      const closed=makeup?.enabled===false;
+      info.textContent=closed?"補簽目前未開放":state.loading?"正在確認補簽資格…":"補簽資格暫無法確認，請重新開啟簽到頁。";
+      return;
+    }
     info.textContent=`本月免費補簽：已使用 ${Number(makeup.used||0)}/${Number(makeup.limit||2)}｜剩餘 ${Number(makeup.remaining||0)} 次｜僅限最近 ${Number(makeup.windowDays||7)} 天`;
     const eligible=new Set(makeup.eligibleDates||[]);
     cal.querySelectorAll(".checkin-day").forEach(cell=>{
@@ -262,6 +275,13 @@
   }
   document.addEventListener("click",e=>{const b=e.target.closest?.(".checkin-makeup-v2-btn");if(b){e.preventDefault();e.stopPropagation();submit(b.dataset.makeupDate)}});
   const style=document.createElement("style");style.textContent=`.checkin-makeup-v2-info{margin-top:8px;padding:8px 10px;border:1px solid rgba(217,185,92,.28);border-radius:8px;background:rgba(217,185,92,.06)}.checkin-day .checkin-makeup-v2-btn{position:absolute;right:3px;bottom:3px;min-width:24px;height:24px;padding:0 6px;border:1px solid var(--gold,#d9b95c);border-radius:7px;background:#181713;color:var(--gold,#d9b95c);font-weight:800;font-size:12px;line-height:22px;cursor:pointer}.checkin-day .checkin-makeup-v2-btn:active{transform:scale(.94)}`;document.head.appendChild(style);
-  setInterval(()=>{if(document.hidden||!calendar())return;if(!state.snapshot&&!state.loading)load();else paint()},3000);
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&calendar())load()});
+  function refreshView(){
+    const cal=document.hidden?null:calendar(),visible=!!cal,day=today();
+    if(visible!==state.visible||day!==state.day)resetView(visible,day);
+    if(!visible)return;
+    if(!state.attempted&&!state.loading)load();
+    paint();
+  }
+  setInterval(refreshView,3000);
+  document.addEventListener("visibilitychange",refreshView);
 })();
