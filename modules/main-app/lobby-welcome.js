@@ -17,15 +17,23 @@ window.BXHLobbyWelcome=(()=>{
     card.className='bxh-lobby-welcome';
     card.setAttribute('aria-label','Welcome to BXH Arena');
     card.innerHTML='<button type="button" class="welcome-close" aria-label="關閉迎賓">×</button><div class="welcome-message"><h2>Welcome to <span>BXH Arena</span></h2><p>Have a nice day!</p></div><div class="welcome-actions"><label><input type="checkbox"> 本日不再顯示</label><button type="button" class="welcome-confirm">確認</button></div><footer>戰鬥陀螺賽事系統</footer>';
-    window.BXHNoelWelcome?.(card);
-    function close(save){
+    const optOut=card.querySelector('input');
+    function updateOptOut(){
+      const now=date.format(new Date());
+      try {
+        if(optOut.checked) localStorage.setItem(key,now);
+        else if(localStorage.getItem(key)===now) localStorage.removeItem(key);
+      } catch {}
+    }
+    optOut.onchange=updateOptOut;
+    function close(){
       const now=date.format(new Date());
       dismissed.set(uid,now);
-      if(save){try{localStorage.setItem(key,now);}catch{}}
+      updateOptOut();
       remove();
     }
-    card.querySelector('.welcome-close').onclick=()=>close(false);
-    card.querySelector('.welcome-confirm').onclick=()=>close(card.querySelector('input').checked);
+    card.querySelector('.welcome-close').onclick=close;
+    card.querySelector('.welcome-confirm').onclick=close;
     document.getElementById('app').before(card);
   }
   return {sync};
